@@ -4,6 +4,14 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.1] - 2026-12-24
+
+### Fixed
+- **Random arrow shots while breaking a trap**: `restoreWeapon()` now keeps your break weapon (Hammer `15` or primary) while `breakingTrap` is active so eating food or placing a trap inside a trap never swaps you back to Bow/Musket. `selectSlot()` also updates `state.player.weapon` optimistically and `runTrapEscape()` forces the break slot when resuming attack.
+- **Hat shop / UI scroll zooming the camera**: Smooth zoom now ignores wheel events over `hat-menu`, `clan-menu`, `shop`, `pop-ui`, `chat-wrapper`, `thalor-ui-host`, or any vertically scrollable element.
+
+---
+
 ## [2.4.0] - 2026-12-24
 
 ### Added

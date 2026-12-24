@@ -1,4 +1,4 @@
-export const VERSION = "2.4.0";
+export const VERSION = "2.4.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.1",
+    date: "2026-12-24",
+    changes: [
+      "Fixed random arrow shots while breaking a trap: restoreWeapon() now stays on primary/Hammer whenever breakingTrap is active (instead of restoring back to Bow/Musket after eating food or placing a trap), selectSlot() updates player.weapon optimistically, and trap escape forces break-slot selection once after any interruption",
+      "Fixed smooth zoom firing while scrolling inside Sploop.io's hat shop or other scrollable UI panels (hat-menu, clan-menu, shop, pop-ui, chat, Thalor UI)",
+    ],
+  },
   {
     version: "2.4.0",
     date: "2026-12-24",

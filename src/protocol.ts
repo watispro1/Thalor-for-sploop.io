@@ -561,17 +561,25 @@ export class SploopProtocolAdapter {
     if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
       if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
       this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
+      this.state.player.weapon = this.state.itemBar.primary;
       return;
     }
     if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
       if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
       this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
+      this.state.player.weapon = this.state.itemBar.secondary;
       return;
     }
     this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
   }
 
   restoreWeapon(force = true): void {
+    // While breaking a trap, never restore back to Bow/Crossbow/Musket/Pearl — keep break weapon
+    if (this.state.flags.breakingTrap) {
+      const breakSlot = this.state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+      this.selectSlot(breakSlot, force);
+      return;
+    }
     const slot =
       this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state)
         ? ItemType.SECONDARY

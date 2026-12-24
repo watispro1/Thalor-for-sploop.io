@@ -345,10 +345,33 @@ function bootstrap(): void {
       state.flags.lastInputTime = Date.now();
     });
 
+    const isScrollableUiTarget = (e: WheelEvent): boolean => {
+      const uiIds = new Set([
+        "hat-menu",
+        "hat_menu_content",
+        "clan-menu",
+        "clan-menu-content",
+        "shop",
+        "pop-ui",
+        "chat-wrapper",
+        "thalor-ui-host",
+      ]);
+      const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+      for (const node of path) {
+        if (!(node instanceof HTMLElement)) continue;
+        if (node.id && uiIds.has(node.id)) return true;
+        if (node.scrollHeight > node.clientHeight + 2) {
+          const ov = window.getComputedStyle(node).overflowY;
+          if (ov === "auto" || ov === "scroll" || ov === "overlay") return true;
+        }
+      }
+      return false;
+    };
+
     window.addEventListener(
       "wheel",
       (e) => {
-        if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
+        if (!settings.visuals.smoothZoom || state.menuOpen || isTyping() || isScrollableUiTarget(e)) return;
         const dir = settings.visuals.reverseZoom ? -1 : 1;
         const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
         state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));

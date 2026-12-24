@@ -460,8 +460,9 @@ export class CombatEngine {
     const target = lethalSpike || trap;
     const breakAngle = origin.angleTo(target);
     if (now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS || !this.holdingAttack) {
+      const needsForce = !this.holdingAttack;
       this.lastTrapSwingAt = now;
-      this.protocol.selectSlot(this.getBreakSlot(), false);
+      this.protocol.selectSlot(this.getBreakSlot(), needsForce);
       this.protocol.attack(breakAngle);
       this.holdingAttack = true;
     } else {

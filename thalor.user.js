@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.0
+// @version      2.4.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.0";
+  var VERSION = "2.4.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed random arrow shots while breaking a trap: restoreWeapon() now stays on primary/Hammer whenever breakingTrap is active (instead of restoring back to Bow/Musket after eating food or placing a trap), selectSlot() updates player.weapon optimistically, and trap escape forces break-slot selection once after any interruption",
+        "Fixed smooth zoom firing while scrolling inside Sploop.io's hat shop or other scrollable UI panels (hat-menu, clan-menu, shop, pop-ui, chat, Thalor UI)"
+      ]
+    },
     {
       version: "2.4.0",
       date: "2026-12-24",
@@ -4117,16 +4125,23 @@
       if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
+        this.state.player.weapon = this.state.itemBar.primary;
         return;
       }
       if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
+        this.state.player.weapon = this.state.itemBar.secondary;
         return;
       }
       this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
     }
     restoreWeapon(force = true) {
+      if (this.state.flags.breakingTrap) {
+        const breakSlot = this.state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+        this.selectSlot(breakSlot, force);
+        return;
+      }
       const slot = this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY;
       this.selectSlot(slot, force);
     }
@@ -4889,8 +4904,9 @@
       const target = lethalSpike || trap;
       const breakAngle = origin.angleTo(target);
       if (now - this.lastTrapSwingAt >= _CombatEngine.TRAP_SWING_MS || !this.holdingAttack) {
+        const needsForce = !this.holdingAttack;
         this.lastTrapSwingAt = now;
-        this.protocol.selectSlot(this.getBreakSlot(), false);
+        this.protocol.selectSlot(this.getBreakSlot(), needsForce);
         this.protocol.attack(breakAngle);
         this.holdingAttack = true;
       } else {
@@ -7809,10 +7825,32 @@
         state.mouse.angle = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
         state.flags.lastInputTime = Date.now();
       });
+      const isScrollableUiTarget = (e) => {
+        const uiIds = /* @__PURE__ */ new Set([
+          "hat-menu",
+          "hat_menu_content",
+          "clan-menu",
+          "clan-menu-content",
+          "shop",
+          "pop-ui",
+          "chat-wrapper",
+          "thalor-ui-host"
+        ]);
+        const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+        for (const node of path) {
+          if (!(node instanceof HTMLElement)) continue;
+          if (node.id && uiIds.has(node.id)) return true;
+          if (node.scrollHeight > node.clientHeight + 2) {
+            const ov = window.getComputedStyle(node).overflowY;
+            if (ov === "auto" || ov === "scroll" || ov === "overlay") return true;
+          }
+        }
+        return false;
+      };
       window.addEventListener(
         "wheel",
         (e) => {
-          if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
+          if (!settings.visuals.smoothZoom || state.menuOpen || isTyping() || isScrollableUiTarget(e)) return;
           const dir = settings.visuals.reverseZoom ? -1 : 1;
           const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
           state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));

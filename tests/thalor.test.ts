@@ -436,8 +436,8 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(hatPackets.every((p) => p[1] === Hats.DEMOLIST)).toBe(true);
     const attacks = sent.filter((p) => p[0] === ClientPacket.ATTACK).length;
     expect(attacks).toBeGreaterThanOrEqual(3);
-    // Weapon already held -> no SELECT spam per swing
-    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_BY_ID).length).toBe(0);
+    // At most one initial SELECT_BY_ID to guarantee break weapon — zero per-swing swap spam
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_BY_ID).length).toBeLessThanOrEqual(1);
 
     // Small position jitter must not flicker the trapped state (hysteresis)
     state.player.x = 1000 - 50; // 70 away: > enter radius, < exit radius
@@ -642,5 +642,15 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     ]);
     adapter.handleIncomingRaw(pkt);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
+
+    // 4) While breaking a trap with Bow (26) as mainWeapon, eating food must restore PRIMARY (17), never Bow
+    sent.length = 0;
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 26;
+    state.mainWeapon = ItemType.SECONDARY;
+    state.flags.breakingTrap = true;
+    adapter.place(ItemType.FOOD, 0);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 26)).toBe(false);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 17)).toBe(true);
   });
 });
