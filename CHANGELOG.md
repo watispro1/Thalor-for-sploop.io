@@ -4,6 +4,21 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.4] - 2026-12-24
+
+### Fixed
+- **Trap panic**: own and clan traps are now recognised by owner `sid` (same check Dsync uses), so standing next to your own trap no longer starts an endless Auto Break / Anti-Trap loop.
+- **Auto Break Trap rewrite**: the trapped state is sticky (enters at 60px, leaves at 95px or when the trap breaks), so it doesn't flicker. It holds the break weapon instead of swapping on every swing (swapping reset the weapon reload), swings every 260ms, and uses the Hammer automatically if you have it. The main weapon is restored once when you're free.
+- **Anti-Trap Defense Ring**: capped at 2 placements per trapped session (it used to place every 360ms).
+- **Hat spam**: AutoHat equips now wait for the 1.5s hat cooldown instead of sending forced hat packets every tick (that spam also set off the PPS Guard and blocked heals).
+- **Stuck hats**: after a trap, Naginata Sync or Spike Insta, the hat restore retries until the server confirms it, and gives up after 6s if the hat can't be equipped.
+- **Saved hat corruption**: Berserker (syncs) and Boost (chase) are no longer saved as your main hat.
+
+### Changed
+- Auto Break lets you aim yourself while you hold LMB or Fast Break. Demolist and AutoHeal keep running.
+
+---
+
 ## [2.3.3] - 2026-12-24
 
 ### Fixed

@@ -1,4 +1,4 @@
-export const VERSION = "2.3.3";
+export const VERSION = "2.3.4";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,19 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.4",
+    date: "2026-12-24",
+    changes: [
+      "Fixed the mod panicking in traps: your own (and clan) traps are no longer detected as enemy traps, which used to trigger an endless Auto Break / Anti-Trap loop",
+      "Rewrote Auto Break Trap: sticky trap tracking with hysteresis (no flickering in/out), holds the break weapon instead of swapping every swing, steady 260ms swing cadence, Hammer used automatically if owned",
+      "Anti-Trap Defense Ring now places at most 2 traps per trapped session (was spamming every 360ms)",
+      "Fixed hat spam: Demolist/Scuba/Jungle/Boost equips now respect the real 1.5s hat cooldown instead of resending every tick",
+      "Fixed hats getting stuck after a trap, Naginata Sync or Spike Insta: restore now retries until the server confirms it (gives up after 6s if the hat is unavailable)",
+      "Fixed Berserker/Boost being saved as your main hat after syncs and boost chase",
+      "Auto Break lets you aim manually while you hold LMB (Demolist and heals keep running)",
+    ],
+  },
   {
     version: "2.3.3",
     date: "2026-12-24",

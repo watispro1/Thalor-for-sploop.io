@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.3.3
+// @version      2.3.4
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,23 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.3.3";
+  var VERSION = "2.3.4";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.3.4",
+      date: "2026-12-24",
+      changes: [
+        "Fixed the mod panicking in traps: your own (and clan) traps are no longer detected as enemy traps, which used to trigger an endless Auto Break / Anti-Trap loop",
+        "Rewrote Auto Break Trap: sticky trap tracking with hysteresis (no flickering in/out), holds the break weapon instead of swapping every swing, steady 260ms swing cadence, Hammer used automatically if owned",
+        "Anti-Trap Defense Ring now places at most 2 traps per trapped session (was spamming every 360ms)",
+        "Fixed hat spam: Demolist/Scuba/Jungle/Boost equips now respect the real 1.5s hat cooldown instead of resending every tick",
+        "Fixed hats getting stuck after a trap, Naginata Sync or Spike Insta: restore now retries until the server confirms it (gives up after 6s if the hat is unavailable)",
+        "Fixed Berserker/Boost being saved as your main hat after syncs and boost chase",
+        "Auto Break lets you aim manually while you hold LMB (Demolist and heals keep running)"
+      ]
+    },
     {
       version: "2.3.3",
       date: "2026-12-24",
@@ -3831,6 +3844,9 @@
   function isAlly(state, entity) {
     if (!entity) return false;
     if (entity.id === state.player.id) return true;
+    if (entity.type !== RawEntityType.PLAYER && state.player.id !== 0 && entity.sid === state.player.sid) {
+      return true;
+    }
     if (state.player.team && entity.team && entity.team === state.player.team) return true;
     if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
     return false;
@@ -4096,13 +4112,18 @@
       const elapsed = performance.now() - this.state.player.lastHatEquipTime;
       return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
     }
-    equipHat(hatId, force = false) {
+    /**
+     * @param force    send even if the 1.5s cooldown hasn't elapsed (server may ignore it)
+     * @param remember store as `savedHat` so auto-hat systems restore to it later.
+     *                 Temporary/situational hats (Berserker sync, Boost chase, Demolist...) pass false.
+     */
+    equipHat(hatId, force = false, remember = true) {
       if (!force && this.state.player.hat === hatId) return false;
       if (!force && !this.hatReady()) return false;
       if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
         this.state.player.previousHat = this.state.player.hat;
       }
-      if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
+      if (remember && hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
         this.state.player.savedHat = hatId;
       }
       this.sendRawBytes([ClientPacket.HAT, hatId]);
@@ -4369,7 +4390,6 @@
             this.place(ItemType.TRAP, replaceAngle);
           }
           if (id === this.state.flags.trapId) {
-            this.equipHat(Hats.CRYSTAL, true);
             this.state.flags.trapId = null;
             this.state.flags.breakingTrap = false;
           }
@@ -4499,7 +4519,7 @@
     const pred = predictTargetPosition(state.player, target, projectileSpeed);
     return origin.angleTo(pred);
   }
-  var CombatEngine = class {
+  var CombatEngine = class _CombatEngine {
     state;
     getSettings;
     protocol;
@@ -4513,6 +4533,17 @@
     manualHatLockUntil = 0;
     lastTrapSwingAt = 0;
     activeAutoHatSource = "none";
+    autoHatRestoreSince = 0;
+    // Trap escape state machine (sticky + hysteresis so it never flickers in/out of "trapped")
+    trapSession = null;
+    spikeTargetId = null;
+    spikeTargetUntil = 0;
+    /** Trap detection radius on entry (matches Dsync) and the looser radius used to stay "trapped". */
+    static TRAP_ENTER_DIST = 60;
+    static TRAP_EXIT_DIST = 95;
+    static TRAP_SPIKE_DIST = 100;
+    static TRAP_SWING_MS = 260;
+    static TRAP_RING_MAX = 2;
     constructor(opts) {
       this.state = opts.state;
       this.getSettings = opts.getSettings;
@@ -4613,29 +4644,99 @@
         desiredHat = Hats.BOOST;
       }
       if (desiredHat !== null) {
+        this.autoHatRestoreSince = 0;
         if (this.state.player.hat !== desiredHat) {
-          const force = desiredSource === "trap";
-          if (this.protocol.equipHat(desiredHat, force)) {
-            this.activeAutoHatSource = desiredSource;
+          if (this.protocol.hatReady()) {
+            this.protocol.equipHat(desiredHat, true, false);
           }
-        } else {
-          this.activeAutoHatSource = desiredSource;
         }
+        this.activeAutoHatSource = desiredSource;
         return;
       }
       if (this.activeAutoHatSource !== "none") {
         const restoreHat = this.state.player.savedHat || Hats.CRYSTAL;
-        if (this.state.player.hat !== restoreHat) {
-          if (this.protocol.equipHat(restoreHat, this.activeAutoHatSource === "trap")) {
-            this.activeAutoHatSource = "none";
-          }
-        } else {
+        if (this.state.player.hat === restoreHat) {
           this.activeAutoHatSource = "none";
+          this.autoHatRestoreSince = 0;
+          return;
+        }
+        if (!this.autoHatRestoreSince) this.autoHatRestoreSince = now;
+        if (now - this.autoHatRestoreSince > 6e3) {
+          this.activeAutoHatSource = "none";
+          this.autoHatRestoreSince = 0;
+          return;
+        }
+        if (this.protocol.hatReady()) {
+          this.protocol.equipHat(restoreHat, true);
         }
       }
     }
+    /** Returns the hostile trap we're stuck in (sticky until it breaks or we leave it), or null. */
+    detectTrap(origin) {
+      if (this.trapSession) {
+        const ent = this.state.entities.get(this.trapSession.id);
+        if (ent && ent.type === RawEntityType.TRAP && !isAlly(this.state, ent) && origin.distanceTo(ent) <= _CombatEngine.TRAP_EXIT_DIST) {
+          return ent;
+        }
+        return null;
+      }
+      let best = null;
+      let bestD = _CombatEngine.TRAP_ENTER_DIST;
+      for (const ent of this.state.entities.values()) {
+        if (ent.type !== RawEntityType.TRAP || isAlly(this.state, ent)) continue;
+        const d = origin.distanceTo(ent);
+        if (d < bestD) {
+          bestD = d;
+          best = ent;
+        }
+      }
+      return best;
+    }
+    /** Nearest hostile spike that can hurt us while trapped (sticky target for ~700ms to stop aim flicker). */
+    detectLethalSpike(origin, now) {
+      if (this.spikeTargetId !== null && now < this.spikeTargetUntil) {
+        const ent = this.state.entities.get(this.spikeTargetId);
+        if (ent && origin.distanceTo(ent) < _CombatEngine.TRAP_SPIKE_DIST + 10) return ent;
+      }
+      let best = null;
+      let bestD = _CombatEngine.TRAP_SPIKE_DIST;
+      for (const ent of this.state.entities.values()) {
+        if (ent.type !== RawEntityType.SPIKE && ent.type !== RawEntityType.HARD_SPIKE && ent.type !== RawEntityType.WOOD_SPIKE) continue;
+        if (isAlly(this.state, ent)) continue;
+        const d = origin.distanceTo(ent);
+        if (d < bestD) {
+          bestD = d;
+          best = ent;
+        }
+      }
+      this.spikeTargetId = best ? best.id : null;
+      this.spikeTargetUntil = best ? now + 700 : 0;
+      return best;
+    }
+    /** Best weapon slot for breaking structures: Hammer secondary if owned, otherwise primary. */
+    getBreakSlot() {
+      const sec = this.state.itemBar.secondary;
+      return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+    }
+    endTrapSession() {
+      if (!this.trapSession) return;
+      this.trapSession = null;
+      this.spikeTargetId = null;
+      this.state.flags.breakingTrap = false;
+      this.state.flags.trapId = null;
+      this.protocol.restoreWeapon(false);
+    }
+    /** True while the trap-escape routine owns the weapon. */
+    isTrapped() {
+      return this.trapSession !== null;
+    }
     tick() {
-      if (!this.state.player.alive) return;
+      if (!this.state.player.alive) {
+        this.trapSession = null;
+        this.spikeTargetId = null;
+        this.activeAutoHatSource = "none";
+        return;
+      }
       const now = performance.now();
       const settings = this.getSettings();
       const enemy = this.state.nearestEnemy;
@@ -4647,15 +4748,11 @@
       let enemyTrap = null;
       let lethalSpike = null;
       if (!isLegit && settings.combat.autoBreakTrap) {
-        for (const ent of this.state.entities.values()) {
-          if (isAlly(this.state, ent)) continue;
-          const d = origin.distanceTo(ent);
-          if (ent.type === RawEntityType.TRAP && d < 65) {
-            enemyTrap = ent;
-          } else if ((ent.type === RawEntityType.SPIKE || ent.type === RawEntityType.HARD_SPIKE || ent.type === RawEntityType.WOOD_SPIKE) && d < 105) {
-            lethalSpike = ent;
-          }
-        }
+        enemyTrap = this.detectTrap(origin);
+        if (enemyTrap) lethalSpike = this.detectLethalSpike(origin, now);
+      }
+      if (!enemyTrap && this.trapSession) {
+        this.endTrapSession();
       }
       this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap));
       if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
@@ -4707,13 +4804,16 @@
           }
         }
       }
-      if (settings.combat.autoBreakTrap) {
-        if (enemyTrap) {
-          const targetObj = lethalSpike || enemyTrap;
-          const breakAngle = origin.angleTo(targetObj);
-          this.state.flags.trapId = enemyTrap.id;
-          if (!this.state.flags.breakingTrap) {
-            this.state.flags.breakingTrap = true;
+      if (enemyTrap) {
+        const targetObj = lethalSpike || enemyTrap;
+        const breakAngle = origin.angleTo(targetObj);
+        this.state.flags.trapId = enemyTrap.id;
+        if (!this.trapSession || this.trapSession.id !== enemyTrap.id) {
+          const isNew = !this.trapSession;
+          this.trapSession = { id: enemyTrap.id, startedAt: now, ringPlaced: 0, lastRingAt: 0 };
+          this.state.flags.breakingTrap = true;
+          this.lastTrapSwingAt = now - _CombatEngine.TRAP_SWING_MS + 90;
+          if (isNew) {
             this.notify(
               lethalSpike ? "warning" : "info",
               "Auto Break",
@@ -4721,41 +4821,34 @@
               1600
             );
           }
-          if (settings.combat.antiTrapRing && enemy && nearDist < 220 && !this.state.flags.antiTrapRingCooldown) {
-            this.state.flags.antiTrapRingCooldown = true;
-            this.lockAction(110);
-            this.protocol.place(ItemType.TRAP, nearAngle);
-            setTimeout(() => {
-              this.state.flags.antiTrapRingCooldown = false;
-            }, 360);
-            return;
-          }
-          if (now - this.lastTrapSwingAt >= 210) {
-            this.lastTrapSwingAt = now;
-            this.lockAction(120);
-            const breakSlot = !settings.combat.musketSync && hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY;
-            this.protocol.selectSlot(breakSlot, true);
-            this.protocol.hit(breakAngle);
-            this.protocol.restoreWeapon(true);
-          }
-          return;
-        } else if (this.state.flags.breakingTrap) {
-          this.state.flags.breakingTrap = false;
-          this.state.flags.trapId = null;
         }
+        const session = this.trapSession;
+        if (settings.combat.antiTrapRing && enemy && nearDist < 200 && session.ringPlaced < _CombatEngine.TRAP_RING_MAX && now - session.lastRingAt >= 450 && now - session.startedAt >= 120) {
+          const offset = session.ringPlaced === 0 ? 0 : 0.6;
+          session.ringPlaced++;
+          session.lastRingAt = now;
+          this.lockAction(100);
+          this.protocol.place(ItemType.TRAP, nearAngle + offset);
+          return;
+        }
+        const manualSwing = this.state.keysDown.lmb || this.state.flags.fastBreaking;
+        if (!manualSwing && now - this.lastTrapSwingAt >= _CombatEngine.TRAP_SWING_MS) {
+          this.lastTrapSwingAt = now;
+          this.protocol.selectSlot(this.getBreakSlot(), false);
+          this.protocol.hit(breakAngle);
+        }
+        return;
       }
       if (this.isUserBusy()) return;
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !this.state.flags.hitSyncCooldown) {
         this.state.flags.hitSyncCooldown = true;
         this.lockAction(180);
         this.protocol.selectSlot(ItemType.PRIMARY, true);
-        this.protocol.equipHat(Hats.BERSERKER, true);
+        if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+          this.protocol.equipHat(Hats.BERSERKER, true, false);
+          this.activeAutoHatSource = "sync";
+        }
         this.protocol.hit(nearAngle);
-        setTimeout(() => {
-          if (!this.state.flags.breakingTrap && performance.now() >= this.manualHatLockUntil) {
-            this.protocol.equipHat(this.state.player.savedHat || Hats.CRYSTAL, true);
-          }
-        }, 360);
         setTimeout(() => {
           this.state.flags.hitSyncCooldown = false;
         }, 750);
@@ -4860,12 +4953,14 @@
       this.lockAction(220);
       this.notifyManualHatEquip(600);
       const dir = computeAimAngle(this.state, settings, this.state.nearestEnemy, 35);
-      this.protocol.equipHat(Hats.BERSERKER, true);
+      if (this.state.player.hat !== Hats.BERSERKER) {
+        this.protocol.equipHat(Hats.BERSERKER, true, false);
+        this.activeAutoHatSource = "sync";
+      }
       this.protocol.selectSlot(ItemType.PRIMARY, true);
       this.protocol.hit(dir);
       setTimeout(() => {
         this.protocol.place(ItemType.SPIKE, dir);
-        this.protocol.equipHat(this.state.player.savedHat || Hats.CRYSTAL, true);
       }, 55);
     }
     executeSpikeCircle() {

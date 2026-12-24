@@ -270,6 +270,14 @@ export function hasSecondaryWeapon(state: ThalorState): boolean {
 export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefined): boolean {
   if (!entity) return false;
   if (entity.id === state.player.id) return true;
+  // Buildings carry their owner's sid (Dsync `mine()`): our own traps/spikes are never hostile
+  if (
+    entity.type !== RawEntityType.PLAYER &&
+    state.player.id !== 0 &&
+    entity.sid === state.player.sid
+  ) {
+    return true;
+  }
   if (state.player.team && entity.team && entity.team === state.player.team) return true;
   if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
   return false;
@@ -590,13 +598,24 @@ export class SploopProtocolAdapter {
     return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
   }
 
-  equipHat(hatId: number, force = false): boolean {
+  /**
+   * @param force    send even if the 1.5s cooldown hasn't elapsed (server may ignore it)
+   * @param remember store as `savedHat` so auto-hat systems restore to it later.
+   *                 Temporary/situational hats (Berserker sync, Boost chase, Demolist...) pass false.
+   */
+  equipHat(hatId: number, force = false, remember = true): boolean {
     if (!force && this.state.player.hat === hatId) return false;
     if (!force && !this.hatReady()) return false;
     if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
       this.state.player.previousHat = this.state.player.hat;
     }
-    if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
+    if (
+      remember &&
+      hatId !== Hats.UNEQUIP &&
+      hatId !== Hats.DEMOLIST &&
+      hatId !== Hats.SCUBA &&
+      hatId !== Hats.JUNGLE
+    ) {
       this.state.player.savedHat = hatId;
     }
     // Sploop.io requires [5, id] once to buy an unowned hat and a second [5, id] to equip it
@@ -922,7 +941,7 @@ export class SploopProtocolAdapter {
           this.place(ItemType.TRAP, replaceAngle);
         }
         if (id === this.state.flags.trapId) {
-          this.equipHat(Hats.CRYSTAL, true);
+          // Trap destroyed — CombatEngine's hat arbiter restores the saved hat (respecting cooldown)
           this.state.flags.trapId = null;
           this.state.flags.breakingTrap = false;
         }

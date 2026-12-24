@@ -378,4 +378,90 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     combat.tick();
     expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(0);
   });
+
+  it("stays calm in traps: ignores own traps, no hat/weapon spam, restores hat after cooldown", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiTrapRing = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.autoBoostChase = false;
+    settings.misc.autoChat = false;
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.savedHat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    state.itemBar.primary = 17;
+    state.player.weapon = 17;
+
+    // 1) Our OWN trap (same owner sid) right on top of us must never trigger Auto Break
+    state.entities.set(500, {
+      id: 500, sid: 7, type: RawEntityType.TRAP, x: 1010, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    for (let i = 0; i < 5; i++) { combat.tick(); vi.advanceTimersByTime(100); }
+    expect(combat.isTrapped()).toBe(false);
+    expect(sent.length).toBe(0);
+
+    // 2) Enemy trap: Demolist sent once, no hat spam, no per-swing weapon restore
+    state.entities.delete(500);
+    state.entities.set(501, {
+      id: 501, sid: 99, type: RawEntityType.TRAP, x: 1020, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    for (let i = 0; i < 12; i++) { combat.tick(); vi.advanceTimersByTime(100); }
+    expect(combat.isTrapped()).toBe(true);
+    const hatPackets = sent.filter((p) => p[0] === ClientPacket.HAT);
+    expect(hatPackets.length).toBe(2); // buy+equip pair exactly once (server hasn't confirmed, cooldown gates retries)
+    expect(hatPackets.every((p) => p[1] === Hats.DEMOLIST)).toBe(true);
+    const attacks = sent.filter((p) => p[0] === ClientPacket.ATTACK).length;
+    expect(attacks).toBeGreaterThanOrEqual(3);
+    // Weapon already held -> no SELECT spam per swing
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_BY_ID).length).toBe(0);
+
+    // Small position jitter must not flicker the trapped state (hysteresis)
+    state.player.x = 1000 - 50; // 70 away: > enter radius, < exit radius
+    combat.tick();
+    expect(combat.isTrapped()).toBe(true);
+
+    // 3) Trap destroyed -> hat restored only after cooldown, then stops
+    state.player.hat = Hats.DEMOLIST;
+    state.entities.delete(501);
+    sent.length = 0;
+    state.player.lastHatEquipTime = performance.now();
+    combat.tick();
+    expect(combat.isTrapped()).toBe(false);
+    expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(0);
+    vi.advanceTimersByTime(1600);
+    combat.tick();
+    const restore = sent.filter((p) => p[0] === ClientPacket.HAT);
+    expect(restore.length).toBe(2);
+    expect(restore[0]![1]).toBe(Hats.CRYSTAL);
+    state.player.hat = Hats.CRYSTAL;
+    sent.length = 0;
+    vi.advanceTimersByTime(1600);
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(0);
+    vi.useRealTimers();
+  });
 });
