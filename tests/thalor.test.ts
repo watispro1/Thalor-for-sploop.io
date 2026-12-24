@@ -368,12 +368,15 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     const placedSlots = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM).map((p) => p[1]);
     expect(placedSlots.length).toBe(0);
 
-    // Yield to manual LMB: with full HP and LMB held, Auto Placer / Turret must not hijack weapon
+    // Holding LEFT CLICK (your normal attack) must NOT switch combat automation off any more.
+    // Exactly one action wins the tick (the Naginata finisher), no placer/turret piles on top of it,
+    // and your held click is put back afterwards because the finisher ends with STOP_ATTACK.
     sent.length = 0;
     state.player.health = 100;
     state.keysDown.lmb = true;
     combat.tick();
-    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM).length).toBe(0);
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] >= ItemType.WALL).length).toBe(0);
+    expect(sent[sent.length - 1]![0]).toBe(ClientPacket.ATTACK);
 
     // Manual hat lock prevents AutoHats from immediately overwriting user's chosen hat
     sent.length = 0;
@@ -1459,6 +1462,95 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     state.nearestEnemy = { ...state.nearestEnemy, y: 5300 };
     combat.tick();
     expect(sent.filter((p) => p[0] === ClientPacket.ANGLE).length).toBe(2);
+    vi.useRealTimers();
+  });
+
+  it("v2.12.0: combat keeps working while you hold LMB, resumes your held attack, no Berserker during bullspam", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.antiBoost = false;
+    settings.combat.autoMill = false;
+    settings.combat.autoBreakMyObj = false;
+    settings.combat.musketSync = false;
+    settings.combat.autoImmunity = false;
+    settings.combat.naginataSync = true;
+    settings.combat.aimbot = true;
+    settings.combat.bullspam = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.savedHat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    state.itemBar.primary = 17;
+    state.player.weapon = 17;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: 0, team: 0, health: 40, alive: true,
+    };
+
+    // 1) LMB held: Aimbot + Naginata finisher (with its Berserker swap) still run, then the click is resumed
+    state.keysDown.lmb = true;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.ANGLE)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.BERSERKER)).toBe(true);
+    expect(sent[sent.length - 1]![0]).toBe(ClientPacket.ATTACK);
+
+    // 2) While bullspamming, the finisher still swings but never burns the hat cooldown on Berserker
+    vi.advanceTimersByTime(900);
+    state.flags.hitSyncCooldown = false;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    combat.startBullspam();
+    sent.length = 0;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.HAT)).toBe(false);
+    expect(sent.some((p) => p[0] === ClientPacket.ATTACK)).toBe(true);
+    combat.stopBullspam();
+
+    // 3) place() puts a held left-click back; with LMB up it does not
+    sent.length = 0;
+    state.keysDown.lmb = true;
+    adapter.place(ItemType.FOOD, 0);
+    expect(sent[sent.length - 1]![0]).toBe(ClientPacket.ATTACK);
+    sent.length = 0;
+    state.keysDown.lmb = false;
+    adapter.place(ItemType.FOOD, 0);
+    expect(sent[sent.length - 1]![0]).not.toBe(ClientPacket.ATTACK);
+
+    // 4) Anti-Sync's Crystal swap stays out of the Naginata finisher window
+    sent.length = 0;
+    state.player.hat = Hats.BERSERKER;
+    state.player.lastHatEquipTime = -10000;
+    state.player.health = 60;
+    settings.combat.antiSync = true;
+    settings.combat.aimbot = false;
+    state.flags.antiSyncCooldown = false;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.CRYSTAL)).toBe(false);
     vi.useRealTimers();
   });
 });

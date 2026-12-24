@@ -327,6 +327,7 @@ export class SploopProtocolAdapter {
   private readonly encoder = new TextEncoder();
   private readonly decoder = new TextDecoder();
   private readonly ownedHats = new Set<number>();
+  private lastSentAngle = Number.NaN;
   private multiboxHooks: MultiboxBroadcastHooks = {};
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
@@ -446,7 +447,9 @@ export class SploopProtocolAdapter {
             this.recordChatMessage(this.state.player.id, text, true);
           }
         } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
-          this.multiboxHooks.onAim?.(decodeAngle16(bytes[1]!, bytes[2]!));
+          const wireAngle = decodeAngle16(bytes[1]!, bytes[2]!);
+          this.lastSentAngle = wireAngle;
+          this.multiboxHooks.onAim?.(wireAngle);
         } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
           this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1]!, bytes[2]!), true);
         }
@@ -578,7 +581,24 @@ export class SploopProtocolAdapter {
 
   sendAngle(rad: number): void {
     const [lo, hi] = encodeAngle16(rad);
-    this.sendRawBytes([ClientPacket.ANGLE, lo, hi]);
+    if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
+      this.lastSentAngle = rad;
+    }
+  }
+
+  /** The aim angle most recently put on the wire (by Thalor or by your own mouse packets). */
+  getLastSentAngle(): number {
+    return this.lastSentAngle;
+  }
+
+  /**
+   * Every place()/hit() ends with STOP_ATTACK, which silently cancels a held left-click even though
+   * your finger is still down. Call this after an automated action to put the held attack back.
+   */
+  resumeHeldAttack(): void {
+    if (this.state.keysDown.lmb) {
+      this.attack(this.state.mouse.angle);
+    }
   }
 
   upgradeItem(itemId: number): void {
@@ -778,6 +798,9 @@ export class SploopProtocolAdapter {
     if (Math.abs(dir - this.state.mouse.angle) > 0.001) {
       this.sendAngle(this.state.mouse.angle);
     }
+    // The sequence above ended with STOP_ATTACK — put a held left-click back so heals/placements
+    // during a fight don't silently cancel your swing.
+    this.resumeHeldAttack();
     recordClick();
     this.multiboxHooks.onPlace?.(itemType, dir);
   }

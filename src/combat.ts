@@ -52,7 +52,6 @@ export class CombatEngine {
   private healLoopActive = false;
   private readonly recentHealTimes: number[] = [];
   private lastHealAt = -Infinity;
-  private lastAimAngle = Number.NaN;
   private lastAimSentAt = 0;
   private lastTickHp = 100;
   private actionBusyUntil = 0;
@@ -108,8 +107,22 @@ export class CombatEngine {
     this.actionBusyUntil = Math.max(this.actionBusyUntil, performance.now() + ms);
   }
 
+  /**
+   * True while the player is manually driving a build/heal macro or fast-breaking.
+   * Holding LEFT CLICK (your normal attack) and Bullspam deliberately do NOT count: combat
+   * automation (finishers, Aimbot, Auto Place) must keep working while you're swinging.
+   */
   private isUserBusy(): boolean {
-    return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
+    if (this.state.flags.fastBreaking) return true;
+    for (const id of this.activeMacros.keys()) {
+      if (id !== "bullspam") return true;
+    }
+    return false;
+  }
+
+  /** True while Space/LMB Bullspam is running (hat-swapping finishers must stand down). */
+  isBullspamming(): boolean {
+    return this.activeMacros.has("bullspam");
   }
 
   /**
@@ -707,8 +720,14 @@ export class CombatEngine {
     ) {
       antiSyncFired = true;
       this.state.flags.antiSyncCooldown = true;
-      // Lovey v0.4 Anti-Sync: equip Crystal Gear if cooldown is ready to cut incoming burst damage
-      if (!isCrystal && this.protocol.hatReady() && !this.isTrapped()) {
+      // Lovey v0.4 Anti-Sync: equip Crystal Gear to cut incoming burst damage — but never fight the Naginata
+      // finisher window (it wants Berserker), your manual hat lock, or a Scuba/Immunity hat that is protecting you.
+      const finisherWindow = settings.combat.naginataSync && enemy.health <= 65 && hp >= 55;
+      const hatBusy =
+        now < this.manualHatLockUntil ||
+        this.activeAutoHatSource === "scuba" ||
+        this.activeAutoHatSource === "immunity";
+      if (!isCrystal && !finisherWindow && !hatBusy && this.protocol.hatReady() && !this.isTrapped()) {
         this.protocol.equipHat(Hats.CRYSTAL, true, false);
         this.activeAutoHatSource = "sync";
       }
@@ -825,20 +844,21 @@ export class CombatEngine {
 
     // (Trap escape handled above in runTrapEscape)
 
-    // Yield all lower-priority automations while user is manually swinging, fast-breaking, or holding a macro
-    if (this.isUserBusy()) return;
-
-    // Lovey-style Aimbot (auto-tracks nearest enemy within 800px using predictive velocity lead; pauses while trapped).
-    // Throttled: only re-sends ANGLE when the aim moved > ~2° or every 400ms, instead of every packet tick.
-    if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
-      const aimDir = computeAimAngle(this.state, settings, enemy, 28);
-      const delta = Math.abs(Math.atan2(Math.sin(aimDir - this.lastAimAngle), Math.cos(aimDir - this.lastAimAngle)));
-      if (!Number.isFinite(this.lastAimAngle) || delta > 0.035 || now - this.lastAimSentAt > 400) {
-        this.lastAimAngle = aimDir;
+    // Aimbot runs BEFORE the manual-busy gate so it still helps while you swing or bullspam.
+    // It compares against the angle actually on the wire (incl. place() cursor re-syncs and your own
+    // mouse packets), and only re-sends when that is ~2 degrees off or every 400ms.
+    if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped() && !this.state.flags.fastBreaking) {
+      const aim = computeAimAngle(this.state, settings, enemy, 28);
+      const wire = this.protocol.getLastSentAngle();
+      const diff = Number.isFinite(wire) ? Math.abs(Math.atan2(Math.sin(aim - wire), Math.cos(aim - wire))) : Infinity;
+      if (diff > 0.035 || now - this.lastAimSentAt > 400) {
         this.lastAimSentAt = now;
-        this.protocol.sendAngle(aimDir);
+        this.protocol.sendAngle(aim);
       }
     }
+
+    // Yield placement/finisher automation only while you manually drive a build/heal macro or fast-break
+    if (this.isUserBusy()) return;
 
     // =========================================================================
     // PRIORITY 4: FINISHERS (Naginata Sync / Musket Sync) — at most ONE per tick
@@ -854,12 +874,13 @@ export class CombatEngine {
       this.state.flags.hitSyncCooldown = true;
       this.lockAction(180);
       this.protocol.selectSlot(ItemType.PRIMARY, true);
-      if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+      if (this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
         // Temporary hat: don't overwrite savedHat; the hat arbiter restores it once cooldown allows
         this.protocol.equipHat(Hats.BERSERKER, true, false);
         this.activeAutoHatSource = "sync";
       }
       this.protocol.hit(nearAngle);
+      this.protocol.resumeHeldAttack();
       setTimeout(() => {
         this.state.flags.hitSyncCooldown = false;
       }, 750);
@@ -881,6 +902,7 @@ export class CombatEngine {
       this.protocol.selectSlot(ItemType.SECONDARY, true);
       this.protocol.hit(aimDir);
       this.protocol.restoreWeapon(true);
+      this.protocol.resumeHeldAttack();
       setTimeout(() => {
         this.state.flags.shotSyncCooldown = false;
       }, 1400);
@@ -906,7 +928,7 @@ export class CombatEngine {
         if (freeOff !== undefined) {
           this.state.flags.autoPlacerCooldown = true;
           this.lockAction(120);
-          if (enemyInMyTrap && this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+          if (enemyInMyTrap && this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
             this.protocol.equipHat(Hats.BERSERKER, true, false);
             this.activeAutoHatSource = "sync";
           }
@@ -922,7 +944,7 @@ export class CombatEngine {
         if (angles.length > 0) {
           this.state.flags.autoPlacerCooldown = true;
           this.lockAction(150);
-          if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+          if (this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
             this.protocol.equipHat(Hats.BERSERKER, true, false);
             this.activeAutoHatSource = "sync";
           }
@@ -1036,6 +1058,7 @@ export class CombatEngine {
           this.protocol.selectSlot(this.getBreakSlot(), true);
           this.protocol.hit(origin.angleTo(ent));
           this.protocol.restoreWeapon(true);
+          this.protocol.resumeHeldAttack();
           return;
         }
       }

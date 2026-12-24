@@ -1,4 +1,4 @@
-export const VERSION = "2.11.0";
+export const VERSION = "2.12.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.12.0",
+    date: "2026-12-24",
+    changes: [
+      "Combat flow fix: holding Left Click (your normal attack) no longer switches combat automation off. Finishers (Naginata/Musket Sync), Auto Placer, Auto Turret and Aimbot now keep working while you're swinging — before, they only ran when you were NOT attacking, i.e. almost never in a real fight",
+      "Heals, placements and finishers no longer cancel your swing: every place()/hit() ends with STOP_ATTACK, which silently dropped a held left-click. Thalor now puts the held attack back right after each automated action",
+      "Aimbot now also runs while bullspamming / swinging, and compares against the angle actually on the wire (including your own mouse packets and cursor re-syncs) so it can't get stuck 400ms off-target after a placement",
+      "Bullspam is now respected by hat logic: Naginata finisher and trapped-enemy Auto Place no longer swap to Berserker while you bullspam, so the 1.5s hat cooldown isn't wasted",
+      "Anti-Sync's Crystal swap no longer fights the Naginata finisher window (HP >= 55 with enemy <= 65), your manual hat lock, or an active Scuba/Immunity hat",
+    ],
+  },
   {
     version: "2.11.0",
     date: "2026-12-24",

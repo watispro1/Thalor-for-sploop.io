@@ -4,6 +4,16 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.0] - 2026-12-24
+
+### Fixed — combat flow
+- **Automation was effectively off during fights**: `isUserBusy()` treated *holding left click* as "the user is busy", which disabled Naginata/Musket Sync, Auto Place, Auto Turret and Aimbot whenever you were attacking. Now only manual build/heal macros and Fast Break count as busy; held LMB and Bullspam do not.
+- **Heals/placements cancelled your swing**: each `place()` / finisher ends with `STOP_ATTACK`, which drops a held left-click. New `resumeHeldAttack()` re-sends your attack after Auto Heal, placements, Naginata/Musket Sync and Auto Break My Obj.
+- **Aimbot could stall after a placement**: it tracked its own last angle, so a cursor re-sync from `place()` (or your mouse) left it up to 400ms off-target. It now compares against the angle actually on the wire (`getLastSentAngle()`), and also runs during Bullspam.
+- **Hat-cooldown fights**: Naginata finisher and trapped-enemy Auto Place no longer equip Berserker while Bullspam runs; Anti-Sync's Crystal swap skips the Naginata finisher window, manual hat lock, and active Scuba/Immunity.
+
+---
+
 ## [2.11.0] - 2026-12-24
 
 ### Fixed

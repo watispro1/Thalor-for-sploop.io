@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.11.0
+// @version      2.12.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,21 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.11.0";
+  var VERSION = "2.12.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.12.0",
+      date: "2026-12-24",
+      changes: [
+        "Combat flow fix: holding Left Click (your normal attack) no longer switches combat automation off. Finishers (Naginata/Musket Sync), Auto Placer, Auto Turret and Aimbot now keep working while you're swinging \u2014 before, they only ran when you were NOT attacking, i.e. almost never in a real fight",
+        "Heals, placements and finishers no longer cancel your swing: every place()/hit() ends with STOP_ATTACK, which silently dropped a held left-click. Thalor now puts the held attack back right after each automated action",
+        "Aimbot now also runs while bullspamming / swinging, and compares against the angle actually on the wire (including your own mouse packets and cursor re-syncs) so it can't get stuck 400ms off-target after a placement",
+        "Bullspam is now respected by hat logic: Naginata finisher and trapped-enemy Auto Place no longer swap to Berserker while you bullspam, so the 1.5s hat cooldown isn't wasted",
+        "Anti-Sync's Crystal swap no longer fights the Naginata finisher window (HP >= 55 with enemy <= 65), your manual hat lock, or an active Scuba/Immunity hat"
+      ]
+    },
     {
       version: "2.11.0",
       date: "2026-12-24",
@@ -4067,6 +4078,7 @@
     encoder = new TextEncoder();
     decoder = new TextDecoder();
     ownedHats = /* @__PURE__ */ new Set();
+    lastSentAngle = Number.NaN;
     multiboxHooks = {};
     gameWs = null;
     nativeSend = null;
@@ -4167,7 +4179,9 @@
               this.recordChatMessage(this.state.player.id, text, true);
             }
           } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
-            this.multiboxHooks.onAim?.(decodeAngle16(bytes[1], bytes[2]));
+            const wireAngle = decodeAngle16(bytes[1], bytes[2]);
+            this.lastSentAngle = wireAngle;
+            this.multiboxHooks.onAim?.(wireAngle);
           } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
             this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1], bytes[2]), true);
           }
@@ -4284,7 +4298,22 @@
     }
     sendAngle(rad) {
       const [lo, hi] = encodeAngle16(rad);
-      this.sendRawBytes([ClientPacket.ANGLE, lo, hi]);
+      if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
+        this.lastSentAngle = rad;
+      }
+    }
+    /** The aim angle most recently put on the wire (by Thalor or by your own mouse packets). */
+    getLastSentAngle() {
+      return this.lastSentAngle;
+    }
+    /**
+     * Every place()/hit() ends with STOP_ATTACK, which silently cancels a held left-click even though
+     * your finger is still down. Call this after an automated action to put the held attack back.
+     */
+    resumeHeldAttack() {
+      if (this.state.keysDown.lmb) {
+        this.attack(this.state.mouse.angle);
+      }
     }
     upgradeItem(itemId) {
       this.sendRawBytes([ClientPacket.UPGRADE, itemId & 255]);
@@ -4434,6 +4463,7 @@
       if (Math.abs(dir - this.state.mouse.angle) > 1e-3) {
         this.sendAngle(this.state.mouse.angle);
       }
+      this.resumeHeldAttack();
       recordClick();
       this.multiboxHooks.onPlace?.(itemType, dir);
     }
@@ -4819,7 +4849,6 @@
     healLoopActive = false;
     recentHealTimes = [];
     lastHealAt = -Infinity;
-    lastAimAngle = Number.NaN;
     lastAimSentAt = 0;
     lastTickHp = 100;
     actionBusyUntil = 0;
@@ -4858,8 +4887,21 @@
     lockAction(ms) {
       this.actionBusyUntil = Math.max(this.actionBusyUntil, performance.now() + ms);
     }
+    /**
+     * True while the player is manually driving a build/heal macro or fast-breaking.
+     * Holding LEFT CLICK (your normal attack) and Bullspam deliberately do NOT count: combat
+     * automation (finishers, Aimbot, Auto Place) must keep working while you're swinging.
+     */
     isUserBusy() {
-      return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
+      if (this.state.flags.fastBreaking) return true;
+      for (const id of this.activeMacros.keys()) {
+        if (id !== "bullspam") return true;
+      }
+      return false;
+    }
+    /** True while Space/LMB Bullspam is running (hat-swapping finishers must stand down). */
+    isBullspamming() {
+      return this.activeMacros.has("bullspam");
     }
     /**
      * Sploop shame rule: eating within 1 server tick (~100-115ms) of taking damage triggers a shame point.
@@ -5308,7 +5350,9 @@
       if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && (hp <= 65 || hp <= 50 && isCrystal) && !this.state.flags.antiSyncCooldown) {
         antiSyncFired = true;
         this.state.flags.antiSyncCooldown = true;
-        if (!isCrystal && this.protocol.hatReady() && !this.isTrapped()) {
+        const finisherWindow = settings.combat.naginataSync && enemy.health <= 65 && hp >= 55;
+        const hatBusy = now < this.manualHatLockUntil || this.activeAutoHatSource === "scuba" || this.activeAutoHatSource === "immunity";
+        if (!isCrystal && !finisherWindow && !hatBusy && this.protocol.hatReady() && !this.isTrapped()) {
           this.protocol.equipHat(Hats.CRYSTAL, true, false);
           this.activeAutoHatSource = "sync";
         }
@@ -5396,25 +5440,26 @@
           }
         }
       }
-      if (this.isUserBusy()) return;
-      if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
-        const aimDir = computeAimAngle(this.state, settings, enemy, 28);
-        const delta = Math.abs(Math.atan2(Math.sin(aimDir - this.lastAimAngle), Math.cos(aimDir - this.lastAimAngle)));
-        if (!Number.isFinite(this.lastAimAngle) || delta > 0.035 || now - this.lastAimSentAt > 400) {
-          this.lastAimAngle = aimDir;
+      if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped() && !this.state.flags.fastBreaking) {
+        const aim = computeAimAngle(this.state, settings, enemy, 28);
+        const wire = this.protocol.getLastSentAngle();
+        const diff = Number.isFinite(wire) ? Math.abs(Math.atan2(Math.sin(aim - wire), Math.cos(aim - wire))) : Infinity;
+        if (diff > 0.035 || now - this.lastAimSentAt > 400) {
           this.lastAimSentAt = now;
-          this.protocol.sendAngle(aimDir);
+          this.protocol.sendAngle(aim);
         }
       }
+      if (this.isUserBusy()) return;
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !this.state.flags.hitSyncCooldown) {
         this.state.flags.hitSyncCooldown = true;
         this.lockAction(180);
         this.protocol.selectSlot(ItemType.PRIMARY, true);
-        if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+        if (this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
           this.protocol.equipHat(Hats.BERSERKER, true, false);
           this.activeAutoHatSource = "sync";
         }
         this.protocol.hit(nearAngle);
+        this.protocol.resumeHeldAttack();
         setTimeout(() => {
           this.state.flags.hitSyncCooldown = false;
         }, 750);
@@ -5427,6 +5472,7 @@
         this.protocol.selectSlot(ItemType.SECONDARY, true);
         this.protocol.hit(aimDir);
         this.protocol.restoreWeapon(true);
+        this.protocol.resumeHeldAttack();
         setTimeout(() => {
           this.state.flags.shotSyncCooldown = false;
         }, 1400);
@@ -5441,7 +5487,7 @@
           if (freeOff !== void 0) {
             this.state.flags.autoPlacerCooldown = true;
             this.lockAction(120);
-            if (enemyInMyTrap && this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+            if (enemyInMyTrap && this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
               this.protocol.equipHat(Hats.BERSERKER, true, false);
               this.activeAutoHatSource = "sync";
             }
@@ -5456,7 +5502,7 @@
           if (angles.length > 0) {
             this.state.flags.autoPlacerCooldown = true;
             this.lockAction(150);
-            if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+            if (this.protocol.hatReady() && !this.isBullspamming() && this.state.player.hat !== Hats.BERSERKER) {
               this.protocol.equipHat(Hats.BERSERKER, true, false);
               this.activeAutoHatSource = "sync";
             }
@@ -5552,6 +5598,7 @@
             this.protocol.selectSlot(this.getBreakSlot(), true);
             this.protocol.hit(origin.angleTo(ent));
             this.protocol.restoreWeapon(true);
+            this.protocol.resumeHeldAttack();
             return;
           }
         }
