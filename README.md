@@ -1,8 +1,8 @@
 # Thalor [Sploop.io]
 
-**Thalor** is a modular, open-source Sploop.io userscript client built on top of [`watispro1/sploop.io-api`](https://github.com/watispro1/sploop.io-api). It combines the protocol, tabbed interface, and combat utilities of **Dsync Client** with the HUD, Target HUD, Night Mode, Spinning Spikes, Syncs, and Legit Mode of **Lovey Mod**, plus a dedicated **Debug / Modder Inspector** suite—compiled via `tsup` into a single zero-dependency `thalor.user.js`.
+**Thalor** is a modular, open-source Sploop.io userscript client built on top of [`watispro1/sploop.io-api` v2](https://github.com/watispro1/sploop.io-api). It combines the protocol, tabbed interface, and combat utilities of **Dsync Client** with the HUD, Target HUD, Night Mode, Spinning Spikes, Syncs, and Legit Mode of **Lovey Mod**, plus a dedicated **Debug / Modder Inspector** suite, **Multibox (BETA)**, **Auto Updater**, and **Session Stats + Web Audio SFX**—compiled via `tsup` into a single zero-dependency `thalor.user.js`.
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v2.1.0**).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v2.2.0**).
 
 ## Installation
 

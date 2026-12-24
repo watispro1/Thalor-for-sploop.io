@@ -61,6 +61,7 @@ export interface ThalorSettings {
     nightMode: boolean;
     cleanUi: boolean;
     menuTransparency: boolean;
+    performanceMode: boolean;
     hudPos: { x: number; y: number };
     targetPos: { x: number | null; y: number | null };
   };
@@ -99,6 +100,8 @@ export interface ThalorSettings {
     ppsGuard: boolean;
     maxPps: number;
     notifications: boolean;
+    soundAlerts: boolean;
+    soundVolume: number;
   };
 }
 
@@ -185,6 +188,7 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     nightMode: false,
     cleanUi: true,
     menuTransparency: false,
+    performanceMode: false,
     hudPos: { x: 14, y: 14 },
     targetPos: { x: null, y: null },
   },
@@ -223,6 +227,8 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     ppsGuard: true,
     maxPps: 500,
     notifications: true,
+    soundAlerts: true,
+    soundVolume: 0.45,
   },
 };
 

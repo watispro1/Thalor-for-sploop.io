@@ -256,4 +256,34 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     mb.handleMessage({ type: "hat", senderId: "tab_master", hatId: Hats.BERSERKER });
     expect(equipSpy).toHaveBeenCalledWith(Hats.BERSERKER, true);
   });
+
+  it("integrates sploop.io-api v2 StatsTracker, SoundManager, and PacketDebugger", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+
+    const adapter = new SploopProtocolAdapter({
+      api,
+      state,
+      getSettings: () => settings,
+      notify: () => {},
+      onCombatTick: () => {},
+    });
+    adapter.install();
+    api.debugger.start();
+
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.KILLED, "Killed Rival"]));
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.KILLED, "Killed Rival2"]));
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.DIED]));
+
+    const snap = api.stats.getSnapshot();
+    expect(snap.kills).toBe(2);
+    expect(snap.deaths).toBe(1);
+    expect(snap.bestStreak).toBe(2);
+    expect(snap.kdRatio).toBe(2);
+
+    api.sound.setVolume(0.6);
+    expect(api.sound.getVolume()).toBe(0.6);
+    expect(typeof api.debugger.exportJSON()).toBe("string");
+  });
 });

@@ -51,6 +51,13 @@ function bootstrap(): void {
   const getSettings = () => settings;
   const persist = () => saveSettings(api.storage, settings);
 
+  // Sync sploop.io-api v2 SoundManager & PacketDebugger with user settings
+  api.sound.setVolume(settings.misc.soundVolume);
+  api.sound.setMuted(!settings.misc.soundAlerts);
+  if (settings.debug.logPackets) {
+    api.debugger.start();
+  }
+
   let ui!: ThalorUI;
   let combat!: CombatEngine;
 
@@ -85,6 +92,7 @@ function bootstrap(): void {
   const runUpdateCheck = () => checkForUpdates(VERSION);
 
   ui = new ThalorUI({
+    api,
     state,
     getSettings,
     replaceSettings: (next) => {
@@ -97,28 +105,27 @@ function bootstrap(): void {
     onCheckUpdate: runUpdateCheck,
   });
 
-  // 4. Register Thalor as a first-class mod inside sploop.io-api's ModManager
+  // 4. Register Thalor using sploop.io-api v2 fluent ModBuilder
   let slaveFollowAccum = 0;
-  api.mods.register({
-    id: "thalor-core",
-    name: "Thalor",
-    version: VERSION,
-    onTick(dt) {
+  api
+    .createMod("thalor-core", "Thalor", VERSION)
+    .description("Modular Sploop.io utility, combat & modder-debug client")
+    .onTick((dt) => {
       state.stats.fps = api.loop.getFps();
       slaveFollowAccum += dt;
       if (slaveFollowAccum >= 0.12) {
         slaveFollowAccum = 0;
         multibox.tickSlaveFollow();
       }
-    },
-    onRender() {
+    })
+    .onRender(() => {
       try {
         overlay.render();
       } catch (err) {
         console.warn("[Thalor] Overlay render error:", err);
       }
-    },
-  });
+    })
+    .register();
 
   // 5. Anti-AFK periodic subtle look nudge
   setInterval(() => {
@@ -128,7 +135,7 @@ function bootstrap(): void {
     }
   }, 10000);
 
-  // 6. Register Chat Commands via sploop.io-api's CommandRouter (supports both ! and lowercase // prefixes)
+  // 6. Chat Commands (supports both ! and lowercase // prefixes)
   const runPresetCmd = (raw?: string) => {
     const name = raw?.toLowerCase();
     if (name === "balanced" || name === "rage" || name === "legit") {
@@ -201,7 +208,6 @@ function bootstrap(): void {
   api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
-  // Also support lowercase // prefix commands in chat (e.g. //preset rage, //coords)
   api.events.on("chat:message", (msg) => {
     if (!msg || typeof msg !== "object" || !("text" in msg)) return;
     const m = msg as { senderId?: number; text?: string };
@@ -220,7 +226,7 @@ function bootstrap(): void {
     else if (cmd === "help") runHelpCmd();
   });
 
-  // 7. Start sploop.io-api at document-start
+  // 7. Start sploop.io-api v2 at document-start
   api.start();
   installSpinningSpikesHook(getSettings);
   multibox.syncChannel();
@@ -262,13 +268,8 @@ function bootstrap(): void {
       protocol.attack(state.mouse.angle);
     }
 
-    if (code === kb.spikeInsta) {
-      combat.executeSpikeInsta();
-    }
-
-    if (code === kb.spikeCircle) {
-      combat.executeSpikeCircle();
-    }
+    if (code === kb.spikeInsta) combat.executeSpikeInsta();
+    if (code === kb.spikeCircle) combat.executeSpikeCircle();
 
     if (code === kb.autoAttack) {
       state.flags.autoAttackOn = !state.flags.autoAttackOn;
@@ -324,12 +325,16 @@ function bootstrap(): void {
       state.flags.lastInputTime = Date.now();
     });
 
-    window.addEventListener("wheel", (e) => {
-      if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
-      const dir = settings.visuals.reverseZoom ? -1 : 1;
-      const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
-      state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
-    }, { passive: true });
+    window.addEventListener(
+      "wheel",
+      (e) => {
+        if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
+        const dir = settings.visuals.reverseZoom ? -1 : 1;
+        const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
+        state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
+      },
+      { passive: true },
+    );
 
     window.addEventListener("blur", () => {
       combat.stopAllMacros();

@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.1.0
-// @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api
+// @version      2.2.0
+// @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
 // @icon         https://sploop.io/img/ui/favicon.png
@@ -15,7 +15,7 @@
 
 "use strict";
 (() => {
-  // ../sploop.io-api/dist/chunk-AHNKHRAW.mjs
+  // ../sploop.io-api/dist/chunk-SLCF2B6U.mjs
   var EventBus = class {
     constructor() {
       this.listeners = /* @__PURE__ */ new Map();
@@ -379,6 +379,240 @@
       }
     }
   };
+  var StatsTracker = class {
+    constructor(options) {
+      this.kills = 0;
+      this.deaths = 0;
+      this.currentStreak = 0;
+      this.bestStreak = 0;
+      this.damageDealt = 0;
+      this.damageTaken = 0;
+      this.peakGold = 0;
+      this.sessionStartedAt = Date.now();
+      this.unsubs = [];
+      this.events = options.events;
+      this.storage = options.storage;
+      this.attach();
+    }
+    attach() {
+      if (this.unsubs.length > 0) return;
+      this.unsubs.push(
+        this.events.on("player:death", () => {
+          this.recordDeath();
+        }),
+        this.events.on("player:damage", (payload) => {
+          const delta = payload?.delta;
+          if (typeof delta === "number" && delta > 0) {
+            this.damageTaken += delta;
+          }
+        }),
+        this.events.on("player:resources", (payload) => {
+          const gold = payload?.gold;
+          if (typeof gold === "number" && gold > this.peakGold) {
+            this.peakGold = gold;
+            const prevBest = this.storage.get("stats:allTimePeakGold", 0);
+            if (gold > prevBest) {
+              this.storage.set("stats:allTimePeakGold", gold);
+            }
+          }
+        }),
+        this.events.on("stats:kill", () => {
+          this.recordKill();
+        })
+      );
+    }
+    destroy() {
+      for (const off of this.unsubs) off();
+      this.unsubs = [];
+    }
+    recordKill() {
+      this.kills++;
+      this.currentStreak++;
+      if (this.currentStreak > this.bestStreak) {
+        this.bestStreak = this.currentStreak;
+      }
+      const allTimeKills = this.storage.get("stats:allTimeKills", 0) + 1;
+      this.storage.set("stats:allTimeKills", allTimeKills);
+      const allTimeBest = this.storage.get("stats:allTimeBestStreak", 0);
+      if (this.currentStreak > allTimeBest) {
+        this.storage.set("stats:allTimeBestStreak", this.currentStreak);
+      }
+      this.events.emit("stats:update", this.getSnapshot());
+    }
+    recordDeath() {
+      this.deaths++;
+      this.currentStreak = 0;
+      this.events.emit("stats:update", this.getSnapshot());
+    }
+    recordDamageDealt(amount) {
+      if (amount > 0) {
+        this.damageDealt += amount;
+      }
+    }
+    getSnapshot() {
+      const kdRatio = this.deaths === 0 ? this.kills : Number((this.kills / this.deaths).toFixed(2));
+      return {
+        kills: this.kills,
+        deaths: this.deaths,
+        kdRatio,
+        currentStreak: this.currentStreak,
+        bestStreak: this.bestStreak,
+        damageDealt: this.damageDealt,
+        damageTaken: this.damageTaken,
+        peakGold: this.peakGold,
+        sessionStartedAt: this.sessionStartedAt,
+        sessionDurationMs: Date.now() - this.sessionStartedAt,
+        allTimeKills: this.storage.get("stats:allTimeKills", 0),
+        allTimeBestStreak: this.storage.get("stats:allTimeBestStreak", 0),
+        allTimePeakGold: this.storage.get("stats:allTimePeakGold", 0)
+      };
+    }
+    resetSession() {
+      this.kills = 0;
+      this.deaths = 0;
+      this.currentStreak = 0;
+      this.bestStreak = 0;
+      this.damageDealt = 0;
+      this.damageTaken = 0;
+      this.peakGold = 0;
+      this.sessionStartedAt = Date.now();
+    }
+    resetAllTime() {
+      this.storage.remove("stats:allTimeKills");
+      this.storage.remove("stats:allTimeBestStreak");
+      this.storage.remove("stats:allTimePeakGold");
+    }
+  };
+  var ModBuilder = class {
+    constructor(host, id, name, version = "1.0.0") {
+      this.enabledByDefault = true;
+      this.defaultSettings = {};
+      this.menuControls = [];
+      this.keybinds = [];
+      this.macros = [];
+      this.hudWidgets = [];
+      this.commands = [];
+      this.host = host;
+      this.id = id;
+      this.name = name;
+      this.version = version;
+    }
+    description(text) {
+      this.desc = text;
+      return this;
+    }
+    startDisabled() {
+      this.enabledByDefault = false;
+      return this;
+    }
+    withSetting(key, defaultValue, menuControl) {
+      this.defaultSettings[key] = defaultValue;
+      if (menuControl) {
+        this.menuControls.push(menuControl);
+      }
+      return this;
+    }
+    withKeybind(id, combo, onTrigger, options = {}) {
+      this.keybinds.push({ id: `${this.id}:${id}`, combo, onTrigger, ...options });
+      return this;
+    }
+    withMacro(name, buildFn, options) {
+      this.macros.push({ name, fn: buildFn, options });
+      return this;
+    }
+    withHud(...widgets) {
+      this.hudWidgets.push(...widgets);
+      return this;
+    }
+    withCommand(def) {
+      this.commands.push(def);
+      return this;
+    }
+    onInit(cb) {
+      this.initCb = cb;
+      return this;
+    }
+    onEnable(cb) {
+      this.enableCb = cb;
+      return this;
+    }
+    onDisable(cb) {
+      this.disableCb = cb;
+      return this;
+    }
+    onTick(cb) {
+      this.tickCb = cb;
+      return this;
+    }
+    onRender(cb) {
+      this.renderCb = cb;
+      return this;
+    }
+    onDestroy(cb) {
+      this.destroyCb = cb;
+      return this;
+    }
+    register() {
+      if (this.menuControls.length > 0) {
+        this.host.menu.addSection({
+          id: this.id,
+          title: this.name,
+          controls: [...this.menuControls]
+        });
+      }
+      const definition = {
+        id: this.id,
+        name: this.name,
+        version: this.version,
+        description: this.desc,
+        enabledByDefault: this.enabledByDefault,
+        defaultSettings: { ...this.defaultSettings },
+        onInit: (ctx) => {
+          for (const m of this.macros) {
+            this.host.macros.define(m.name, m.fn, m.options);
+          }
+          this.initCb?.(ctx);
+        },
+        onEnable: (ctx) => {
+          for (const kb of this.keybinds) {
+            this.host.keybinds.register(kb);
+          }
+          for (const w of this.hudWidgets) {
+            this.host.hud.enableWidget(w);
+          }
+          for (const cmd of this.commands) {
+            this.host.commands.register(cmd);
+          }
+          this.enableCb?.(ctx);
+        },
+        onDisable: (ctx) => {
+          for (const kb of this.keybinds) {
+            this.host.keybinds.unregister(kb.id);
+          }
+          for (const w of this.hudWidgets) {
+            this.host.hud.disableWidget(w);
+          }
+          for (const cmd of this.commands) {
+            this.host.commands.unregister(cmd.name);
+          }
+          this.disableCb?.(ctx);
+        },
+        onTick: this.tickCb,
+        onRender: this.renderCb,
+        onDestroy: (ctx) => {
+          for (const m of this.macros) {
+            this.host.macros.undefine(m.name);
+          }
+          this.destroyCb?.(ctx);
+        }
+      };
+      this.host.mods.register(definition);
+      return {
+        id: this.id,
+        unregister: () => this.host.mods.unregister(this.id)
+      };
+    }
+  };
 
   // ../sploop.io-api/dist/chunk-NVH5PMEH.mjs
   var DEFAULT_ITEMS = [
@@ -608,7 +842,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-W4MLACRI.mjs
+  // ../sploop.io-api/dist/chunk-7AYVC736.mjs
   var PacketCodec = class {
     constructor(packets) {
       this.encoders = /* @__PURE__ */ new Map();
@@ -862,7 +1096,7 @@
     };
   }
   var WorldState = class {
-    constructor(events, maxChatHistory = 100) {
+    constructor(events, optionsOrMaxChat = 100) {
       this.entities = /* @__PURE__ */ new Map();
       this.localPlayer = createInitialPlayer();
       this.leaderboard = [];
@@ -872,7 +1106,12 @@
       this.serverUrl = null;
       this.unsubs = [];
       this.events = events;
-      this.maxChatHistory = maxChatHistory;
+      if (typeof optionsOrMaxChat === "number") {
+        this.maxChatHistory = optionsOrMaxChat;
+      } else {
+        this.maxChatHistory = optionsOrMaxChat.maxChatHistory ?? 100;
+        this.getLastPingSentAt = optionsOrMaxChat.getLastPingSentAt;
+      }
       this.attach();
     }
     attach() {
@@ -977,6 +1216,24 @@
     }
     getBuildings() {
       return this.getEntities().filter((e) => e.type === "building");
+    }
+    getTeammates() {
+      if (!this.localPlayer.clanId) return [];
+      return this.getPlayers().filter(
+        (e) => e.id !== this.localPlayer.id && e.clanId === this.localPlayer.clanId
+      );
+    }
+    getMobs() {
+      return this.getEntities().filter((e) => e.type === "mob");
+    }
+    getProjectiles() {
+      return this.getEntities().filter((e) => e.type === "projectile");
+    }
+    getDistanceTo(target) {
+      return Math.hypot(target.x - this.localPlayer.x, target.y - this.localPlayer.y);
+    }
+    getAngleTo(target) {
+      return Math.atan2(target.y - this.localPlayer.y, target.x - this.localPlayer.x);
     }
     getNearestEntity(filter) {
       let best;
@@ -1123,6 +1380,11 @@
         case "PONG": {
           if (payload && typeof payload === "object" && typeof payload.rtt === "number") {
             this.setPing(payload.rtt);
+          } else if (this.getLastPingSentAt) {
+            const sentAt = this.getLastPingSentAt();
+            if (sentAt > 0) {
+              this.setPing(Date.now() - sentAt);
+            }
           }
           break;
         }
@@ -1191,8 +1453,95 @@
       return this.socket.sendPacket("PING", { t: Date.now() });
     }
   };
+  var PacketDebugger = class {
+    constructor(options) {
+      this.entries = [];
+      this.totalIn = 0;
+      this.totalOut = 0;
+      this.byOpcode = /* @__PURE__ */ new Map();
+      this.unsubs = [];
+      this.consoleFilter = null;
+      this.events = options.events;
+      this.maxEntries = options.maxEntries ?? 300;
+    }
+    start() {
+      if (this.unsubs.length > 0) return;
+      this.unsubs.push(
+        this.events.on("packet:in", (pkt) => this.record(pkt, "in")),
+        this.events.on("packet:out", (pkt) => this.record(pkt, "out"))
+      );
+    }
+    stop() {
+      for (const off of this.unsubs) off();
+      this.unsubs = [];
+      this.consoleFilter = null;
+    }
+    isRunning() {
+      return this.unsubs.length > 0;
+    }
+    enableConsoleLog(filter = {}) {
+      this.consoleFilter = filter;
+      this.start();
+    }
+    disableConsoleLog() {
+      this.consoleFilter = null;
+    }
+    getHistory(filter = {}) {
+      let result = this.entries.filter((entry) => this.matches(entry, filter));
+      if (filter.limit !== void 0 && filter.limit > 0) {
+        result = result.slice(-filter.limit);
+      }
+      return result.map((e) => ({ ...e }));
+    }
+    getStats() {
+      const byOpcode = {};
+      for (const [op, count] of this.byOpcode.entries()) {
+        byOpcode[op] = count;
+      }
+      return {
+        totalIn: this.totalIn,
+        totalOut: this.totalOut,
+        byOpcode
+      };
+    }
+    exportJSON(filter = {}) {
+      return JSON.stringify(this.getHistory(filter), null, 2);
+    }
+    clear() {
+      this.entries.length = 0;
+      this.totalIn = 0;
+      this.totalOut = 0;
+      this.byOpcode.clear();
+    }
+    record(pkt, fallbackDirection) {
+      if (!pkt || typeof pkt !== "object") return;
+      const entry = {
+        timestamp: Date.now(),
+        direction: pkt.direction ?? fallbackDirection,
+        type: pkt.type ?? "UNKNOWN",
+        opcode: typeof pkt.opcode === "number" ? pkt.opcode : -1,
+        payload: pkt.payload
+      };
+      if (entry.direction === "in") this.totalIn++;
+      else this.totalOut++;
+      this.byOpcode.set(entry.opcode, (this.byOpcode.get(entry.opcode) ?? 0) + 1);
+      this.entries.push(entry);
+      if (this.entries.length > this.maxEntries) {
+        this.entries.shift();
+      }
+      if (this.consoleFilter && this.matches(entry, this.consoleFilter)) {
+        console.log(`[SploopAPI:${entry.direction}] #${entry.opcode} ${entry.type}`, entry.payload);
+      }
+    }
+    matches(entry, filter) {
+      if (filter.direction && entry.direction !== filter.direction) return false;
+      if (filter.types && !filter.types.includes(entry.type)) return false;
+      if (filter.opcodes && !filter.opcodes.includes(entry.opcode)) return false;
+      return true;
+    }
+  };
 
-  // ../sploop.io-api/dist/chunk-R5HLQ6MD.mjs
+  // ../sploop.io-api/dist/chunk-H4O2EMSH.mjs
   var InputManager = class {
     constructor(options = {}) {
       this.keysDown = /* @__PURE__ */ new Set();
@@ -1275,7 +1624,7 @@
       if (active.isContentEditable) return true;
       for (const selector of this.chatSelectors) {
         try {
-          if (active.matches?.(selector)) return true;
+          if (active.matches?.(selector) || active.closest?.(selector)) return true;
         } catch {
         }
       }
@@ -1644,7 +1993,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-ESMKKCD6.mjs
+  // ../sploop.io-api/dist/chunk-5FABNTYX.mjs
   var OverlayRenderer = class {
     constructor(ctx) {
       this.ctx = ctx;
@@ -1829,6 +2178,7 @@
       this.toastContainer = null;
       this.widgets = /* @__PURE__ */ new Map();
       this.widgetCleanups = /* @__PURE__ */ new Map();
+      this.toastTimers = /* @__PURE__ */ new Set();
       this.enabled = /* @__PURE__ */ new Set();
       this.storage = options.storage;
       this.theme = options.theme ?? this.storage.get("hud:theme", "glass");
@@ -1859,6 +2209,10 @@
       }
     }
     unmount() {
+      for (const timer of this.toastTimers) {
+        clearTimeout(timer);
+      }
+      this.toastTimers.clear();
       for (const cleanup of this.widgetCleanups.values()) {
         cleanup();
       }
@@ -1894,6 +2248,27 @@
         this.widgets.delete(id);
       }
     }
+    setWidgetPosition(id, x, y) {
+      this.storage.set(`hud:pos:${id}`, { x, y });
+      const el = this.widgets.get(id);
+      if (el) {
+        el.style.left = `${x}px`;
+        el.style.top = `${y}px`;
+      }
+    }
+    resetPositions() {
+      let idx = 0;
+      for (const id of this.widgets.keys()) {
+        const y = 16 + idx * 38;
+        this.storage.remove(`hud:pos:${id}`);
+        const el = this.widgets.get(id);
+        if (el) {
+          el.style.left = "16px";
+          el.style.top = `${y}px`;
+        }
+        idx++;
+      }
+    }
     update(metrics) {
       const fpsEl = this.widgets.get("fps");
       if (fpsEl && metrics.fps !== void 0) {
@@ -1917,6 +2292,17 @@
         const r = metrics.resources;
         resEl.textContent = `Food ${r.food} | Wood ${r.wood} | Stone ${r.stone} | Gold ${r.gold}`;
       }
+      const statsEl = this.widgets.get("stats");
+      if (statsEl && metrics.stats) {
+        const s = metrics.stats;
+        statsEl.textContent = `K/D: ${s.kills}/${s.deaths} (${s.kdRatio.toFixed(1)}) \xB7 Streak: ${s.currentStreak}`;
+      }
+      const coordsEl = this.widgets.get("coords");
+      if (coordsEl && metrics.coords) {
+        const c = metrics.coords;
+        const nearby = c.nearbyCount !== void 0 ? ` \xB7 Nearby: ${c.nearbyCount}` : "";
+        coordsEl.textContent = `Pos: ${Math.round(c.x)}, ${Math.round(c.y)}${nearby}`;
+      }
     }
     toast(message, options = {}) {
       if (typeof document === "undefined" || !this.toastContainer) return;
@@ -1929,9 +2315,11 @@
       this.applyTheme(item);
       this.toastContainer.appendChild(item);
       const duration = options.durationMs ?? 2500;
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        this.toastTimers.delete(timer);
         item.remove();
       }, duration);
+      this.toastTimers.add(timer);
     }
     createWidgetElement(id) {
       if (!this.root || typeof document === "undefined") return;
@@ -2197,87 +2585,155 @@
       return row;
     }
   };
-
-  // ../sploop.io-api/dist/chunk-7IZWLEEQ.mjs
-  var Vec2 = class _Vec2 {
-    constructor(x = 0, y = 0) {
-      this.x = x;
-      this.y = y;
-    }
-    static fromAngle(radians, length = 1) {
-      return new _Vec2(Math.cos(radians) * length, Math.sin(radians) * length);
-    }
-    add(other) {
-      return new _Vec2(this.x + other.x, this.y + other.y);
-    }
-    sub(other) {
-      return new _Vec2(this.x - other.x, this.y - other.y);
-    }
-    scale(scalar) {
-      return new _Vec2(this.x * scalar, this.y * scalar);
-    }
-    length() {
-      return Math.hypot(this.x, this.y);
-    }
-    normalize() {
-      const len = this.length();
-      return len === 0 ? new _Vec2(0, 0) : new _Vec2(this.x / len, this.y / len);
-    }
-    distanceTo(other) {
-      return Math.hypot(other.x - this.x, other.y - this.y);
-    }
-    angleTo(other) {
-      return Math.atan2(other.y - this.y, other.x - this.x);
-    }
-    dot(other) {
-      return this.x * other.x + this.y * other.y;
-    }
-    lerp(other, t) {
-      return new _Vec2(this.x + (other.x - this.x) * t, this.y + (other.y - this.y) * t);
-    }
-    clone() {
-      return new _Vec2(this.x, this.y);
-    }
+  var PRESET_TONES = {
+    kill: { freq: 880, durationMs: 110, wave: "triangle" },
+    hit: { freq: 320, durationMs: 60, wave: "square" },
+    lowHealth: { freq: 220, durationMs: 180, wave: "sawtooth" },
+    toggle: { freq: 520, durationMs: 55, wave: "sine" },
+    success: { freq: 720, durationMs: 120, wave: "sine" },
+    error: { freq: 180, durationMs: 150, wave: "sawtooth" }
   };
-  var GameMath = {
-    normalizeAngle(angle) {
-      let a = angle % (Math.PI * 2);
-      if (a > Math.PI) a -= Math.PI * 2;
-      if (a <= -Math.PI) a += Math.PI * 2;
-      return a;
-    },
-    angleDiff(from, to) {
-      return GameMath.normalizeAngle(to - from);
-    },
-    predictPosition(targetPos, targetVel, projectileSpeed, origin) {
-      if (projectileSpeed <= 0) return targetPos.clone();
-      const dist = origin.distanceTo(targetPos);
-      const travelTime = dist / projectileSpeed;
-      return targetPos.add(targetVel.scale(travelTime));
-    },
-    circlesOverlap(a, b) {
-      const dist = Math.hypot(a.x - b.x, a.y - b.y);
-      return dist < a.radius + b.radius;
-    },
-    computeAvoidanceVector(position, obstacles, selfRadius = 25, margin = 20) {
-      let avoidX = 0;
-      let avoidY = 0;
-      for (const obs of obstacles) {
-        const dx = position.x - obs.x;
-        const dy = position.y - obs.y;
-        const dist = Math.hypot(dx, dy);
-        const minClearance = obs.radius + selfRadius + margin;
-        if (dist < minClearance) {
-          const push = (minClearance - dist) / Math.max(minClearance, 1);
-          const nx = dist === 0 ? 1 : dx / dist;
-          const ny = dist === 0 ? 0 : dy / dist;
-          avoidX += nx * push;
-          avoidY += ny * push;
+  var SoundManager = class {
+    constructor(options) {
+      this.ctx = null;
+      this.storage = options.storage;
+      this.volume = options.volume ?? this.storage.get("sound:volume", 0.5);
+      this.muted = this.storage.get("sound:muted", false);
+    }
+    setVolume(volume) {
+      this.volume = Math.max(0, Math.min(1, volume));
+      this.storage.set("sound:volume", this.volume);
+    }
+    getVolume() {
+      return this.volume;
+    }
+    setMuted(muted) {
+      this.muted = muted;
+      this.storage.set("sound:muted", muted);
+    }
+    isMuted() {
+      return this.muted;
+    }
+    play(preset) {
+      const tone = PRESET_TONES[preset];
+      this.playBeep(tone.freq, tone.durationMs, tone.wave);
+    }
+    playBeep(frequency = 440, durationMs = 100, type = "sine") {
+      if (this.muted || this.volume <= 0) return;
+      if (typeof window === "undefined") return;
+      const AudioCtx = window.AudioContext ?? window.webkitAudioContext;
+      if (!AudioCtx) return;
+      try {
+        if (!this.ctx) {
+          this.ctx = new AudioCtx();
         }
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = frequency;
+        gain.gain.value = this.volume * 0.25;
+        osc.connect(gain);
+        gain.connect(this.ctx.destination);
+        osc.start();
+        osc.stop(this.ctx.currentTime + durationMs / 1e3);
+      } catch {
       }
-      return new Vec2(avoidX, avoidY);
+    }
+    playUrl(url) {
+      if (this.muted || this.volume <= 0 || typeof Audio === "undefined") return;
+      try {
+        const audio = new Audio(url);
+        audio.volume = this.volume;
+        void audio.play();
+      } catch {
+      }
+    }
+    destroy() {
+      if (this.ctx && typeof this.ctx.close === "function") {
+        void this.ctx.close();
+      }
+      this.ctx = null;
     }
   };
+  var ThemeManager = class {
+    constructor(options) {
+      this.styleEl = null;
+      this.storage = options.storage;
+      this.transparentUi = this.storage.get("theme:transparentUi", false);
+      this.hideClutter = this.storage.get("theme:hideClutter", false);
+      this.customCss = this.storage.get("theme:customCss", "");
+      this.gameZoom = this.storage.get("theme:gameZoom", 1);
+      this.crosshair = this.storage.get("theme:crosshair", {
+        style: "none",
+        color: "#ffffff",
+        size: 10
+      });
+    }
+    setTransparentUi(enabled) {
+      this.transparentUi = enabled;
+      this.storage.set("theme:transparentUi", enabled);
+      this.applyStyles();
+    }
+    setHideClutter(enabled) {
+      this.hideClutter = enabled;
+      this.storage.set("theme:hideClutter", enabled);
+      this.applyStyles();
+    }
+    setGameZoom(scale) {
+      this.gameZoom = Math.max(0.5, Math.min(2, scale));
+      this.storage.set("theme:gameZoom", this.gameZoom);
+      this.applyStyles();
+    }
+    setCustomCrosshair(style, color = "#ffffff", size = 10) {
+      this.crosshair = { style, color, size };
+      this.storage.set("theme:crosshair", this.crosshair);
+    }
+    getCrosshairConfig() {
+      return { ...this.crosshair };
+    }
+    setCustomCss(css) {
+      this.customCss = css;
+      this.storage.set("theme:customCss", css);
+      this.applyStyles();
+    }
+    applyStyles() {
+      if (typeof document === "undefined") return;
+      const chunks = [];
+      if (this.transparentUi) {
+        chunks.push(
+          `#hat-menu, #clan-menu, #homepage, .menu-panel { background: rgba(15, 20, 18, 0.55) !important; backdrop-filter: blur(8px); }`
+        );
+      }
+      if (this.hideClutter) {
+        chunks.push(
+          `#promo-banner, .ad-container, .adsbygoogle { display: none !important; } body { overflow: hidden; }`
+        );
+      }
+      if (this.gameZoom !== 1) {
+        chunks.push(`#game-canvas { transform: scale(${this.gameZoom}); transform-origin: center center; }`);
+      }
+      if (this.customCss.trim()) {
+        chunks.push(this.customCss);
+      }
+      if (chunks.length === 0) {
+        this.styleEl?.remove();
+        this.styleEl = null;
+        return;
+      }
+      if (!this.styleEl) {
+        this.styleEl = document.createElement("style");
+        this.styleEl.setAttribute("data-sploop-theme", "true");
+        (document.head ?? document.body).appendChild(this.styleEl);
+      }
+      this.styleEl.textContent = chunks.join("\n");
+    }
+    destroy() {
+      this.styleEl?.remove();
+      this.styleEl = null;
+    }
+  };
+
+  // ../sploop.io-api/dist/chunk-FXAILFQT.mjs
   var TargetSelector = class {
     constructor(world) {
       this.world = world;
@@ -2387,6 +2843,467 @@
     }
   };
 
+  // ../sploop.io-api/dist/chunk-MMI35U3H.mjs
+  var Vec2 = class _Vec2 {
+    constructor(x = 0, y = 0) {
+      this.x = x;
+      this.y = y;
+    }
+    static fromAngle(radians, length = 1) {
+      return new _Vec2(Math.cos(radians) * length, Math.sin(radians) * length);
+    }
+    add(other) {
+      return new _Vec2(this.x + other.x, this.y + other.y);
+    }
+    sub(other) {
+      return new _Vec2(this.x - other.x, this.y - other.y);
+    }
+    scale(scalar) {
+      return new _Vec2(this.x * scalar, this.y * scalar);
+    }
+    length() {
+      return Math.hypot(this.x, this.y);
+    }
+    normalize() {
+      const len = this.length();
+      return len === 0 ? new _Vec2(0, 0) : new _Vec2(this.x / len, this.y / len);
+    }
+    distanceTo(other) {
+      return Math.hypot(other.x - this.x, other.y - this.y);
+    }
+    angleTo(other) {
+      return Math.atan2(other.y - this.y, other.x - this.x);
+    }
+    dot(other) {
+      return this.x * other.x + this.y * other.y;
+    }
+    lerp(other, t) {
+      return new _Vec2(this.x + (other.x - this.x) * t, this.y + (other.y - this.y) * t);
+    }
+    clone() {
+      return new _Vec2(this.x, this.y);
+    }
+  };
+  var GameMath = {
+    normalizeAngle(angle) {
+      let a = angle % (Math.PI * 2);
+      if (a > Math.PI) a -= Math.PI * 2;
+      if (a <= -Math.PI) a += Math.PI * 2;
+      return a;
+    },
+    angleDiff(from, to) {
+      return GameMath.normalizeAngle(to - from);
+    },
+    predictPosition(targetPos, targetVel, projectileSpeed, origin) {
+      if (projectileSpeed <= 0) return targetPos.clone();
+      const dist = origin.distanceTo(targetPos);
+      const travelTime = dist / projectileSpeed;
+      return targetPos.add(targetVel.scale(travelTime));
+    },
+    circlesOverlap(a, b) {
+      const dist = Math.hypot(a.x - b.x, a.y - b.y);
+      return dist < a.radius + b.radius;
+    },
+    computeAvoidanceVector(position, obstacles, selfRadius = 25, margin = 20) {
+      let avoidX = 0;
+      let avoidY = 0;
+      for (const obs of obstacles) {
+        const dx = position.x - obs.x;
+        const dy = position.y - obs.y;
+        const dist = Math.hypot(dx, dy);
+        const minClearance = obs.radius + selfRadius + margin;
+        if (dist < minClearance) {
+          const push = (minClearance - dist) / Math.max(minClearance, 1);
+          const nx = dist === 0 ? 1 : dx / dist;
+          const ny = dist === 0 ? 0 : dy / dist;
+          avoidX += nx * push;
+          avoidY += ny * push;
+        }
+      }
+      return new Vec2(avoidX, avoidY);
+    }
+  };
+  var StateMachine = class {
+    constructor() {
+      this.states = /* @__PURE__ */ new Map();
+      this.current = null;
+    }
+    addState(config) {
+      this.states.set(config.name, config);
+      return this;
+    }
+    setState(name, ctx) {
+      const next = this.states.get(name);
+      if (!next) {
+        throw new Error(`State "${name}" is not registered`);
+      }
+      if (this.current?.name === next.name) return;
+      this.current?.onExit?.(ctx);
+      this.current = next;
+      this.current.onEnter?.(ctx);
+    }
+    getCurrentState() {
+      return this.current?.name ?? null;
+    }
+    tick(dt, ctx) {
+      if (!this.current) return;
+      const nextState = this.current.onTick(dt, ctx);
+      if (typeof nextState === "string" && nextState !== this.current.name) {
+        this.setState(nextState, ctx);
+      }
+    }
+    stop(ctx) {
+      if (this.current && ctx !== void 0) {
+        this.current.onExit?.(ctx);
+      }
+      this.current = null;
+    }
+  };
+
+  // ../sploop.io-api/dist/chunk-6GUMWKJB.mjs
+  var Presets = class {
+    constructor(host) {
+      this.counter = 0;
+      this.host = host;
+    }
+    /**
+     * Enables a complete legit HUD with sensible default widgets and theme.
+     *
+     * @example
+     * ```ts
+     * api.presets.legitHud({ theme: "glass", widgets: ["fps", "ping", "cps", "stats"] });
+     * ```
+     */
+    legitHud(options = {}) {
+      const widgets = options.widgets ?? [
+        "fps",
+        "ping",
+        "cps",
+        "keystrokes",
+        "resources",
+        "stats"
+      ];
+      let enabled = true;
+      if (options.theme) this.host.hud.setTheme(options.theme);
+      for (const w of widgets) this.host.hud.enableWidget(w);
+      if (options.toastMessage) this.host.hud.toast(options.toastMessage);
+      return {
+        enable: () => {
+          enabled = true;
+          for (const w of widgets) this.host.hud.enableWidget(w);
+        },
+        disable: () => {
+          enabled = false;
+          for (const w of widgets) this.host.hud.disableWidget(w);
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          for (const w of widgets) this.host.hud.disableWidget(w);
+        }
+      };
+    }
+    /**
+     * Automatically uses food whenever local player health drops below `threshold`.
+     *
+     * @example
+     * ```ts
+     * const heal = api.presets.autoHeal({ threshold: 70, itemName: "Cookie" });
+     * ```
+     */
+    autoHeal(options = {}) {
+      const threshold = options.threshold ?? 75;
+      const itemName = options.itemName ?? "Apple";
+      const cooldownMs = options.cooldownMs ?? 120;
+      const item = this.host.data.getItemByName(itemName);
+      if (!item) throw new Error(`Unknown food item "${itemName}"`);
+      let enabled = true;
+      let lastHeal = 0;
+      const tryHeal = () => {
+        if (!enabled) return;
+        const player = this.host.world.getLocalPlayer();
+        if (!player.alive || player.health >= threshold) return;
+        const now = Date.now();
+        if (cooldownMs > 0 && now - lastHeal < cooldownMs) return;
+        lastHeal = now;
+        this.host.actions.placeItem(item.id);
+        if (options.soundAlert) this.host.sound.play("lowHealth");
+      };
+      const offDamage = this.host.events.on("player:damage", tryHeal);
+      const offTick = this.host.events.on("tick", tryHeal);
+      return {
+        enable: () => {
+          enabled = true;
+        },
+        disable: () => {
+          enabled = false;
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          offDamage();
+          offTick();
+        }
+      };
+    }
+    /**
+     * Binds a single key to place an item (Spike, Trap, Boost Pad, etc.) and
+     * optionally switch back to your main weapon after a short delay.
+     *
+     * @example
+     * ```ts
+     * api.presets.quickPlace({ key: "KeyV", itemName: "Spike", switchBackTo: "Katana" });
+     * ```
+     */
+    quickPlace(options) {
+      const item = this.host.data.getItemByName(options.itemName);
+      if (!item) throw new Error(`Unknown item "${options.itemName}"`);
+      const backWeapon = options.switchBackTo ? this.host.data.getItemByName(options.switchBackTo) : void 0;
+      const delayMs = options.delayMs ?? 45;
+      const cooldownMs = options.cooldownMs ?? 120;
+      const id = `preset:quickplace:${++this.counter}`;
+      this.host.macros.define(
+        id,
+        (b) => {
+          b.place(item.id);
+          if (backWeapon) {
+            b.delay(delayMs).selectItem(backWeapon.id);
+          }
+        },
+        { cooldownMs, concurrency: "ignore" }
+      );
+      let enabled = true;
+      this.host.keybinds.register({
+        id,
+        combo: options.key,
+        mode: "press",
+        description: `Quick place ${item.name}`,
+        onTrigger: () => {
+          if (enabled) void this.host.macros.run(id);
+        }
+      });
+      return {
+        enable: () => {
+          enabled = true;
+          this.host.keybinds.setEnabled(id, true);
+        },
+        disable: () => {
+          enabled = false;
+          this.host.keybinds.setEnabled(id, false);
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          this.host.keybinds.unregister(id);
+          this.host.macros.undefine(id);
+        }
+      };
+    }
+    /**
+     * Registers hotkeys to swap between hats instantaneously.
+     *
+     * @example
+     * ```ts
+     * api.presets.hatSwapper({ binds: { KeyB: "Berserker", KeyC: "Crystal Gear" }, toast: true });
+     * ```
+     */
+    hatSwapper(options) {
+      const bindIds = [];
+      let enabled = true;
+      for (const [combo, hatName] of Object.entries(options.binds)) {
+        const hat = this.host.data.getHatByName(hatName);
+        if (!hat) throw new Error(`Unknown hat "${hatName}"`);
+        const id = `preset:hat:${++this.counter}`;
+        bindIds.push(id);
+        this.host.keybinds.register({
+          id,
+          combo,
+          mode: "press",
+          description: `Equip ${hat.name}`,
+          onTrigger: () => {
+            if (!enabled) return;
+            this.host.actions.equipHat(hat.id);
+            if (options.toast) this.host.hud.toast(`Equipped ${hat.name}`);
+          }
+        });
+      }
+      return {
+        enable: () => {
+          enabled = true;
+          for (const id of bindIds) this.host.keybinds.setEnabled(id, true);
+        },
+        disable: () => {
+          enabled = false;
+          for (const id of bindIds) this.host.keybinds.setEnabled(id, false);
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          for (const id of bindIds) this.host.keybinds.unregister(id);
+        }
+      };
+    }
+    /**
+     * Draws tracers, hitboxes, health bars, names, and an optional weapon range
+     * ring on the transparent overlay canvas every frame.
+     */
+    espOverlay(options = {}) {
+      const tracers = options.tracers ?? true;
+      const hitboxes = options.hitboxes ?? true;
+      const healthBars = options.healthBars ?? true;
+      const showNames = options.showNames ?? true;
+      const enemyColor = options.enemyColor ?? "#ff4d6d";
+      const allyColor = options.allyColor ?? "#52c47d";
+      const zoom = options.zoom ?? 1;
+      let enabled = true;
+      const offRender = this.host.events.on("render", () => {
+        if (!enabled) return;
+        const renderer = this.host.canvas.getRenderer();
+        if (!renderer) return;
+        const me = this.host.world.getLocalPlayer();
+        const cam = { x: me.x, y: me.y, zoom };
+        const center = renderer.worldToScreen(me.x, me.y, cam);
+        if (options.rangeRing) {
+          renderer.drawRangeRing(center.x, center.y, options.rangeRing * zoom);
+        }
+        for (const entity of this.host.world.getPlayers()) {
+          if (entity.id === me.id) continue;
+          const isAlly2 = Boolean(me.clanId && entity.clanId === me.clanId);
+          const color = isAlly2 ? allyColor : enemyColor;
+          const pos = renderer.worldToScreen(entity.x, entity.y, cam);
+          if (tracers) renderer.drawTracer(center.x, center.y, pos.x, pos.y, color);
+          if (hitboxes) renderer.drawHitbox(pos.x, pos.y, (entity.radius ?? 28) * zoom, color);
+          if (healthBars && entity.health !== void 0 && entity.maxHealth) {
+            renderer.drawHealthBar(pos.x, pos.y - 42, 56, 6, entity.health, entity.maxHealth, color);
+          }
+          if (showNames && entity.name) {
+            renderer.drawLabel(pos.x, pos.y - 48, entity.name, { color });
+          }
+        }
+      });
+      return {
+        enable: () => {
+          enabled = true;
+        },
+        disable: () => {
+          enabled = false;
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          offRender();
+        }
+      };
+    }
+    /**
+     * Automatically respawns with the configured nickname after death.
+     */
+    autoRespawn(options) {
+      const delayMs = options.delayMs ?? 350;
+      const skin = options.skin ?? 0;
+      let enabled = true;
+      let timer = null;
+      const offDeath = this.host.events.on("player:death", () => {
+        if (!enabled) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          if (enabled) this.host.actions.spawn(options.name, skin);
+        }, delayMs);
+      });
+      return {
+        enable: () => {
+          enabled = true;
+        },
+        disable: () => {
+          enabled = false;
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          if (timer) {
+            clearTimeout(timer);
+            timer = null;
+          }
+          offDeath();
+        }
+      };
+    }
+    /**
+     * Sets up a finite-state-machine combat & healing assistant toggled via chat command.
+     */
+    combatBot(options = {}) {
+      const cmdName = options.triggerCommand ?? "bot";
+      const attackRange = options.attackRange ?? 420;
+      const healThreshold = options.healThreshold ?? 55;
+      const food = this.host.data.getItemByName(options.foodItem ?? "Apple");
+      let enabled = options.startEnabled ?? false;
+      const fsm = new StateMachine().addState({
+        name: "idle",
+        onTick(_dt, ctx) {
+          const target = ctx.targets.select({ types: ["player"], excludeClan: true, maxRange: attackRange });
+          if (target) return "engage";
+        }
+      }).addState({
+        name: "engage",
+        onTick(_dt, ctx) {
+          const me = ctx.world.getLocalPlayer();
+          if (food && me.health < healThreshold) return "heal";
+          const target = ctx.targets.select({ types: ["player"], excludeClan: true, maxRange: attackRange });
+          if (!target) return "idle";
+          const angle = new Vec2(me.x, me.y).angleTo(target);
+          ctx.actions.aim(angle);
+          ctx.actions.move(angle);
+          ctx.actions.attack(angle);
+        }
+      }).addState({
+        name: "heal",
+        onEnter(ctx) {
+          if (food) ctx.actions.placeItem(food.id);
+        },
+        onTick(_dt, ctx) {
+          if (ctx.world.getLocalPlayer().health >= Math.min(95, healThreshold + 25)) {
+            return "idle";
+          }
+        }
+      });
+      fsm.setState("idle", this.host);
+      this.host.commands.register({
+        name: cmdName,
+        permission: "self",
+        description: "Toggle combat bot assistant (on/off)",
+        handler: ([arg]) => {
+          enabled = arg === "off" ? false : arg === "on" ? true : !enabled;
+          this.host.hud.toast(`Combat Bot ${enabled ? "ON" : "OFF"}`);
+        }
+      });
+      const offTick = this.host.events.on("tick", (payload) => {
+        if (!enabled) return;
+        const dt = payload?.dt ?? 16;
+        fsm.tick(dt, this.host);
+      });
+      return {
+        enable: () => {
+          enabled = true;
+        },
+        disable: () => {
+          enabled = false;
+        },
+        isEnabled: () => enabled,
+        destroy: () => {
+          enabled = false;
+          offTick();
+          this.host.commands.unregister(cmdName);
+          fsm.stop(this.host);
+        }
+      };
+    }
+  };
+
   // ../sploop.io-api/dist/index.mjs
   var SploopAPI = class {
     constructor(options = {}) {
@@ -2398,6 +3315,7 @@
       this.storage = new StorageManager(options.namespace ?? "sploop-api");
       this.loop = new LoopManager();
       this.mods = new ModManager({ events: this.events, storage: this.storage });
+      this.stats = new StatsTracker({ events: this.events, storage: this.storage });
       this.data = new GameData();
       this.packets = new PacketRegistry(options.packetOverrides);
       this.codec = new PacketCodec(this.packets);
@@ -2407,8 +3325,11 @@
         packets: this.packets,
         defaultFormat: options.packetFormat ?? "json"
       });
-      this.world = new WorldState(this.events);
+      this.world = new WorldState(this.events, {
+        getLastPingSentAt: () => this.socket.getLastPingSentAt()
+      });
       this.actions = new GameActions(this.socket, this.packets);
+      this.debugger = new PacketDebugger({ events: this.events });
       this.input = new InputManager({ chatSelectors: options.selectors?.chat });
       this.keybinds = new KeybindManager({
         input: this.input,
@@ -2419,6 +3340,8 @@
       this.canvas = new CanvasHook({ selector: options.selectors?.canvas });
       this.hud = new HudManager({ storage: this.storage, theme: options.hudTheme });
       this.menu = new MenuBuilder({ storage: this.storage });
+      this.sound = new SoundManager({ storage: this.storage });
+      this.theme = new ThemeManager({ storage: this.storage });
       this.targets = new TargetSelector(this.world);
       this.commands = new CommandRouter({
         prefix: options.commandPrefix ?? "!",
@@ -2429,11 +3352,20 @@
           return Boolean(me.clanId && other?.clanId && me.clanId === other.clanId);
         }
       });
+      this.presets = new Presets(this);
+    }
+    /**
+     * Creates a fluent `ModBuilder` to define settings, keybinds, macros,
+     * HUD widgets, commands, and tick/render hooks in one chain.
+     */
+    createMod(id, name, version = "1.0.0") {
+      return new ModBuilder(this, id, name, version);
     }
     start() {
       if (this.started) return this;
       this.started = true;
       this.world.attach();
+      this.stats.attach();
       this.socket.hook();
       this.input.attach();
       this.keybinds.attach();
@@ -2441,6 +3373,7 @@
         this.canvas.attach();
         this.hud.mount();
         this.menu.mount();
+        this.theme.applyStyles();
       }
       this.keybinds.register({
         id: "__sploop_menu_toggle__",
@@ -2453,6 +3386,8 @@
         this.loop.onTick((dt, now) => {
           this.events.emit("tick", { dt, now });
           this.mods.tick(dt);
+          const me = this.world.getLocalPlayer();
+          const statsSnap = this.stats.getSnapshot();
           this.hud.update({
             fps: this.loop.getFps(),
             ping: this.world.getPing(),
@@ -2465,11 +3400,34 @@
               d: this.input.isKeyDown("KeyD"),
               space: this.input.isKeyDown("Space")
             },
-            resources: this.world.getLocalPlayer().resources
+            resources: me.resources,
+            stats: {
+              kills: statsSnap.kills,
+              deaths: statsSnap.deaths,
+              kdRatio: statsSnap.kdRatio,
+              currentStreak: statsSnap.currentStreak
+            },
+            coords: {
+              x: me.x,
+              y: me.y,
+              nearbyCount: this.world.getEnemies().length
+            }
           });
         }),
         this.loop.onRender((dt, now) => {
-          this.canvas.getRenderer()?.clear();
+          const renderer = this.canvas.getRenderer();
+          renderer?.clear();
+          const ch = this.theme.getCrosshairConfig();
+          if (renderer && ch.style !== "none") {
+            const mouse = this.input.getMousePos();
+            if (ch.style === "dot") {
+              renderer.drawCircle(mouse.x, mouse.y, Math.max(2, ch.size / 3), { color: ch.color, fill: ch.color });
+            } else if (ch.style === "circle") {
+              renderer.drawCircle(mouse.x, mouse.y, ch.size, { color: ch.color, lineWidth: 2 });
+            } else {
+              renderer.drawCrosshair(mouse.x, mouse.y, ch.size, ch.color, ch.style === "tactical" ? 4 : 2);
+            }
+          }
           this.events.emit("render", { dt, now });
           this.mods.render(dt);
         }),
@@ -2491,6 +3449,8 @@
       this.unsubs = [];
       this.macros.cancelAll();
       this.mods.destroyAll();
+      this.debugger.stop();
+      this.stats.destroy();
       this.keybinds.unregister("__sploop_menu_toggle__");
       this.keybinds.detach();
       this.input.detach();
@@ -2499,6 +3459,8 @@
       this.canvas.detach();
       this.hud.unmount();
       this.menu.unmount();
+      this.sound.destroy();
+      this.theme.destroy();
     }
     isStarted() {
       return this.started;
@@ -2509,10 +3471,20 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.1.0";
+  var VERSION = "2.2.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.2.0",
+      date: "2026-12-24",
+      changes: [
+        "Upgraded to sploop.io-api v2.0.0: integrated ModBuilder (api.createMod), StatsTracker (live K/D, killstreaks & all-time bests), SoundManager (Web Audio synth SFX), PacketDebugger (JSON dump export), and ThemeManager",
+        "Redesigned the Thalor menu UI: modern tactical glass aesthetic, SVG icon sidebar with quick Rage/Legit & Sound toggles, session stats bar, global cross-tab search, and smooth open/close animations",
+        "Major performance overhaul: cached Shadow DOM HUD element refs, dirty-checked HUD/ArrayList/PacketLog rendering (zero innerHTML thrashing), lazy hex formatting, cached canvas refs, Night Mode star cap & visibility pause, and a new Performance Mode toggle",
+        "Added Sound Alerts (Kill chime, Low HP warning, Menu click) with volume slider and mute toggle"
+      ]
+    },
     {
       version: "2.1.0",
       date: "2026-12-24",
@@ -2934,13 +3906,14 @@
     pushLog(direction, opcode, name, size, raw) {
       const settings = this.getSettings();
       if (!settings.debug.logPackets || this.state.packetLogPaused) return;
+      const compact = raw instanceof Uint8Array ? raw.slice(0, 12) : raw.slice(0, 48);
       this.state.packetLog.push({
         time: Date.now(),
         direction,
         opcode,
         name,
         size,
-        hex: formatHexPreview(raw)
+        raw: compact
       });
       if (this.state.packetLog.length > 80) {
         this.state.packetLog.shift();
@@ -3197,6 +4170,7 @@
           this.state.flags.inJungleRegen = false;
           this.state.flags.inBoostChase = false;
           this.api.world.setLocalPlayer({ alive: false, health: 0 });
+          this.api.stats.recordDeath();
           if (settings.misc.autoSpawn && typeof document !== "undefined") {
             const delay = Math.max(100, Number(settings.misc.autoSpawnDelay) || 350);
             setTimeout(() => {
@@ -3222,6 +4196,10 @@
           const rawVictim = isString && typeof jsonArr[1] === "string" ? jsonArr[1].replace(/^Killed\s+/i, "").trim() : "";
           if (!rawVictim) {
             this.state.player.kills++;
+          }
+          this.api.stats.recordKill();
+          if (settings.misc.soundAlerts) {
+            this.api.sound.play("kill");
           }
           if (settings.misc.killChat && !settings.combat.legitMode) {
             const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
@@ -3338,6 +4316,9 @@
         if (id === this.state.player.id) {
           if (health < prevPlayerHp - 3) {
             this.state.flags.damageFlashUntil = performance.now() + 260;
+            if (health <= 40 && settings.misc.soundAlerts) {
+              this.api.sound.play("lowHealth");
+            }
           }
           this.state.player.x = x;
           this.state.player.y = y;
@@ -3954,6 +4935,9 @@
     canvas = null;
     ctx = null;
     renderer = null;
+    gameCanvasCache = null;
+    wasAliveLastFrame = false;
+    frameCounter = 0;
     state;
     getSettings;
     constructor(state, getSettings) {
@@ -3981,23 +4965,40 @@
     render() {
       if (!this.ctx || !this.canvas || !this.renderer) return;
       const settings = this.getSettings();
-      const w = this.canvas.width;
-      const h = this.canvas.height;
-      this.renderer.clear();
-      const gameCanvas = document.getElementById("game-canvas");
+      this.frameCounter++;
+      if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
+        return;
+      }
+      if (!this.gameCanvasCache || !this.gameCanvasCache.isConnected) {
+        this.gameCanvasCache = document.getElementById("game-canvas");
+      }
+      const gameCanvas = this.gameCanvasCache;
       if (gameCanvas) {
         if (settings.visuals.smoothZoom) {
-          this.state.zoom.current += (this.state.zoom.target - this.state.zoom.current) * 0.14;
-          const z = this.state.zoom.current;
-          gameCanvas.style.transform = Math.abs(z - 1) > 5e-3 ? `scale(${z.toFixed(3)})` : "";
-          gameCanvas.style.transformOrigin = "center center";
+          const diff = this.state.zoom.target - this.state.zoom.current;
+          if (Math.abs(diff) > 1e-3) {
+            this.state.zoom.current += diff * 0.16;
+            const z = this.state.zoom.current;
+            gameCanvas.style.transform = Math.abs(z - 1) > 5e-3 ? `scale(${z.toFixed(3)})` : "";
+            gameCanvas.style.transformOrigin = "center center";
+          }
         } else if (gameCanvas.style.transform) {
           this.state.zoom.current = 1;
           this.state.zoom.target = 1;
           gameCanvas.style.transform = "";
         }
       }
-      if (!this.state.player.alive) return;
+      if (!this.state.player.alive) {
+        if (this.wasAliveLastFrame) {
+          this.renderer.clear();
+          this.wasAliveLastFrame = false;
+        }
+        return;
+      }
+      this.wasAliveLastFrame = true;
+      const w = this.canvas.width;
+      const h = this.canvas.height;
+      this.renderer.clear();
       const cx = w / 2;
       const cy = h / 2;
       this.state.hslHue = (this.state.hslHue + 1.5) % 360;
@@ -4234,6 +5235,7 @@
       nightMode: false,
       cleanUi: true,
       menuTransparency: false,
+      performanceMode: false,
       hudPos: { x: 14, y: 14 },
       targetPos: { x: null, y: null }
     },
@@ -4271,7 +5273,9 @@
       hideGameChat: false,
       ppsGuard: true,
       maxPps: 500,
-      notifications: true
+      notifications: true,
+      soundAlerts: true,
+      soundVolume: 0.45
     }
   };
   function cloneSettings(obj) {
@@ -4390,6 +5394,16 @@
     );
     target[last] = value;
   }
+  var ICONS = {
+    keybinds: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/></svg>`,
+    combat: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`,
+    visuals: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    multibox: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="8" y="13" width="8" height="8" rx="1.5"/></svg>`,
+    misc: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+    debug: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+    changelog: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+    credits: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+  };
   var ThalorUI = class {
     host = null;
     shadow = null;
@@ -4399,8 +5413,13 @@
     targetHud = null;
     keystrokesHud = null;
     nightOverlay = null;
+    hudRefs = null;
     packetFilter = "all";
+    lastArrayKey = "";
+    lastPacketKey = "";
+    activeStars = 0;
     rebindingButton = null;
+    api;
     state;
     getSettings;
     replaceSettings;
@@ -4410,6 +5429,7 @@
     multibox;
     onCheckUpdate;
     constructor(opts) {
+      this.api = opts.api;
       this.state = opts.state;
       this.getSettings = opts.getSettings;
       this.replaceSettings = opts.replaceSettings;
@@ -4430,16 +5450,46 @@
       this.createTargetHud();
       this.createKeystrokesHud();
       this.createMenu();
+      this.cacheHudRefs();
       this.applyCleanUi();
       this.syncAllUi();
-      setInterval(() => this.updateDynamicHud(), 120);
+      setInterval(() => this.updateDynamicHud(), 140);
       setTimeout(() => {
         const key = formatKey(this.getSettings().keybinds.toggleMenu || "Escape");
-        this.notify("info", `Thalor v${VERSION}`, `Powered by sploop.io-api \u2022 Press ${key} for menu.`, 3400);
-      }, 1200);
+        this.notify("info", `Thalor v${VERSION}`, `sploop.io-api v2 \u2022 Press ${key} for menu.`, 3400);
+      }, 1100);
     }
     $(sel) {
       return this.shadow ? this.shadow.querySelector(sel) : null;
+    }
+    cacheHudRefs() {
+      this.hudRefs = {
+        fps: this.$("#th-fps"),
+        ping: this.$("#th-ping"),
+        cps: this.$("#th-cps"),
+        pps: this.$("#th-pps"),
+        kills: this.$("#th-kills"),
+        hatCur: this.$("#th-hat-cur"),
+        coords: this.$("#th-coords"),
+        mode: this.$("#th-hud-mode"),
+        cdBar: this.$("#th-hat-cd-bar"),
+        cdTxt: this.$("#th-hat-cd-txt"),
+        arrList: this.$("#thalor-arraylist"),
+        arrDiv: this.$("#th-arr-div"),
+        tName: this.$("#th-t-name"),
+        tStatus: this.$("#th-t-status"),
+        tHp: this.$("#th-t-hp"),
+        tDist: this.$("#th-t-dist"),
+        tHat: this.$("#th-t-hat"),
+        tHpVal: this.$("#th-t-hpval"),
+        ksW: this.$("#th-ks-w"),
+        ksA: this.$("#th-ks-a"),
+        ksS: this.$("#th-ks-s"),
+        ksD: this.$("#th-ks-d"),
+        ksLmb: this.$("#th-ks-lmb"),
+        ksRmb: this.$("#th-ks-rmb"),
+        headerKd: this.$("#th-hdr-kd")
+      };
     }
     createShadowHost() {
       this.host = document.createElement("div");
@@ -4455,6 +5505,7 @@
         this.host.style.setProperty("--th-accent-hi", t.hi);
         this.host.style.setProperty("--th-border", t.border);
       }
+      this.api.theme.setCustomCrosshair("none", t.hi, 12);
     }
     notify(type, title, desc, duration = 3e3) {
       if (!this.getSettings().misc.notifications || !this.notifContainer) return;
@@ -4465,7 +5516,7 @@
       requestAnimationFrame(() => card.classList.add("show"));
       setTimeout(() => {
         card.classList.remove("show");
-        setTimeout(() => card.remove(), 260);
+        setTimeout(() => card.remove(), 240);
       }, duration);
     }
     showUpdateStatus(res) {
@@ -4484,6 +5535,7 @@
           miscTxt.textContent = `v${res.remoteVersion} available!`;
           miscTxt.style.color = "#4ade80";
         }
+        if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
         this.notify("info", `Update Available: v${res.remoteVersion}`, "Open Thalor menu and click Install Update.", 5e3);
       } else if (res.error) {
         if (miscTxt) {
@@ -4504,6 +5556,9 @@
       this.menuRoot.classList.toggle("open", this.state.menuOpen);
       this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
       this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
+      if (this.getSettings().misc.soundAlerts) {
+        this.api.sound.play("toggle");
+      }
     }
     makeDraggable(el, onSave) {
       let dragging = false;
@@ -4539,14 +5594,15 @@
       style.textContent = `
       :host {
         all: initial;
-        --th-bg: #111118;
-        --th-panel: #171722;
-        --th-card: #1e1e2d;
+        --th-bg: #0c0c13;
+        --th-panel: #12121d;
+        --th-card: #181826;
+        --th-card-hi: #1f1f31;
         --th-border: rgba(167, 139, 250, 0.30);
         --th-accent: #8b5cf6;
         --th-accent-hi: #c4b5fd;
         --th-text: #f3f4f6;
-        --th-muted: #9ca3af;
+        --th-muted: #94a3b8;
         --th-danger: #ef4444;
         --th-success: #4ade80;
         --th-warn: #f59e0b;
@@ -4556,194 +5612,236 @@
       }
       *, *::before, *::after { box-sizing: border-box; font-family: inherit; }
 
+      /* Redesigned Tactical-Glass Menu */
       #thalor-menu-backdrop {
-        position: fixed; inset: 0; display: none; align-items: center; justify-content: center;
-        z-index: 99990; background: rgba(6, 6, 12, 0.58); pointer-events: auto; user-select: none;
+        position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+        z-index: 99990; background: rgba(5, 6, 12, 0.62);
+        opacity: 0; pointer-events: none; transition: opacity 0.16s ease; user-select: none;
       }
-      #thalor-menu-backdrop.open { display: flex; }
+      #thalor-menu-backdrop.open { opacity: 1; pointer-events: auto; }
 
       #thalor-menu {
-        width: 910px; max-width: 94vw; height: 615px; max-height: 89vh;
-        background: var(--th-bg); border: 1px solid var(--th-border); border-radius: 14px;
-        box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72); display: flex; flex-direction: column;
-        overflow: hidden; color: var(--th-text);
+        width: 940px; max-width: 95vw; height: 630px; max-height: 90vh;
+        background: linear-gradient(165deg, rgba(16, 16, 26, 0.98), rgba(10, 10, 16, 0.99));
+        border: 1px solid var(--th-border); border-radius: 16px;
+        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255,255,255,0.04) inset;
+        display: flex; flex-direction: column; overflow: hidden; color: var(--th-text);
+        transform: scale(0.97) translateY(6px); transition: transform 0.16s ease;
       }
-      #thalor-menu.transparent { background: rgba(17, 17, 24, 0.74); backdrop-filter: blur(14px); }
+      #thalor-menu-backdrop.open #thalor-menu { transform: scale(1) translateY(0); }
+      #thalor-menu.transparent { background: rgba(13, 13, 21, 0.76); backdrop-filter: blur(16px); }
+      :host(.perf-mode) #thalor-menu.transparent,
+      :host(.perf-mode) #thalor-status-hud,
+      :host(.perf-mode) #thalor-target-hud { backdrop-filter: none !important; }
 
       .th-header {
         display: flex; align-items: center; gap: 12px; padding: 12px 18px;
-        background: var(--th-panel); border-bottom: 1px solid var(--th-border); flex-shrink: 0;
+        background: rgba(20, 20, 32, 0.92); border-bottom: 1px solid rgba(255,255,255,0.07); flex-shrink: 0;
       }
       .th-brand { display: flex; align-items: center; gap: 10px; }
-      .th-brand-name { font-size: 18px; font-weight: 900; letter-spacing: 1px; color: var(--th-accent-hi); }
+      .th-logo {
+        width: 28px; height: 28px; border-radius: 8px;
+        background: linear-gradient(135deg, var(--th-accent), rgba(255,255,255,0.12));
+        display: flex; align-items: center; justify-content: center; color: #fff;
+        box-shadow: 0 0 16px var(--th-border);
+      }
+      .th-brand-name { font-size: 16px; font-weight: 900; letter-spacing: 1.4px; color: #fff; }
       .th-brand-pill {
-        font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-        background: rgba(255, 255, 255, 0.07); color: var(--th-muted); border: 1px solid rgba(255, 255, 255, 0.08);
+        font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06); color: var(--th-accent-hi);
+        border: 1px solid var(--th-border);
+      }
+      .th-hdr-stat {
+        font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+        background: rgba(255,255,255,0.04); color: var(--th-muted);
+        border: 1px solid rgba(255,255,255,0.07); font-family: ui-monospace, monospace;
       }
       .th-beta-pill {
-        font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px;
-        background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45);
-        margin-left: 6px; vertical-align: middle;
+        font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 999px;
+        background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45);
       }
       #th-update-banner {
         display: none; align-items: center; justify-content: space-between; gap: 10px;
         padding: 8px 18px; background: rgba(74, 222, 128, 0.12); border-bottom: 1px solid rgba(74, 222, 128, 0.35);
         font-size: 12px; font-weight: 700; color: #bbf7d0; flex-shrink: 0;
       }
-      .th-search {
-        margin-left: auto; width: 220px; height: 32px; background: #101018;
-        border: 1px solid var(--th-border); border-radius: 8px; color: #fff;
-        padding: 0 12px; font-size: 12px; outline: none;
+      .th-search-wrap {
+        margin-left: auto; position: relative; display: flex; align-items: center;
       }
-      .th-search::placeholder { color: #6b7280; }
-      .th-search:focus { border-color: var(--th-accent); }
+      .th-search {
+        width: 230px; height: 32px; background: #0b0b12;
+        border: 1px solid rgba(255,255,255,0.10); border-radius: 999px; color: #fff;
+        padding: 0 14px; font-size: 12px; outline: none; transition: border-color 0.15s, width 0.15s;
+      }
+      .th-search::placeholder { color: #64748b; }
+      .th-search:focus { border-color: var(--th-accent); width: 255px; }
       .th-close {
         width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
-        background: transparent; border: none; color: var(--th-muted); font-size: 20px;
-        cursor: pointer; border-radius: 7px; padding: 0;
+        background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
+        color: var(--th-muted); font-size: 18px; cursor: pointer; border-radius: 8px; padding: 0;
       }
-      .th-close:hover { background: rgba(255,255,255,0.08); color: #fff; }
+      .th-close:hover { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.4); color: #fff; }
 
       .th-body { display: flex; flex: 1; min-height: 0; }
       .th-nav {
-        width: 172px; flex-shrink: 0; background: var(--th-panel);
-        border-right: 1px solid var(--th-border); padding: 12px 10px;
-        display: flex; flex-direction: column; gap: 4px;
+        width: 192px; flex-shrink: 0; background: var(--th-panel);
+        border-right: 1px solid rgba(255,255,255,0.06); padding: 12px 10px;
+        display: flex; flex-direction: column; gap: 3px;
       }
       .th-nav-btn {
-        width: 100%; background: transparent; border: none; border-left: 3px solid transparent;
+        width: 100%; background: transparent; border: 1px solid transparent;
         color: var(--th-muted); font-size: 12.5px; font-weight: 700; text-align: left;
-        padding: 8px 11px; border-radius: 8px; cursor: pointer; transition: 0.15s;
-        display: flex; align-items: center; justify-content: space-between;
+        padding: 9px 11px; border-radius: 9px; cursor: pointer; transition: 0.14s;
+        display: flex; align-items: center; gap: 9px;
       }
-      .th-nav-btn:hover { background: rgba(255,255,255,0.05); color: #fff; }
-      .th-nav-btn.active { background: rgba(255,255,255,0.09); color: var(--th-accent-hi); border-left-color: var(--th-accent); }
-      .th-nav-btn.bottom { margin-top: auto; }
+      .th-nav-btn:hover { background: rgba(255,255,255,0.045); color: #fff; }
+      .th-nav-btn.active {
+        background: linear-gradient(90deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
+        color: #fff; border-color: var(--th-border);
+        box-shadow: 0 0 12px rgba(0,0,0,0.25);
+      }
+      .th-nav-btn.active svg { color: var(--th-accent-hi); }
+      .th-nav-btn .th-nav-right { margin-left: auto; }
+      .th-nav-footer {
+        margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.07);
+        display: flex; flex-direction: column; gap: 6px;
+      }
+      .th-quick-row { display: flex; gap: 6px; }
+      .th-pill-toggle {
+        flex: 1; height: 28px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.08);
+        background: #0e0e17; color: var(--th-muted); font-size: 11px; font-weight: 800;
+        cursor: pointer; transition: 0.14s;
+      }
+      .th-pill-toggle.on { background: var(--th-accent); color: #fff; border-color: var(--th-accent-hi); }
 
-      .th-content { flex: 1; overflow-y: auto; padding: 18px 20px; }
-      .th-content::-webkit-scrollbar { width: 7px; }
-      .th-content::-webkit-scrollbar-thumb { background: #313147; border-radius: 6px; }
+      .th-content { flex: 1; overflow-y: auto; padding: 18px 22px; }
+      .th-content::-webkit-scrollbar { width: 6px; }
+      .th-content::-webkit-scrollbar-thumb { background: #2d2d44; border-radius: 6px; }
 
       .th-page { display: none; }
-      .th-page.active { display: block; }
-      .th-page h2 { font-size: 17px; font-weight: 800; margin: 0 0 4px 0; color: #fff; }
-      .th-page-sub { font-size: 12px; color: var(--th-muted); margin: 0 0 14px 0; line-height: 1.4; }
+      .th-page.active, .th-page.search-match { display: block; }
+      .th-page h2 { font-size: 18px; font-weight: 800; margin: 0 0 3px 0; color: #fff; display: flex; align-items: center; gap: 8px; }
+      .th-page-sub { font-size: 12px; color: var(--th-muted); margin: 0 0 14px 0; line-height: 1.45; }
 
       .th-section {
-        background: var(--th-card); border: 1px solid rgba(255,255,255,0.07);
-        border-radius: 10px; padding: 13px 15px; margin-bottom: 12px;
+        background: var(--th-card); border: 1px solid rgba(255,255,255,0.065);
+        border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;
+        transition: border-color 0.15s;
       }
+      .th-section:hover { border-color: rgba(255,255,255,0.11); }
       .th-section-title {
-        font-size: 11px; font-weight: 800; text-transform: uppercase;
-        letter-spacing: 0.8px; color: var(--th-accent-hi); margin-bottom: 10px;
+        font-size: 10.5px; font-weight: 800; text-transform: uppercase;
+        letter-spacing: 0.9px; color: var(--th-accent-hi); margin-bottom: 11px;
+        display: flex; align-items: center; justify-content: space-between;
       }
-      .th-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
+      .th-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 22px; }
       .th-grid.one-col { grid-template-columns: 1fr; }
 
       .th-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
       .th-row.hidden { display: none; }
-      .th-label { font-size: 12.5px; font-weight: 600; color: #e5e7eb; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .th-label { font-size: 12.5px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
       .th-keybtn {
-        min-width: 82px; height: 28px; padding: 0 10px; border-radius: 6px;
-        border: 1px solid var(--th-border); background: #12121c; color: var(--th-accent-hi);
-        font-size: 11.5px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+        min-width: 84px; height: 28px; padding: 0 10px; border-radius: 7px;
+        border: 1px solid var(--th-border); background: #101019; color: var(--th-accent-hi);
+        font-size: 11px; font-weight: 800; cursor: pointer; flex-shrink: 0; transition: 0.12s;
       }
-      .th-keybtn:hover { border-color: var(--th-accent); background: #231f38; }
+      .th-keybtn:hover { border-color: var(--th-accent); background: #1d1a31; }
       .th-keybtn.listening { background: var(--th-accent); color: #fff; border-color: #fff; }
 
-      .th-switch { position: relative; width: 40px; height: 21px; display: inline-block; flex-shrink: 0; }
+      .th-switch { position: relative; width: 38px; height: 20px; display: inline-block; flex-shrink: 0; }
       .th-switch input { opacity: 0; width: 0; height: 0; margin: 0; }
-      .th-slider { position: absolute; inset: 0; background: #333348; border-radius: 999px; cursor: pointer; transition: 0.16s; }
+      .th-slider { position: absolute; inset: 0; background: #2c2c42; border-radius: 999px; cursor: pointer; transition: 0.15s; }
       .th-slider::before {
-        content: ""; position: absolute; width: 15px; height: 15px; left: 3px; top: 3px;
-        border-radius: 50%; background: #d1d5db; transition: 0.16s;
+        content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px;
+        border-radius: 50%; background: #cbd5e1; transition: 0.15s;
       }
       .th-switch input:checked + .th-slider { background: var(--th-accent); }
-      .th-switch input:checked + .th-slider::before { transform: translateX(19px); background: #fff; }
+      .th-switch input:checked + .th-slider::before { transform: translateX(18px); background: #fff; }
 
       .th-range-wrap { display: flex; align-items: center; gap: 8px; }
       .th-range { accent-color: var(--th-accent); cursor: pointer; width: 120px; margin: 0; }
-      .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; }
+      .th-range-val { font-size: 11.5px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; font-family: ui-monospace, monospace; }
 
       .th-input, .th-select {
-        height: 30px; background: #12121c; border: 1px solid var(--th-border);
-        border-radius: 6px; color: #fff; padding: 0 10px; font-size: 12px; outline: none;
+        height: 30px; background: #101019; border: 1px solid rgba(255,255,255,0.12);
+        border-radius: 7px; color: #fff; padding: 0 10px; font-size: 12px; outline: none;
       }
-      .th-input { width: 200px; }
-      .th-select { cursor: pointer; min-width: 155px; }
+      .th-input { width: 205px; }
+      .th-select { cursor: pointer; min-width: 158px; }
       .th-input:focus, .th-select:focus { border-color: var(--th-accent); }
 
-      .th-color { width: 30px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,0.15); border-radius: 5px; background: transparent; cursor: pointer; }
+      .th-color { width: 30px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; background: transparent; cursor: pointer; }
 
       .th-btn {
         height: 30px; background: var(--th-accent); color: #fff; border: none;
         border-radius: 7px; padding: 0 13px; font-size: 12px; font-weight: 700; cursor: pointer;
-        text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
+        text-decoration: none; display: inline-flex; align-items: center; justify-content: center; transition: 0.12s;
       }
       .th-btn:hover { filter: brightness(1.12); }
       .th-btn.danger { background: var(--th-danger); }
-      .th-btn.secondary { background: #2d2d42; color: #e5e7eb; }
+      .th-btn.secondary { background: #26263a; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.08); }
       .th-btn.success { background: #16a34a; color: #fff; }
 
-      .th-changelog-list { margin: 0; padding-left: 18px; color: #d1d5db; font-size: 12px; line-height: 1.6; }
+      .th-changelog-list { margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 12px; line-height: 1.6; }
       .th-changelog-list li { margin-bottom: 4px; }
 
       .th-beta-notice {
         background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.35);
-        border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #fde68a; margin-bottom: 12px; line-height: 1.45;
+        border-radius: 10px; padding: 10px 13px; font-size: 12px; color: #fde68a; margin-bottom: 12px; line-height: 1.45;
       }
 
-      /* Debug Inspector */
+      /* Bento Stat Cards */
       .th-dbg-grid {
         display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
       }
-      .th-dbg-stat { background: #12121c; border: 1px solid rgba(255,255,255,0.06); border-radius: 7px; padding: 7px 9px; }
-      .th-dbg-stat-k { font-size: 10px; color: var(--th-muted); text-transform: uppercase; margin-bottom: 2px; }
-      .th-dbg-stat-v { color: var(--th-accent-hi); font-weight: 700; word-break: break-all; }
+      .th-dbg-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      .th-dbg-stat { background: #101019; border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 10px; }
+      .th-dbg-stat-k { font-size: 9.5px; color: var(--th-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px; }
+      .th-dbg-stat-v { color: var(--th-accent-hi); font-weight: 800; word-break: break-all; font-size: 12.5px; }
       .th-pkt-log {
-        height: 170px; overflow-y: auto; background: #0e0e16; border: 1px solid rgba(255,255,255,0.08);
+        height: 170px; overflow-y: auto; background: #0a0a12; border: 1px solid rgba(255,255,255,0.08);
         border-radius: 8px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px; line-height: 1.5; color: #d1d5db;
+        font-size: 11px; line-height: 1.5; color: #cbd5e1;
       }
       .th-pkt-in { color: #38bdf8; }
       .th-pkt-out { color: #f59e0b; }
 
       /* Status HUD */
       #thalor-status-hud {
-        position: fixed; top: 14px; left: 14px; width: 214px;
-        background: rgba(15, 15, 22, 0.82); backdrop-filter: blur(10px);
-        border: 1px solid var(--th-border); border-radius: 10px; padding: 10px 12px;
+        position: fixed; top: 14px; left: 14px; width: 216px;
+        background: rgba(12, 12, 19, 0.84); backdrop-filter: blur(10px);
+        border: 1px solid var(--th-border); border-radius: 11px; padding: 10px 12px;
         color: #f3f4f6; font-size: 12px; z-index: 99995; pointer-events: none;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
       }
       #thalor-status-hud.draggable, #thalor-target-hud.draggable {
         pointer-events: auto; cursor: grab; box-shadow: 0 0 0 2px var(--th-accent), 0 8px 24px rgba(0, 0, 0, 0.5);
       }
-      .th-hud-title { font-weight: 900; font-size: 13px; letter-spacing: 0.6px; color: var(--th-accent-hi); margin-bottom: 7px; display: flex; justify-content: space-between; }
+      .th-hud-title { font-weight: 900; font-size: 12.5px; letter-spacing: 0.8px; color: var(--th-accent-hi); margin-bottom: 7px; display: flex; justify-content: space-between; }
       .th-hud-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-weight: 600; font-size: 11.5px; color: #d1d5db; }
       .th-hud-coords { margin-top: 6px; font-size: 11px; color: var(--th-muted); font-family: ui-monospace, monospace; font-weight: 600; }
       .th-hat-cd-wrap { margin-top: 7px; }
-      .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
-      .th-hat-cd-bg { width: 100%; height: 5px; background: #28283a; border-radius: 999px; overflow: hidden; }
+      .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
+      .th-hat-cd-bg { width: 100%; height: 5px; background: #262638; border-radius: 999px; overflow: hidden; }
       .th-hat-cd-fill { height: 100%; width: 100%; background: var(--th-accent); transition: width 0.08s linear; }
       .th-hud-divider { height: 1px; background: var(--th-border); margin: 8px 0; }
       #thalor-arraylist { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 700; }
       .th-mod-on { color: #4ade80; }
-      .th-mod-off { color: #6b7280; }
+      .th-mod-off { color: #64748b; }
 
       /* Target HUD */
       #thalor-target-hud {
-        position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: 270px;
-        background: rgba(15, 15, 22, 0.86); backdrop-filter: blur(10px);
-        border: 1px solid var(--th-border); border-radius: 10px; padding: 9px 13px;
-        color: #fff; z-index: 99995; pointer-events: none; opacity: 0; transition: opacity 0.18s ease;
-        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+        position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: 274px;
+        background: rgba(12, 12, 19, 0.86); backdrop-filter: blur(10px);
+        border: 1px solid var(--th-border); border-radius: 11px; padding: 9px 13px;
+        color: #fff; z-index: 99995; pointer-events: none; opacity: 0; transition: opacity 0.16s ease;
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
       }
       #thalor-target-hud.visible, #thalor-target-hud.draggable { opacity: 1; }
       .th-target-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; margin-bottom: 6px; }
-      .th-target-bar-bg { width: 100%; height: 8px; background: #28283a; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+      .th-target-bar-bg { width: 100%; height: 8px; background: #262638; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
       .th-target-bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); width: 100%; transition: width 0.1s linear; }
       .th-target-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--th-muted); font-weight: 600; }
 
@@ -4755,8 +5853,8 @@
       .th-ks-row { display: flex; gap: 4px; justify-content: center; }
       .th-ks-key {
         width: 36px; height: 32px; display: flex; align-items: center; justify-content: center;
-        border-radius: 6px; background: rgba(15, 15, 22, 0.78); border: 1px solid var(--th-border);
-        color: #d1d5db; font-size: 11.5px; font-weight: 800; transition: 0.08s;
+        border-radius: 7px; background: rgba(12, 12, 19, 0.80); border: 1px solid var(--th-border);
+        color: #d1d5db; font-size: 11.5px; font-weight: 800; transition: 0.07s;
       }
       .th-ks-key.wide { width: 56px; font-size: 10.5px; }
       .th-ks-key.active { background: var(--th-accent); color: #fff; border-color: #fff; }
@@ -4767,16 +5865,16 @@
         gap: 8px; z-index: 99999; pointer-events: none;
       }
       .thalor-toast {
-        width: 265px; padding: 9px 12px; border-radius: 9px; background: rgba(20, 20, 30, 0.94);
+        width: 268px; padding: 9px 13px; border-radius: 10px; background: rgba(16, 16, 26, 0.95);
         border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--th-accent);
-        color: #fff; box-shadow: 0 10px 24px rgba(0,0,0,0.45);
-        opacity: 0; transform: translateX(20px); transition: 0.22s ease;
+        color: #fff; box-shadow: 0 12px 28px rgba(0,0,0,0.48);
+        opacity: 0; transform: translateX(20px); transition: 0.2s ease;
       }
       .thalor-toast.show { opacity: 1; transform: translateX(0); }
       .thalor-toast-warning { border-left-color: var(--th-warn); }
       .thalor-toast-error { border-left-color: var(--th-danger); }
       .thalor-toast-title { font-size: 12.5px; font-weight: 800; margin-bottom: 2px; }
-      .thalor-toast-desc { font-size: 11.5px; color: #d1d5db; line-height: 1.35; }
+      .thalor-toast-desc { font-size: 11.5px; color: #cbd5e1; line-height: 1.35; }
     `;
       this.shadow.appendChild(style);
       const nightStyle = document.createElement("style");
@@ -4810,14 +5908,19 @@
       this.nightOverlay.id = "thalor-night-overlay";
       document.body.appendChild(this.nightOverlay);
       setInterval(() => {
-        if (!this.getSettings().visuals.nightMode) return;
+        const v = this.getSettings().visuals;
+        if (!v.nightMode || v.performanceMode || document.hidden || this.activeStars >= 14) return;
+        this.activeStars++;
         const star = document.createElement("div");
         star.className = "thalor-star";
         star.style.left = `${Math.random() * 100}vw`;
         star.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
         document.body.appendChild(star);
-        setTimeout(() => star.remove(), 5200);
-      }, 320);
+        setTimeout(() => {
+          star.remove();
+          this.activeStars = Math.max(0, this.activeStars - 1);
+        }, 5100);
+      }, 360);
     }
     createStatusHud() {
       const s = this.getSettings();
@@ -4900,10 +6003,18 @@
       <div id="thalor-menu">
         <div class="th-header">
           <div class="th-brand">
+            <div class="th-logo">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4">
+                <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
+              </svg>
+            </div>
             <span class="th-brand-name">THALOR</span>
-            <span class="th-brand-pill">v${VERSION} &bull; sploop.io-api</span>
+            <span class="th-brand-pill">v${VERSION} &bull; api v2</span>
+            <span class="th-hdr-stat" id="th-hdr-kd">K/D 0.0 &bull; Streak 0</span>
           </div>
-          <input type="text" id="th-search-input" class="th-search" placeholder="Search settings or keybinds...">
+          <div class="th-search-wrap">
+            <input type="text" id="th-search-input" class="th-search" placeholder="Search all settings & keybinds...">
+          </div>
           <button class="th-close" id="th-close-btn" title="Close">&times;</button>
         </div>
         <div id="th-update-banner">
@@ -4912,14 +6023,21 @@
         </div>
         <div class="th-body">
           <nav class="th-nav">
-            <button class="th-nav-btn active" data-tab="keybinds"><span>Keybinds</span></button>
-            <button class="th-nav-btn" data-tab="combat"><span>Combat</span></button>
-            <button class="th-nav-btn" data-tab="visuals"><span>Visuals</span></button>
-            <button class="th-nav-btn" data-tab="multibox"><span>Multibox</span><span class="th-beta-pill">BETA</span></button>
-            <button class="th-nav-btn" data-tab="misc"><span>Misc</span></button>
-            <button class="th-nav-btn" data-tab="debug"><span>Debug</span></button>
-            <button class="th-nav-btn" data-tab="changelog"><span>Changelog</span></button>
-            <button class="th-nav-btn bottom" data-tab="credits"><span>Credits</span></button>
+            <button class="th-nav-btn active" data-tab="keybinds">${ICONS.keybinds}<span>Keybinds</span></button>
+            <button class="th-nav-btn" data-tab="combat">${ICONS.combat}<span>Combat</span></button>
+            <button class="th-nav-btn" data-tab="visuals">${ICONS.visuals}<span>Visuals</span></button>
+            <button class="th-nav-btn" data-tab="multibox">${ICONS.multibox}<span>Multibox</span><span class="th-beta-pill th-nav-right">BETA</span></button>
+            <button class="th-nav-btn" data-tab="misc">${ICONS.misc}<span>Misc</span></button>
+            <button class="th-nav-btn" data-tab="debug">${ICONS.debug}<span>Debug</span></button>
+            <button class="th-nav-btn" data-tab="changelog">${ICONS.changelog}<span>Changelog</span></button>
+            <button class="th-nav-btn" data-tab="credits">${ICONS.credits}<span>Credits</span></button>
+            <div class="th-nav-footer">
+              <div class="th-quick-row">
+                <button class="th-pill-toggle" id="th-quick-legit" title="Toggle Legit Mode">LEGIT</button>
+                <button class="th-pill-toggle" id="th-quick-sound" title="Toggle Sound Alerts">SFX</button>
+              </div>
+              <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF MODE</button>
+            </div>
           </nav>
           <div class="th-content">
             ${this.buildKeybindsTab()}
@@ -4995,7 +6113,19 @@
       return `
       <div class="th-page" data-page="combat">
         <h2>Combat</h2>
-        <div class="th-page-sub">Healing, velocity-predicted syncs, smart hat automation, placement modes, and presets.</div>
+        <div class="th-page-sub">Session stats via sploop.io-api v2 StatsTracker, predictive syncs, hat automation, and presets.</div>
+        <div class="th-section">
+          <div class="th-section-title">
+            <span>Session Stats (StatsTracker)</span>
+            <button class="th-btn secondary" id="th-reset-stats-btn" style="height:22px;font-size:10.5px;">Reset Session</button>
+          </div>
+          <div class="th-dbg-grid four">
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Kills / Deaths</div><div class="th-dbg-stat-v" id="th-st-kd">0 / 0</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">K/D Ratio</div><div class="th-dbg-stat-v" id="th-st-ratio">0.00</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Streak / Best</div><div class="th-dbg-stat-v" id="th-st-streak">0 / 0</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">All-Time Kills</div><div class="th-dbg-stat-v" id="th-st-alltime">0</div></div>
+          </div>
+        </div>
         <div class="th-section">
           <div class="th-section-title">Quick Playstyle Presets</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -5067,14 +6197,15 @@
       return `
       <div class="th-page" data-page="visuals">
         <h2>Visuals</h2>
-        <div class="th-page-sub">HUD panels (drag them while menu is open), Keystrokes, Zoom, Radar, Tracers, and 7 Themes.</div>
+        <div class="th-page-sub">HUD panels (drag while menu is open), Performance Mode, Keystrokes, Zoom, Radar, and 7 Themes.</div>
         <div class="th-section">
-          <div class="th-section-title">Theme &amp; HUD</div>
+          <div class="th-section-title">Theme, Performance &amp; HUD</div>
           <div class="th-grid">
             <div class="th-row" data-search="accent theme color">
               <span class="th-label">Accent Theme</span>
               <select class="th-select" data-select="visuals.theme">${themeOpts}</select>
             </div>
+            ${sw("Performance Mode (Low CPU)", "visuals.performanceMode")}
             ${sw("Menu Transparency", "visuals.menuTransparency")}
             ${sw("Status HUD", "visuals.statusHud")}
             ${sw("Active Module ArrayList", "visuals.arrayList")}
@@ -5148,7 +6279,7 @@
         <h2>Multibox <span class="th-beta-pill" style="font-size:11px;">BETA</span></h2>
         <div class="th-page-sub">Synchronize multiple Sploop.io browser tabs locally via BroadcastChannel (no external server required).</div>
         <div class="th-beta-notice">
-          <b>BETA Notice:</b> Open 2+ Sploop.io tabs in the same browser window/profile, join the same server, set one tab to <b>Master</b> and the others to <b>Slave</b> on the same channel name. Keep tabs visible or unthrottled for best responsiveness.
+          <b>BETA Notice:</b> Open 2+ Sploop.io tabs in the same browser profile, join the same server, set one tab to <b>Master</b> and the others to <b>Slave</b> on the same channel name.
         </div>
         <div class="th-section">
           <div class="th-section-title">Live Multibox Status</div>
@@ -5202,14 +6333,22 @@
       return `
       <div class="th-page" data-page="misc">
         <h2>Misc</h2>
-        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, lowercase chat commands (//preset, //theme, //debug, //multibox, //update, //coords, //zoom, //help), and backup.</div>
+        <div class="th-page-sub">Auto Updater, Web Audio SFX (SoundManager), Auto Upgrade Path, lowercase // commands, and backup.</div>
         <div class="th-section">
-          <div class="th-section-title">Auto Updater</div>
+          <div class="th-section-title">Auto Updater &amp; Audio (SoundManager)</div>
           <div class="th-grid">
             ${sw("Auto Check Updates on Start", "misc.autoCheckUpdates")}
             <div class="th-row">
               <span class="th-label" id="th-update-status-txt" style="color:var(--th-muted);">Current: v${VERSION}</span>
               <button class="th-btn" id="th-check-update-btn">Check Now</button>
+            </div>
+            ${sw("Sound Alerts (Kill / Low HP)", "misc.soundAlerts")}
+            <div class="th-row" data-search="sound volume sfx">
+              <span class="th-label">SFX Volume</span>
+              <div class="th-range-wrap">
+                <input type="range" class="th-range" min="0" max="1" step="0.05" data-range="misc.soundVolume">
+                <span class="th-range-val" data-range-val="misc.soundVolume"></span>
+              </div>
             </div>
           </div>
         </div>
@@ -5277,9 +6416,9 @@
       return `
       <div class="th-page" data-page="debug">
         <h2>Debug &amp; Modder Tools</h2>
-        <div class="th-page-sub">Live entity/weapon-bar inspector, WebSocket packet logger, canvas debug overlays, and window.Thalor API.</div>
+        <div class="th-page-sub">Powered by sploop.io-api v2 PacketDebugger &amp; OverlayRenderer. Console handle: window.Thalor</div>
         <div class="th-section">
-          <div class="th-section-title">Debug Canvas Overlays (OverlayRenderer)</div>
+          <div class="th-section-title">Debug Canvas Overlays</div>
           <div class="th-grid">
             ${sw("Enemy Hitboxes & HP Bars", "debug.showHitboxes")}
             ${sw("Range Rings (65 / 165 / 200)", "debug.showRangeRings")}
@@ -5296,17 +6435,18 @@
             <div class="th-dbg-stat"><div class="th-dbg-stat-k">ItemBar (Pri / Sec)</div><div class="th-dbg-stat-v" id="th-dbg-bar">--</div></div>
             <div class="th-dbg-stat"><div class="th-dbg-stat-k">Entities / Enemies</div><div class="th-dbg-stat-v" id="th-dbg-ents">--</div></div>
             <div class="th-dbg-stat"><div class="th-dbg-stat-k">Nearest Enemy Vel</div><div class="th-dbg-stat-v" id="th-dbg-vel">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">DevTools Handle</div><div class="th-dbg-stat-v">window.Thalor</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">PacketDebugger I/O</div><div class="th-dbg-stat-v" id="th-dbg-pkts">0 / 0</div></div>
           </div>
         </div>
         <div class="th-section">
-          <div class="th-section-title" style="display:flex;justify-content:space-between;align-items:center;">
+          <div class="th-section-title">
             <span>Live WebSocket Packet Logger</span>
             <div style="display:flex;gap:6px;">
               <button class="th-btn secondary" id="th-pkt-filter" style="height:24px;font-size:11px;">Filter: ALL</button>
               <button class="th-btn secondary" id="th-pkt-pause" style="height:24px;font-size:11px;">Pause</button>
               <button class="th-btn secondary" id="th-pkt-clear" style="height:24px;font-size:11px;">Clear</button>
-              <button class="th-btn" id="th-selftest-btn" style="height:24px;font-size:11px;">Run Self-Test</button>
+              <button class="th-btn secondary" id="th-pkt-export" style="height:24px;font-size:11px;">Export Dump</button>
+              <button class="th-btn" id="th-selftest-btn" style="height:24px;font-size:11px;">Self-Test</button>
             </div>
           </div>
           <div class="th-pkt-log" id="th-pkt-log">Waiting for WebSocket traffic...</div>
@@ -5337,18 +6477,18 @@
       return `
       <div class="th-page" data-page="credits">
         <h2>Credits</h2>
-        <div class="th-page-sub">Thalor for Sploop.io \u2014 Open-source MIT userscript powered by sploop.io-api.</div>
+        <div class="th-page-sub">Thalor for Sploop.io \u2014 Open-source MIT userscript powered by sploop.io-api v2.</div>
         <div class="th-section">
           <div class="th-section-title">Project</div>
           <div class="th-row"><span class="th-label">Mod Name</span><span class="th-label" style="color:var(--th-accent-hi);">Thalor [Sploop.io]</span></div>
           <div class="th-row"><span class="th-label">Version</span><span class="th-label">v${VERSION}</span></div>
-          <div class="th-row"><span class="th-label">SDK</span><a href="https://github.com/watispro1/sploop.io-api" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/sploop.io-api</a></div>
+          <div class="th-row"><span class="th-label">SDK</span><a href="https://github.com/watispro1/sploop.io-api" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/sploop.io-api (v2.0.0)</a></div>
           <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/Thalor-for-sploop.io</a></div>
         </div>
         <div class="th-section">
           <div class="th-section-title">Inspirations &amp; Attribution</div>
-          <div class="th-row"><span class="th-label">Dsync Client</span><span class="th-label" style="color:#9ca3af;">Murka007 (MIT)</span></div>
-          <div class="th-row"><span class="th-label">Lovey Mod</span><span class="th-label" style="color:#9ca3af;">Ilyax, Bianos, Emre (MIT)</span></div>
+          <div class="th-row"><span class="th-label">Dsync Client</span><span class="th-label" style="color:#94a3b8;">Murka007 (MIT)</span></div>
+          <div class="th-row"><span class="th-label">Lovey Mod</span><span class="th-label" style="color:#94a3b8;">Ilyax, Bianos, Emre (MIT)</span></div>
         </div>
       </div>
     `;
@@ -5358,14 +6498,14 @@
       const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
       const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
       const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
-      const mbOk = typeof BroadcastChannel !== "undefined";
+      const apiV2Ok = Boolean(this.api.stats && this.api.sound && this.api.debugger && this.api.theme);
       const results = [
         `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
         `ShadowDOM: ${shadowOk ? "PASS" : "FAIL"}`,
-        `Multibox BC: ${mbOk ? "PASS" : "UNSUPPORTED"}`,
+        `API v2: ${apiV2Ok ? "PASS" : "FAIL"}`,
         `ItemBar: ${this.state.itemBar.primary}/${this.state.itemBar.secondary}`
       ];
-      this.notify(angleOk && shadowOk ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
+      this.notify(angleOk && shadowOk && apiV2Ok ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
     }
     bindMenuEvents() {
       const root = this.menuRoot;
@@ -5375,6 +6515,12 @@
       });
       root.querySelectorAll(".th-nav-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
+          const searchEl = root.querySelector("#th-search-input");
+          if (searchEl && searchEl.value) {
+            searchEl.value = "";
+            root.querySelectorAll(".th-row[data-search]").forEach((r) => r.classList.remove("hidden"));
+            root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("search-match"));
+          }
           root.querySelectorAll(".th-nav-btn").forEach((b) => b.classList.remove("active"));
           root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("active"));
           btn.classList.add("active");
@@ -5385,9 +6531,43 @@
       const searchInput = root.querySelector("#th-search-input");
       searchInput?.addEventListener("input", () => {
         const q = searchInput.value.trim().toLowerCase();
-        root.querySelectorAll(".th-row[data-search]").forEach((row) => {
-          row.classList.toggle("hidden", Boolean(q && !row.dataset.search.includes(q)));
+        if (!q) {
+          root.querySelectorAll(".th-row[data-search]").forEach((row) => row.classList.remove("hidden"));
+          root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("search-match"));
+          return;
+        }
+        root.querySelectorAll(".th-page").forEach((page) => {
+          let hasMatch = false;
+          page.querySelectorAll(".th-row[data-search]").forEach((row) => {
+            const match = row.dataset.search.includes(q);
+            row.classList.toggle("hidden", !match);
+            if (match) hasMatch = true;
+          });
+          page.classList.toggle("search-match", hasMatch);
         });
+      });
+      root.querySelector("#th-quick-legit")?.addEventListener("click", () => {
+        const s = this.getSettings();
+        s.combat.legitMode = !s.combat.legitMode;
+        this.persistSettings();
+        this.syncAllUi();
+      });
+      root.querySelector("#th-quick-sound")?.addEventListener("click", () => {
+        const s = this.getSettings();
+        s.misc.soundAlerts = !s.misc.soundAlerts;
+        this.api.sound.setMuted(!s.misc.soundAlerts);
+        this.persistSettings();
+        this.syncAllUi();
+      });
+      root.querySelector("#th-quick-perf")?.addEventListener("click", () => {
+        const s = this.getSettings();
+        s.visuals.performanceMode = !s.visuals.performanceMode;
+        this.persistSettings();
+        this.syncAllUi();
+      });
+      root.querySelector("#th-reset-stats-btn")?.addEventListener("click", () => {
+        this.api.stats.resetSession();
+        this.notify("info", "Session Stats", "Reset session kills, deaths, and streaks.", 2e3);
       });
       root.querySelectorAll("button[data-preset]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -5395,6 +6575,7 @@
           applyPreset(this.getSettings(), preset);
           this.persistSettings();
           this.syncAllUi();
+          if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
           this.notify("info", "Preset Applied", `Switched to ${btn.textContent} preset.`, 2200);
         });
       });
@@ -5412,10 +6593,14 @@
       });
       root.querySelectorAll("input[data-setting]").forEach((input) => {
         input.addEventListener("change", () => {
-          setByPath(this.getSettings(), input.dataset.setting, input.checked);
+          const path = input.dataset.setting;
+          setByPath(this.getSettings(), path, input.checked);
           this.persistSettings();
-          if (input.dataset.setting.startsWith("multibox.")) {
-            this.multibox.syncChannel();
+          if (path.startsWith("multibox.")) this.multibox.syncChannel();
+          if (path === "misc.soundAlerts") this.api.sound.setMuted(!input.checked);
+          if (path === "debug.logPackets") {
+            if (input.checked) this.api.debugger.start();
+            else this.api.debugger.stop();
           }
           this.syncAllUi();
         });
@@ -5431,9 +6616,11 @@
       root.querySelectorAll("input[data-range]").forEach((input) => {
         input.addEventListener("input", () => {
           const val = Number(input.value);
-          setByPath(this.getSettings(), input.dataset.range, val);
-          const lbl = root.querySelector(`[data-range-val="${input.dataset.range}"]`);
+          const path = input.dataset.range;
+          setByPath(this.getSettings(), path, val);
+          const lbl = root.querySelector(`[data-range-val="${path}"]`);
           if (lbl) lbl.textContent = String(val);
+          if (path === "misc.soundVolume") this.api.sound.setVolume(val);
           this.persistSettings();
         });
       });
@@ -5485,6 +6672,7 @@
         const order = ["all", "in", "out"];
         this.packetFilter = order[(order.indexOf(this.packetFilter) + 1) % order.length];
         filterBtn.textContent = `Filter: ${this.packetFilter.toUpperCase()}`;
+        this.lastPacketKey = "";
       });
       const pauseBtn = root.querySelector("#th-pkt-pause");
       pauseBtn?.addEventListener("click", () => {
@@ -5493,6 +6681,21 @@
       });
       root.querySelector("#th-pkt-clear")?.addEventListener("click", () => {
         this.state.packetLog = [];
+        this.api.debugger.clear();
+        this.lastPacketKey = "";
+        const logEl = this.$("#th-pkt-log");
+        if (logEl) logEl.textContent = "Log cleared.";
+      });
+      root.querySelector("#th-pkt-export")?.addEventListener("click", () => {
+        const json = this.api.debugger.exportJSON();
+        const blob = new Blob([json], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "thalor-packet-dump.json";
+        a.click();
+        URL.revokeObjectURL(url);
+        this.notify("info", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
       });
       root.querySelector("#th-selftest-btn")?.addEventListener("click", () => this.runSelfTest());
       root.querySelector("#th-export-btn")?.addEventListener("click", () => {
@@ -5543,7 +6746,11 @@
       if (!this.menuRoot) return;
       const root = this.menuRoot;
       const settings = this.getSettings();
+      this.host?.classList.toggle("perf-mode", !!settings.visuals.performanceMode);
       root.querySelector("#thalor-menu")?.classList.toggle("transparent", !!settings.visuals.menuTransparency);
+      root.querySelector("#th-quick-legit")?.classList.toggle("on", !!settings.combat.legitMode);
+      root.querySelector("#th-quick-sound")?.classList.toggle("on", !!settings.misc.soundAlerts);
+      root.querySelector("#th-quick-perf")?.classList.toggle("on", !!settings.visuals.performanceMode);
       root.querySelectorAll("input[data-setting]").forEach((input) => {
         input.checked = Boolean(getByPath(settings, input.dataset.setting));
       });
@@ -5575,16 +6782,13 @@
       if (this.keystrokesHud) {
         this.keystrokesHud.style.display = settings.visuals.keystrokesHud ? "flex" : "none";
       }
-      const coordsEl = this.$("#th-coords");
-      if (coordsEl) {
-        coordsEl.style.display = settings.visuals.coordsHud ? "block" : "none";
+      if (this.hudRefs?.coords) {
+        this.hudRefs.coords.style.display = settings.visuals.coordsHud ? "block" : "none";
       }
-      const arrEl = this.$("#thalor-arraylist");
-      const arrDiv = this.$("#th-arr-div");
-      if (arrEl && arrDiv) {
+      if (this.hudRefs?.arrList && this.hudRefs?.arrDiv) {
         const showArr = settings.visuals.arrayList && !settings.combat.legitMode;
-        arrEl.style.display = showArr ? "flex" : "none";
-        arrDiv.style.display = showArr ? "block" : "none";
+        this.hudRefs.arrList.style.display = showArr ? "flex" : "none";
+        this.hudRefs.arrDiv.style.display = showArr ? "block" : "none";
       }
       const chatWrap = document.getElementById("chat-wrapper");
       if (chatWrap) {
@@ -5592,81 +6796,75 @@
       }
     }
     updateDynamicHud() {
+      const refs = this.hudRefs;
+      if (!refs) return;
       const settings = this.getSettings();
       const cps = pruneTimestamps(this.state.stats.cpsTimestamps);
       const pps = pruneTimestamps(this.state.stats.ppsTimestamps);
-      const setText = (sel, txt) => {
-        const el = this.$(sel);
-        if (el) el.textContent = txt;
-      };
-      const fpsEl = this.$("#th-fps");
-      if (fpsEl) {
-        fpsEl.textContent = `FPS: ${this.state.stats.fps}`;
-        fpsEl.style.color = this.state.stats.fps >= 50 ? "#4ade80" : this.state.stats.fps >= 30 ? "#f59e0b" : "#ef4444";
+      if (refs.fps) {
+        refs.fps.textContent = `FPS: ${this.state.stats.fps}`;
+        refs.fps.style.color = this.state.stats.fps >= 50 ? "#4ade80" : this.state.stats.fps >= 30 ? "#f59e0b" : "#ef4444";
       }
-      const pingEl = this.$("#th-ping");
-      if (pingEl) {
-        pingEl.textContent = `Ping: ${this.state.stats.ping}ms`;
-        pingEl.style.color = this.state.stats.ping < 60 ? "#4ade80" : this.state.stats.ping < 130 ? "#f59e0b" : "#ef4444";
+      if (refs.ping) {
+        refs.ping.textContent = `Ping: ${this.state.stats.ping}ms`;
+        refs.ping.style.color = this.state.stats.ping < 60 ? "#4ade80" : this.state.stats.ping < 130 ? "#f59e0b" : "#ef4444";
       }
-      setText("#th-cps", `CPS: ${cps}`);
-      setText("#th-pps", `PPS: ${pps}`);
-      setText("#th-kills", `Kills: ${this.state.player.kills}`);
-      setText("#th-hat-cur", `Hat: ${HAT_NAMES[this.state.player.currentHat] || "None"}`);
-      if (settings.visuals.coordsHud) {
+      if (refs.cps) refs.cps.textContent = `CPS: ${cps}`;
+      if (refs.pps) refs.pps.textContent = `PPS: ${pps}`;
+      if (refs.kills) refs.kills.textContent = `Kills: ${this.state.player.kills}`;
+      if (refs.hatCur) refs.hatCur.textContent = `Hat: ${HAT_NAMES[this.state.player.currentHat] || "None"}`;
+      if (settings.visuals.coordsHud && refs.coords) {
         if (!this.state.player.alive) {
-          setText("#th-coords", "spawn to track coords");
+          refs.coords.textContent = "spawn to track coords";
         } else {
           const biome = getBiomeName(this.state.player.y);
           const zoomStr = settings.visuals.smoothZoom ? ` \u2022 ${Math.round(this.state.zoom.current * 100)}%` : "";
-          const coordTxt = settings.misc.streamerMode ? `biome: ${biome}${zoomStr}` : `x: ${Math.round(this.state.player.x)}  y: ${Math.round(this.state.player.y)} \u2022 ${biome}${zoomStr}`;
-          setText("#th-coords", coordTxt);
+          refs.coords.textContent = settings.misc.streamerMode ? `biome: ${biome}${zoomStr}` : `x: ${Math.round(this.state.player.x)}  y: ${Math.round(this.state.player.y)} \u2022 ${biome}${zoomStr}`;
         }
       }
-      const modeEl = this.$("#th-hud-mode");
-      if (modeEl) {
+      if (refs.mode) {
         if (settings.multibox.enabled) {
-          modeEl.textContent = `MB:${settings.multibox.role.toUpperCase()}`;
-          modeEl.style.color = "#fcd34d";
+          refs.mode.textContent = `MB:${settings.multibox.role.toUpperCase()}`;
+          refs.mode.style.color = "#fcd34d";
         } else {
-          modeEl.textContent = settings.combat.legitMode ? "LEGIT" : "RAGE";
-          modeEl.style.color = settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
+          refs.mode.textContent = settings.combat.legitMode ? "LEGIT" : "RAGE";
+          refs.mode.style.color = settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
         }
       }
-      const prog = this.protocol.hatCooldownProgress();
-      const cdBar = this.$("#th-hat-cd-bar");
-      const cdTxt = this.$("#th-hat-cd-txt");
-      if (cdBar && cdTxt) {
-        cdBar.style.width = `${Math.round(prog * 100)}%`;
-        cdTxt.textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1e3)).toFixed(1)}s`;
-        cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
+      if (refs.cdBar && refs.cdTxt) {
+        const prog = this.protocol.hatCooldownProgress();
+        refs.cdBar.style.width = `${Math.round(prog * 100)}%`;
+        refs.cdTxt.textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1e3)).toFixed(1)}s`;
+        refs.cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
       }
       if (settings.visuals.keystrokesHud) {
-        this.$("#th-ks-w")?.classList.toggle("active", this.state.keysDown.w);
-        this.$("#th-ks-a")?.classList.toggle("active", this.state.keysDown.a);
-        this.$("#th-ks-s")?.classList.toggle("active", this.state.keysDown.s);
-        this.$("#th-ks-d")?.classList.toggle("active", this.state.keysDown.d);
-        this.$("#th-ks-lmb")?.classList.toggle("active", this.state.keysDown.lmb);
-        this.$("#th-ks-rmb")?.classList.toggle("active", this.state.keysDown.rmb);
+        refs.ksW?.classList.toggle("active", this.state.keysDown.w);
+        refs.ksA?.classList.toggle("active", this.state.keysDown.a);
+        refs.ksS?.classList.toggle("active", this.state.keysDown.s);
+        refs.ksD?.classList.toggle("active", this.state.keysDown.d);
+        refs.ksLmb?.classList.toggle("active", this.state.keysDown.lmb);
+        refs.ksRmb?.classList.toggle("active", this.state.keysDown.rmb);
       }
-      const arrEl = this.$("#thalor-arraylist");
-      if (arrEl && settings.visuals.arrayList && !settings.combat.legitMode) {
-        const modules = [
-          ["Auto Heal", settings.combat.autoHeal],
-          ["Anti-Sync", settings.combat.antiSync],
-          ["Auto Break Trap", settings.combat.autoBreakTrap],
-          ["Auto Placer", settings.combat.autoPlacer],
-          ["Auto Replacer", settings.combat.autoReplacer],
-          ["Auto Turret", settings.combat.autoTurret],
-          ["Musket Sync", settings.combat.musketSync],
-          ["Naginata Sync", settings.combat.naginataSync],
-          ["Auto Jungle", settings.combat.autoJungle],
-          ["Auto Boost", settings.combat.autoBoostChase],
-          ["Auto Scuba", settings.combat.autoScuba],
-          ["Multibox (BETA)", settings.multibox.enabled],
-          ["Night Mode", settings.visuals.nightMode]
-        ];
-        arrEl.innerHTML = modules.filter(([, on]) => on).map(([name]) => `<span class="th-mod-on">&bull; ${name}</span>`).join("") || `<span class="th-mod-off">No active modules</span>`;
+      if (refs.arrList && settings.visuals.arrayList && !settings.combat.legitMode) {
+        const active = [];
+        if (settings.combat.autoHeal) active.push("Auto Heal");
+        if (settings.combat.antiSync) active.push("Anti-Sync");
+        if (settings.combat.autoBreakTrap) active.push("Auto Break Trap");
+        if (settings.combat.autoPlacer) active.push("Auto Placer");
+        if (settings.combat.autoReplacer) active.push("Auto Replacer");
+        if (settings.combat.autoTurret) active.push("Auto Turret");
+        if (settings.combat.musketSync) active.push("Musket Sync");
+        if (settings.combat.naginataSync) active.push("Naginata Sync");
+        if (settings.combat.autoJungle) active.push("Auto Jungle");
+        if (settings.combat.autoBoostChase) active.push("Auto Boost");
+        if (settings.combat.autoScuba) active.push("Auto Scuba");
+        if (settings.multibox.enabled) active.push("Multibox (BETA)");
+        if (settings.visuals.nightMode) active.push("Night Mode");
+        const key = active.join("|");
+        if (key !== this.lastArrayKey) {
+          this.lastArrayKey = key;
+          refs.arrList.innerHTML = active.length > 0 ? active.map((name) => `<span class="th-mod-on">&bull; ${name}</span>`).join("") : `<span class="th-mod-off">No active modules</span>`;
+        }
       }
       if (this.targetHud) {
         const enemy = this.state.nearestEnemy;
@@ -5674,40 +6872,54 @@
         if (settings.visuals.targetHud && this.state.player.alive && enemy && dist <= 420) {
           this.targetHud.classList.add("visible");
           const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
-          const label = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
-          setText("#th-t-name", label);
+          if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
           const winning = this.state.player.health >= hp;
-          const statusEl = this.$("#th-t-status");
-          if (statusEl) {
-            statusEl.textContent = winning ? "Winning" : "Losing";
-            statusEl.style.color = winning ? "#4ade80" : "#ef4444";
+          if (refs.tStatus) {
+            refs.tStatus.textContent = winning ? "Winning" : "Losing";
+            refs.tStatus.style.color = winning ? "#4ade80" : "#ef4444";
           }
-          const bar = this.$("#th-t-hp");
-          if (bar) bar.style.width = `${hp}%`;
-          setText("#th-t-dist", `Dist: ${Math.round(dist)}`);
-          setText("#th-t-hat", `Hat: ${HAT_NAMES[enemy.hat] || "None"}`);
-          setText("#th-t-hpval", `${hp} HP`);
+          if (refs.tHp) refs.tHp.style.width = `${hp}%`;
+          if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)}`;
+          if (refs.tHat) refs.tHat.textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
+          if (refs.tHpVal) refs.tHpVal.textContent = `${hp} HP`;
         } else {
           this.targetHud.classList.remove("visible");
         }
       }
       if (this.state.menuOpen) {
-        setText("#th-mb-role", settings.multibox.enabled ? settings.multibox.role.toUpperCase() : "OFF");
-        setText("#th-mb-peers", String(this.multibox.getPeers().length));
-        setText("#th-dbg-pos", `#${this.state.player.id} (${Math.round(this.state.player.x)}, ${Math.round(this.state.player.y)})`);
-        setText("#th-dbg-wep", `${WEAPON_NAMES[this.state.player.weapon] || this.state.player.weapon} (id=${this.state.player.weapon})`);
+        const snap = this.api.stats.getSnapshot();
+        if (refs.headerKd) {
+          refs.headerKd.textContent = `K/D ${snap.kdRatio} \u2022 Streak ${snap.currentStreak}`;
+        }
+        const setM = (sel, val) => {
+          const el = this.$(sel);
+          if (el) el.textContent = val;
+        };
+        setM("#th-st-kd", `${snap.kills} / ${snap.deaths}`);
+        setM("#th-st-ratio", snap.kdRatio.toFixed(2));
+        setM("#th-st-streak", `${snap.currentStreak} / ${snap.bestStreak}`);
+        setM("#th-st-alltime", String(snap.allTimeKills));
+        setM("#th-mb-role", settings.multibox.enabled ? settings.multibox.role.toUpperCase() : "OFF");
+        setM("#th-mb-peers", String(this.multibox.getPeers().length));
+        setM("#th-dbg-pos", `#${this.state.player.id} (${Math.round(this.state.player.x)}, ${Math.round(this.state.player.y)})`);
+        setM("#th-dbg-wep", `${WEAPON_NAMES[this.state.player.weapon] || this.state.player.weapon} (id=${this.state.player.weapon})`);
         const pName = WEAPON_NAMES[this.state.itemBar.primary] || String(this.state.itemBar.primary);
         const sName = this.state.itemBar.secondary === -1 ? "None" : WEAPON_NAMES[this.state.itemBar.secondary] || String(this.state.itemBar.secondary);
-        setText("#th-dbg-bar", `${pName} / ${sName}`);
-        setText("#th-dbg-ents", `${this.state.entities.size} total / ${this.state.enemiesList.length} enemies`);
+        setM("#th-dbg-bar", `${pName} / ${sName}`);
+        setM("#th-dbg-ents", `${this.state.entities.size} total / ${this.state.enemiesList.length} enemies`);
         const ne = this.state.nearestEnemy;
-        setText("#th-dbg-vel", ne ? `(${ne.vx.toFixed(1)}, ${ne.vy.toFixed(1)})` : "None");
+        setM("#th-dbg-vel", ne ? `(${ne.vx.toFixed(1)}, ${ne.vy.toFixed(1)})` : "None");
+        const dbgStats = this.api.debugger.getStats();
+        setM("#th-dbg-pkts", `${dbgStats.totalIn} in / ${dbgStats.totalOut} out`);
         const logEl = this.$("#th-pkt-log");
         if (logEl) {
           const filtered = this.packetFilter === "all" ? this.state.packetLog : this.state.packetLog.filter((p) => p.direction === this.packetFilter);
-          if (filtered.length > 0) {
+          const last = filtered[filtered.length - 1];
+          const pktKey = `${this.packetFilter}:${filtered.length}:${last?.time ?? 0}`;
+          if (filtered.length > 0 && pktKey !== this.lastPacketKey) {
+            this.lastPacketKey = pktKey;
             logEl.innerHTML = filtered.slice(-30).reverse().map(
-              (p) => `<div><span class="${p.direction === "in" ? "th-pkt-in" : "th-pkt-out"}">[${p.direction.toUpperCase()}]</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span style="color:#6b7280">${escapeHtml(p.hex)}</span></div>`
+              (p) => `<div><span class="${p.direction === "in" ? "th-pkt-in" : "th-pkt-out"}">[${p.direction.toUpperCase()}]</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span style="color:#64748b">${escapeHtml(formatHexPreview(p.raw))}</span></div>`
             ).join("");
           }
         }
@@ -5826,6 +7038,11 @@
     let settings = loadSettings(api.storage);
     const getSettings = () => settings;
     const persist = () => saveSettings(api.storage, settings);
+    api.sound.setVolume(settings.misc.soundVolume);
+    api.sound.setMuted(!settings.misc.soundAlerts);
+    if (settings.debug.logPackets) {
+      api.debugger.start();
+    }
     let ui;
     let combat;
     const notify = (type, title, desc, ms) => {
@@ -5852,6 +7069,7 @@
     const overlay = new ThalorOverlay(state, getSettings);
     const runUpdateCheck = () => checkForUpdates(VERSION);
     ui = new ThalorUI({
+      api,
       state,
       getSettings,
       replaceSettings: (next) => {
@@ -5864,26 +7082,20 @@
       onCheckUpdate: runUpdateCheck
     });
     let slaveFollowAccum = 0;
-    api.mods.register({
-      id: "thalor-core",
-      name: "Thalor",
-      version: VERSION,
-      onTick(dt) {
-        state.stats.fps = api.loop.getFps();
-        slaveFollowAccum += dt;
-        if (slaveFollowAccum >= 0.12) {
-          slaveFollowAccum = 0;
-          multibox.tickSlaveFollow();
-        }
-      },
-      onRender() {
-        try {
-          overlay.render();
-        } catch (err) {
-          console.warn("[Thalor] Overlay render error:", err);
-        }
+    api.createMod("thalor-core", "Thalor", VERSION).description("Modular Sploop.io utility, combat & modder-debug client").onTick((dt) => {
+      state.stats.fps = api.loop.getFps();
+      slaveFollowAccum += dt;
+      if (slaveFollowAccum >= 0.12) {
+        slaveFollowAccum = 0;
+        multibox.tickSlaveFollow();
       }
-    });
+    }).onRender(() => {
+      try {
+        overlay.render();
+      } catch (err) {
+        console.warn("[Thalor] Overlay render error:", err);
+      }
+    }).register();
     setInterval(() => {
       if (!settings.misc.antiAfk || !state.player.alive) return;
       if (Date.now() - state.flags.lastInputTime > 25e3) {
@@ -6011,12 +7223,8 @@
         protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY);
         protocol.attack(state.mouse.angle);
       }
-      if (code === kb.spikeInsta) {
-        combat.executeSpikeInsta();
-      }
-      if (code === kb.spikeCircle) {
-        combat.executeSpikeCircle();
-      }
+      if (code === kb.spikeInsta) combat.executeSpikeInsta();
+      if (code === kb.spikeCircle) combat.executeSpikeCircle();
       if (code === kb.autoAttack) {
         state.flags.autoAttackOn = !state.flags.autoAttackOn;
         protocol.autoAttack(state.flags.autoAttackOn);
@@ -6066,12 +7274,16 @@
         state.mouse.angle = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
         state.flags.lastInputTime = Date.now();
       });
-      window.addEventListener("wheel", (e) => {
-        if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
-        const dir = settings.visuals.reverseZoom ? -1 : 1;
-        const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
-        state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
-      }, { passive: true });
+      window.addEventListener(
+        "wheel",
+        (e) => {
+          if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
+          const dir = settings.visuals.reverseZoom ? -1 : 1;
+          const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
+          state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
+        },
+        { passive: true }
+      );
       window.addEventListener("blur", () => {
         combat.stopAllMacros();
         state.keysDown = { w: false, a: false, s: false, d: false, lmb: false, rmb: false };

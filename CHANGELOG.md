@@ -4,6 +4,27 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-24
+
+### Added
+- **Upgraded to `sploop.io-api` v2.0.0**:
+  - Migrated mod registration to the fluent `ModBuilder` (`api.createMod(...)`).
+  - Integrated `StatsTracker` (`api.stats`) for live **Kills, Deaths, K/D Ratio, Current Streak, Best Streak, and All-Time Kills** with a dedicated **Session Stats** Bento card in Combat and live K/D pill in the menu header.
+  - Integrated `SoundManager` (`api.sound`) for zero-dependency Web Audio synth SFX (**Kill chime**, **Low HP warning**, **Menu click**, **Preset/Update chime**) with an SFX toggle and volume slider.
+  - Integrated `PacketDebugger` (`api.debugger`) into the Debug tab with live `IN / OUT` packet counters and a 1-click **Export Dump** JSON button.
+  - Integrated `ThemeManager` (`api.theme`) color synchronization.
+- **Redesigned Tactical-Glass Menu UI**:
+  - New top header with Thalor emblem SVG, `v2.2.0 • api v2` pill, live K/D & Streak pill, and **global cross-tab search bar**.
+  - New **SVG icon sidebar** with quick **LEGIT**, **SFX**, and **PERF MODE** toggle pills in the sidebar footer.
+  - Smooth `scale + opacity` open/close animations and cleaner Bento section cards.
+- **Performance Overhaul**:
+  - Cached all Shadow DOM HUD element references once at startup (eliminating repeated `querySelector` calls every tick).
+  - Dirty-checked `ArrayList` and `PacketLogger` rendering (zero redundant `innerHTML` rebuilds).
+  - Lazy hex formatting in the packet hot path (only formatted when rendering the Debug log).
+  - Cached `#game-canvas` lookup, skipped redundant `clearRect` calls while dead, capped Night Mode stars (max 14, paused when tab hidden), and added a **Performance Mode** toggle (disables `backdrop-filter` blur & stars, runs overlay at 30fps).
+
+---
+
 ## [2.1.0] - 2026-12-24
 
 ### Added

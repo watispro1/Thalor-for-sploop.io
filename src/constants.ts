@@ -1,4 +1,4 @@
-export const VERSION = "2.1.0";
+export const VERSION = "2.2.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.2.0",
+    date: "2026-12-24",
+    changes: [
+      "Upgraded to sploop.io-api v2.0.0: integrated ModBuilder (api.createMod), StatsTracker (live K/D, killstreaks & all-time bests), SoundManager (Web Audio synth SFX), PacketDebugger (JSON dump export), and ThemeManager",
+      "Redesigned the Thalor menu UI: modern tactical glass aesthetic, SVG icon sidebar with quick Rage/Legit & Sound toggles, session stats bar, global cross-tab search, and smooth open/close animations",
+      "Major performance overhaul: cached Shadow DOM HUD element refs, dirty-checked HUD/ArrayList/PacketLog rendering (zero innerHTML thrashing), lazy hex formatting, cached canvas refs, Night Mode star cap & visibility pause, and a new Performance Mode toggle",
+      "Added Sound Alerts (Kill chime, Low HP warning, Menu click) with volume slider and mute toggle",
+    ],
+  },
   {
     version: "2.1.0",
     date: "2026-12-24",

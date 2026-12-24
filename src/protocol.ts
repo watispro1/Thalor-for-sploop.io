@@ -38,7 +38,7 @@ export interface PacketLogEntry {
   opcode: number;
   name: string;
   size: number;
-  hex: string;
+  raw: Uint8Array | string;
 }
 
 export interface ThalorState {
@@ -416,13 +416,15 @@ export class SploopProtocolAdapter {
   private pushLog(direction: "in" | "out", opcode: number, name: string, size: number, raw: Uint8Array | string): void {
     const settings = this.getSettings();
     if (!settings.debug.logPackets || this.state.packetLogPaused) return;
+    // Lazy hex formatting: store compact slice only so hot packet path stays allocation-light
+    const compact = raw instanceof Uint8Array ? raw.slice(0, 12) : raw.slice(0, 48);
     this.state.packetLog.push({
       time: Date.now(),
       direction,
       opcode,
       name,
       size,
-      hex: formatHexPreview(raw),
+      raw: compact,
     });
     if (this.state.packetLog.length > 80) {
       this.state.packetLog.shift();
@@ -727,6 +729,7 @@ export class SploopProtocolAdapter {
         this.state.flags.inJungleRegen = false;
         this.state.flags.inBoostChase = false;
         this.api.world.setLocalPlayer({ alive: false, health: 0 });
+        this.api.stats.recordDeath();
         if (settings.misc.autoSpawn && typeof document !== "undefined") {
           const delay = Math.max(100, Number(settings.misc.autoSpawnDelay) || 350);
           setTimeout(() => {
@@ -757,6 +760,10 @@ export class SploopProtocolAdapter {
           : "";
         if (!rawVictim) {
           this.state.player.kills++;
+        }
+        this.api.stats.recordKill();
+        if (settings.misc.soundAlerts) {
+          this.api.sound.play("kill");
         }
         if (settings.misc.killChat && !settings.combat.legitMode) {
           const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
@@ -894,6 +901,9 @@ export class SploopProtocolAdapter {
       if (id === this.state.player.id) {
         if (health < prevPlayerHp - 3) {
           this.state.flags.damageFlashUntil = performance.now() + 260;
+          if (health <= 40 && settings.misc.soundAlerts) {
+            this.api.sound.play("lowHealth");
+          }
         }
         this.state.player.x = x;
         this.state.player.y = y;

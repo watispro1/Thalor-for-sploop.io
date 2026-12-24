@@ -64,6 +64,9 @@ export class ThalorOverlay {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
   private renderer: OverlayRenderer | null = null;
+  private gameCanvasCache: HTMLElement | null = null;
+  private wasAliveLastFrame = false;
+  private frameCounter = 0;
   private readonly state: ThalorState;
   private readonly getSettings: () => ThalorSettings;
 
@@ -96,18 +99,27 @@ export class ThalorOverlay {
   render(): void {
     if (!this.ctx || !this.canvas || !this.renderer) return;
     const settings = this.getSettings();
-    const w = this.canvas.width;
-    const h = this.canvas.height;
-    this.renderer.clear();
+    this.frameCounter++;
 
-    // Smooth Camera Zoom on #game-canvas
-    const gameCanvas = document.getElementById("game-canvas");
+    // Performance Mode: skip alternate overlay frames (~30fps overlay while game stays 60+fps)
+    if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
+      return;
+    }
+
+    // Cached #game-canvas lookup for Smooth Camera Zoom
+    if (!this.gameCanvasCache || !this.gameCanvasCache.isConnected) {
+      this.gameCanvasCache = document.getElementById("game-canvas");
+    }
+    const gameCanvas = this.gameCanvasCache;
     if (gameCanvas) {
       if (settings.visuals.smoothZoom) {
-        this.state.zoom.current += (this.state.zoom.target - this.state.zoom.current) * 0.14;
-        const z = this.state.zoom.current;
-        gameCanvas.style.transform = Math.abs(z - 1) > 0.005 ? `scale(${z.toFixed(3)})` : "";
-        gameCanvas.style.transformOrigin = "center center";
+        const diff = this.state.zoom.target - this.state.zoom.current;
+        if (Math.abs(diff) > 0.001) {
+          this.state.zoom.current += diff * 0.16;
+          const z = this.state.zoom.current;
+          gameCanvas.style.transform = Math.abs(z - 1) > 0.005 ? `scale(${z.toFixed(3)})` : "";
+          gameCanvas.style.transformOrigin = "center center";
+        }
       } else if (gameCanvas.style.transform) {
         this.state.zoom.current = 1;
         this.state.zoom.target = 1;
@@ -115,7 +127,19 @@ export class ThalorOverlay {
       }
     }
 
-    if (!this.state.player.alive) return;
+    // Avoid redundant clearRect calls when dead
+    if (!this.state.player.alive) {
+      if (this.wasAliveLastFrame) {
+        this.renderer.clear();
+        this.wasAliveLastFrame = false;
+      }
+      return;
+    }
+    this.wasAliveLastFrame = true;
+
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    this.renderer.clear();
 
     const cx = w / 2;
     const cy = h / 2;
