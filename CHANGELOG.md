@@ -4,6 +4,22 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.9.0] - 2026-12-24
+
+### Added
+- **Aimbot (Auto Aim)**: Automatically sends predictive aim angles toward the nearest enemy within `800px` (pauses automatically while trapped so it never fights Auto Break).
+- **Double Musket Sync (`<= 70 HP`)**: Widens Musket Sync's trigger threshold for 2-player musket sync bursts.
+- **High-Ping AutoHeal Mode**: New **Heal Mode** option using a steady `195ms` cadence whenever `ping >= 80ms` (falls back to Hybrid speed on low ping).
+- **Pumpkin Hat Support**: Added `Hats.PUMPKIN = 12` with `KeyY` default hotkey.
+- **Winter Snow (Canvas) & Kill Border Effect**: Lightweight zero-DOM canvas snowflakes and a `1.8s` radial kill glow.
+
+### Improved
+- **Anti-Trap Flanking Fallback**: Adds Lovey v0.4's `±90°` and `180°` trap-relative flanking angles when direct enemy angles are blocked (with `isPlacementFree()` checks).
+- **Dynamic Low-HP Damage Vignette**: Smoothly scales red screen vignette intensity below `60 HP`.
+- **Target HUD "Tie" Status**: Displays `Tie` in amber when your HP matches the enemy's HP.
+
+---
+
 ## [2.8.0] - 2026-12-24
 
 ### Added

@@ -63,6 +63,7 @@ export function installSpinningSpikesHook(getSettings: () => ThalorSettings): vo
 export class ThalorOverlay {
   private canvas: HTMLCanvasElement | null = null;
   private ctx: CanvasRenderingContext2D | null = null;
+  private snowflakes: Array<{ x: number; y: number; r: number; vy: number; vx: number }> = [];
   private renderer: OverlayRenderer | null = null;
   private gameCanvasCache: HTMLElement | null = null;
   private wasAliveLastFrame = false;
@@ -147,14 +148,65 @@ export class ThalorOverlay {
     const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
     const theme = THEMES[settings.visuals.theme] || THEMES.violet!;
 
-    // Damage Vignette pulse
-    if (settings.visuals.damageVignette && performance.now() < this.state.flags.damageFlashUntil) {
-      const remaining = (this.state.flags.damageFlashUntil - performance.now()) / 260;
-      const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
-      grad.addColorStop(0, "rgba(239, 68, 68, 0)");
-      grad.addColorStop(1, `rgba(239, 68, 68, ${(0.38 * remaining).toFixed(3)})`);
+    // Dynamic Low-HP + Hit Damage Vignette
+    if (settings.visuals.damageVignette && this.state.player.alive) {
+      const hitAlpha =
+        performance.now() < this.state.flags.damageFlashUntil
+          ? 0.36 * ((this.state.flags.damageFlashUntil - performance.now()) / 260)
+          : 0;
+      const lowHpAlpha =
+        this.state.player.health < 60
+          ? 0.32 * (1 - Math.max(0, this.state.player.health) / 60)
+          : 0;
+      const alpha = Math.max(hitAlpha, lowHpAlpha);
+      if (alpha > 0.01) {
+        const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
+        grad.addColorStop(0, "rgba(239, 68, 68, 0)");
+        grad.addColorStop(1, `rgba(239, 68, 68, ${alpha.toFixed(3)})`);
+        this.ctx.fillStyle = grad;
+        this.ctx.fillRect(0, 0, w, h);
+      }
+    }
+
+    // Kill Border Glow (Lovey Mod style, zero DOM overhead)
+    if (settings.visuals.killEffect && performance.now() < this.state.flags.killFlashUntil) {
+      const rem = (this.state.flags.killFlashUntil - performance.now()) / 1800;
+      const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, "rgba(226, 165, 214, 0)");
+      grad.addColorStop(1, `rgba(226, 165, 214, ${(0.42 * rem).toFixed(3)})`);
       this.ctx.fillStyle = grad;
       this.ctx.fillRect(0, 0, w, h);
+    }
+
+    // Lightweight Canvas Winter Snow (zero DOM leaks)
+    if (settings.visuals.winterSnow && !settings.visuals.performanceMode) {
+      if (this.snowflakes.length === 0) {
+        for (let i = 0; i < 45; i++) {
+          this.snowflakes.push({
+            x: Math.random() * w,
+            y: Math.random() * h,
+            r: 1.5 + Math.random() * 2.5,
+            vy: 0.9 + Math.random() * 1.6,
+            vx: (Math.random() - 0.5) * 0.7,
+          });
+        }
+      }
+      this.ctx.save();
+      this.ctx.fillStyle = "rgba(224, 242, 254, 0.75)";
+      for (const f of this.snowflakes) {
+        f.y += f.vy;
+        f.x += f.vx;
+        if (f.y > h) {
+          f.y = -4;
+          f.x = Math.random() * w;
+        }
+        if (f.x < 0) f.x = w;
+        else if (f.x > w) f.x = 0;
+        this.ctx.beginPath();
+        this.ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        this.ctx.fill();
+      }
+      this.ctx.restore();
     }
 
     // Subtle TRAPPED status pill while Trap Escape owns control

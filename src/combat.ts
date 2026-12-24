@@ -282,6 +282,8 @@ export class CombatEngine {
           nextDelay = Math.floor(150 + Math.random() * 90);
         } else if (healMode === "lovey") {
           nextDelay = this.getLoveyHealDelay(hp);
+        } else if (healMode === "high_ping") {
+          nextDelay = this.state.stats.ping >= 80 ? 195 : Math.max(65, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
         } else if (healMode === "hybrid") {
           nextDelay = Math.max(65, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
         } else if (hp <= 35 && (this.isTrapped() || (this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165))) {
@@ -569,7 +571,17 @@ export class CombatEngine {
       }
       session.lastRingAt = now;
       if (!alreadyCovered) {
-        const angle = this.findFreePlacementAngle(origin, nearAngle, 1.35);
+        // Lovey v0.4 degree+radius anti-trap tech: prefer direct enemy angle, else clean flanking/behind angles (z ± 90°, z + 180°)
+        const trapAngle = origin.angleTo(trap);
+        const flankCandidates = [
+          trapAngle - Math.PI / 2,
+          trapAngle + Math.PI / 2,
+          trapAngle + Math.PI,
+        ];
+        const angle =
+          this.findFreePlacementAngle(origin, nearAngle, 1.35) ??
+          flankCandidates.find((a) => this.isPlacementFree(origin, a)) ??
+          null;
         if (angle !== null) {
           session.ringPlaced++;
           this.state.flags.antiTrapRingCooldown = true;
@@ -805,6 +817,12 @@ export class CombatEngine {
     // Yield all lower-priority automations while user is manually swinging, fast-breaking, or holding a macro
     if (this.isUserBusy()) return;
 
+    // Lovey-style Aimbot (auto-tracks nearest enemy within 800px using predictive velocity lead; pauses while trapped)
+    if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
+      const aimDir = computeAimAngle(this.state, settings, enemy, 28);
+      this.protocol.sendAngle(aimDir);
+    }
+
     // =========================================================================
     // PRIORITY 4: FINISHERS (Naginata Sync / Musket Sync) — at most ONE per tick
     // =========================================================================
@@ -836,7 +854,7 @@ export class CombatEngine {
       hasSecondaryWeapon(this.state) &&
       enemy &&
       hp >= 55 &&
-      enemy.health <= 49 &&
+      enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) &&
       nearDist <= 950 &&
       !this.state.flags.shotSyncCooldown
     ) {

@@ -1189,4 +1189,58 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(hats).toBe(0);
     vi.useRealTimers();
   });
+
+  it("v2.9.0: Aimbot tracks enemies, Double Musket Sync triggers <=70 HP, Pumpkin Hat & Kill Effect work", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.naginataSync = false;
+    settings.combat.musketSync = true;
+    settings.combat.doubleMusketSync = true;
+    settings.combat.aimbot = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 4; // Musket
+
+    // 1) Aimbot sends ANGLE + Double Musket Sync fires at 65 HP
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1400, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: 0, team: 0, health: 65, alive: true,
+    };
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.ANGLE)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
+
+    // 2) Pumpkin Hat (12) equips cleanly
+    sent.length = 0;
+    expect(adapter.equipHat(Hats.PUMPKIN, true)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === 12)).toBe(true);
+
+    // 3) Kill sets killFlashUntil
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.KILLED, "Killed Bot"]));
+    expect(state.flags.killFlashUntil).toBeGreaterThan(performance.now());
+  });
 });

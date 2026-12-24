@@ -340,6 +340,7 @@ function bootstrap(): void {
       [kb.hatScuba, Hats.SCUBA],
       [kb.hatHood, Hats.HOOD],
       [kb.hatDemolist, Hats.DEMOLIST],
+      [kb.hatPumpkin, Hats.PUMPKIN],
     ];
     for (const [bind, hatId] of hatMap) {
       if (bind && code === bind) {

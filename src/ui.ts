@@ -893,6 +893,7 @@ export class ThalorUI {
             ${keyRow("Scuba Gear", "hatScuba")}
             ${keyRow("Hood", "hatHood")}
             ${keyRow("Demolist", "hatDemolist")}
+            ${keyRow("Pumpkin Hat", "hatPumpkin")}
           </div>
         </div>
       </div>
@@ -936,6 +937,7 @@ export class ThalorUI {
               <select class="th-select" data-select="combat.healMode">
                 <option value="hybrid">Hybrid (Lovey + Anti-Clown)</option>
                 <option value="lovey">Lovey Fast (Max Speed)</option>
+                <option value="high_ping">High-Ping (200ms @ >=80ms)</option>
                 <option value="safe">Safe (Strict Anti-Shame)</option>
               </select>
             </div>
@@ -950,7 +952,9 @@ export class ThalorUI {
             ${sw("Anti-Fireball Platform", "combat.antiFireball")}
             ${sw("Anti-Boost Trap", "combat.antiBoost")}
             ${sw("Musket Sync", "combat.musketSync")}
+            ${sw("Double Musket Sync (<=70 HP)", "combat.doubleMusketSync")}
             ${sw("Naginata Sync", "combat.naginataSync")}
+            ${sw("Aimbot (Auto Aim)", "combat.aimbot")}
             ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
             ${sw("Auto Mill", "combat.autoMill")}
             ${sw("Auto Bed on Spawn", "combat.autoBed")}
@@ -1092,6 +1096,8 @@ export class ThalorUI {
               </div>
             </div>
             ${sw("Night Mode + Stars", "visuals.nightMode")}
+            ${sw("Winter Snow (Canvas)", "visuals.winterSnow")}
+            ${sw("Kill Border Effect", "visuals.killEffect")}
             ${sw("Clean UI / Hide Ads", "visuals.cleanUi")}
           </div>
         </div>
@@ -1850,6 +1856,7 @@ export class ThalorUI {
       if (settings.combat.autoScuba) active.push("Auto Scuba");
       if (settings.combat.autoImmunity) active.push("Auto Immunity");
       if (settings.combat.bullspam) active.push("Bullspam");
+      if (settings.combat.aimbot) active.push("Aimbot");
       if (settings.multibox.enabled) active.push("Multibox (BETA)");
       if (settings.visuals.nightMode) active.push("Night Mode");
       const key = active.join("|");
@@ -1871,10 +1878,12 @@ export class ThalorUI {
         const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
         if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
         const trappedEnemy = isEnemyInAllyTrap(this.state, enemy);
-        const winning = this.state.player.health >= hp;
+        const myHp = Math.round(this.state.player.health || 0);
+        const tied = myHp === hp;
+        const winning = myHp > hp;
         if (refs.tStatus) {
-          refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : winning ? "Winning" : "Losing";
-          refs.tStatus.style.color = trappedEnemy ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
+          refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : tied ? "Tie" : winning ? "Winning" : "Losing";
+          refs.tStatus.style.color = trappedEnemy || tied ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
         }
         if (refs.tHp) refs.tHp.style.width = `${hp}%`;
         if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)} • ${WEAPON_NAMES[enemy.weapon] || "Unknown"}`;

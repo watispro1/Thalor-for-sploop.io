@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.8.0
+// @version      2.9.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.8.0";
+  var VERSION = "2.9.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.9.0",
+      date: "2026-12-24",
+      changes: [
+        "Ported & upgraded Lovey Mod v0.4 Final Edition features: Aimbot (auto-tracks nearest enemy <= 800px with predictive lead; pauses while trapped), Double Musket Sync (<= 70 HP), High-Ping AutoHeal mode (200ms steady cadence when ping >= 80ms), and Pumpkin Hat (id=12, KeyY)",
+        "Upgraded Anti-Trap with Lovey v0.4 degree+radius flanking fallback (trapAngle \xB1 90\xB0 and + 180\xB0) with free-spot clearance checking",
+        "Added lightweight canvas Winter Snow, Kill Border Effect (1.8s glow on kill), dynamic Low-HP Damage Vignette (< 60 HP), and Target HUD 'Tie' status"
+      ]
+    },
     {
       version: "2.8.0",
       date: "2026-12-24",
@@ -3805,7 +3814,8 @@
     APPLE: 8,
     SCUBA: 9,
     HOOD: 10,
-    DEMOLIST: 11
+    DEMOLIST: 11,
+    PUMPKIN: 12
   };
   var HAT_NAMES = {
     0: "None",
@@ -3819,7 +3829,8 @@
     8: "Apple Hat",
     9: "Scuba Gear",
     10: "Hood",
-    11: "Demolist"
+    11: "Demolist",
+    12: "Pumpkin Hat"
   };
   var ItemType = {
     PRIMARY: 0,
@@ -3941,6 +3952,7 @@
         healthWarned: false,
         ppsWarned: false,
         damageFlashUntil: 0,
+        killFlashUntil: 0,
         lastDamageAt: 0,
         lastInputTime: Date.now(),
         lastMoveX: -1,
@@ -4513,6 +4525,7 @@
           if (!rawVictim) {
             this.state.player.kills++;
           }
+          this.state.flags.killFlashUntil = performance.now() + 1800;
           this.api.stats.recordKill();
           if (settings.misc.killChat && !settings.combat.legitMode) {
             const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
@@ -4919,6 +4932,8 @@
             nextDelay = Math.floor(150 + Math.random() * 90);
           } else if (healMode === "lovey") {
             nextDelay = this.getLoveyHealDelay(hp);
+          } else if (healMode === "high_ping") {
+            nextDelay = this.state.stats.ping >= 80 ? 195 : Math.max(65, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
           } else if (healMode === "hybrid") {
             nextDelay = Math.max(65, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
           } else if (hp <= 35 && (this.isTrapped() || this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165)) {
@@ -5127,7 +5142,13 @@
         }
         session.lastRingAt = now;
         if (!alreadyCovered) {
-          const angle = this.findFreePlacementAngle(origin, nearAngle, 1.35);
+          const trapAngle = origin.angleTo(trap);
+          const flankCandidates = [
+            trapAngle - Math.PI / 2,
+            trapAngle + Math.PI / 2,
+            trapAngle + Math.PI
+          ];
+          const angle = this.findFreePlacementAngle(origin, nearAngle, 1.35) ?? flankCandidates.find((a) => this.isPlacementFree(origin, a)) ?? null;
           if (angle !== null) {
             session.ringPlaced++;
             this.state.flags.antiTrapRingCooldown = true;
@@ -5305,6 +5326,10 @@
         }
       }
       if (this.isUserBusy()) return;
+      if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
+        const aimDir = computeAimAngle(this.state, settings, enemy, 28);
+        this.protocol.sendAngle(aimDir);
+      }
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !this.state.flags.hitSyncCooldown) {
         this.state.flags.hitSyncCooldown = true;
         this.lockAction(180);
@@ -5319,7 +5344,7 @@
         }, 750);
         return;
       }
-      if (settings.combat.musketSync && hasSecondaryWeapon(this.state) && enemy && hp >= 55 && enemy.health <= 49 && nearDist <= 950 && !this.state.flags.shotSyncCooldown) {
+      if (settings.combat.musketSync && hasSecondaryWeapon(this.state) && enemy && hp >= 55 && enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) && nearDist <= 950 && !this.state.flags.shotSyncCooldown) {
         this.state.flags.shotSyncCooldown = true;
         this.lockAction(160);
         const aimDir = computeAimAngle(this.state, settings, enemy, 28);
@@ -5779,6 +5804,7 @@
   var ThalorOverlay = class {
     canvas = null;
     ctx = null;
+    snowflakes = [];
     renderer = null;
     gameCanvasCache = null;
     wasAliveLastFrame = false;
@@ -5849,13 +5875,54 @@
       this.state.hslHue = (this.state.hslHue + 1.5) % 360;
       const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
       const theme = THEMES[settings.visuals.theme] || THEMES.violet;
-      if (settings.visuals.damageVignette && performance.now() < this.state.flags.damageFlashUntil) {
-        const remaining = (this.state.flags.damageFlashUntil - performance.now()) / 260;
-        const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
-        grad.addColorStop(0, "rgba(239, 68, 68, 0)");
-        grad.addColorStop(1, `rgba(239, 68, 68, ${(0.38 * remaining).toFixed(3)})`);
+      if (settings.visuals.damageVignette && this.state.player.alive) {
+        const hitAlpha = performance.now() < this.state.flags.damageFlashUntil ? 0.36 * ((this.state.flags.damageFlashUntil - performance.now()) / 260) : 0;
+        const lowHpAlpha = this.state.player.health < 60 ? 0.32 * (1 - Math.max(0, this.state.player.health) / 60) : 0;
+        const alpha = Math.max(hitAlpha, lowHpAlpha);
+        if (alpha > 0.01) {
+          const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
+          grad.addColorStop(0, "rgba(239, 68, 68, 0)");
+          grad.addColorStop(1, `rgba(239, 68, 68, ${alpha.toFixed(3)})`);
+          this.ctx.fillStyle = grad;
+          this.ctx.fillRect(0, 0, w, h);
+        }
+      }
+      if (settings.visuals.killEffect && performance.now() < this.state.flags.killFlashUntil) {
+        const rem = (this.state.flags.killFlashUntil - performance.now()) / 1800;
+        const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, Math.max(w, h) * 0.72);
+        grad.addColorStop(0, "rgba(226, 165, 214, 0)");
+        grad.addColorStop(1, `rgba(226, 165, 214, ${(0.42 * rem).toFixed(3)})`);
         this.ctx.fillStyle = grad;
         this.ctx.fillRect(0, 0, w, h);
+      }
+      if (settings.visuals.winterSnow && !settings.visuals.performanceMode) {
+        if (this.snowflakes.length === 0) {
+          for (let i = 0; i < 45; i++) {
+            this.snowflakes.push({
+              x: Math.random() * w,
+              y: Math.random() * h,
+              r: 1.5 + Math.random() * 2.5,
+              vy: 0.9 + Math.random() * 1.6,
+              vx: (Math.random() - 0.5) * 0.7
+            });
+          }
+        }
+        this.ctx.save();
+        this.ctx.fillStyle = "rgba(224, 242, 254, 0.75)";
+        for (const f of this.snowflakes) {
+          f.y += f.vy;
+          f.x += f.vx;
+          if (f.y > h) {
+            f.y = -4;
+            f.x = Math.random() * w;
+          }
+          if (f.x < 0) f.x = w;
+          else if (f.x > w) f.x = 0;
+          this.ctx.beginPath();
+          this.ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
       }
       if (this.state.flags.breakingTrap && this.state.player.alive) {
         this.ctx.save();
@@ -6064,7 +6131,8 @@
       hatApple: "",
       hatScuba: "KeyG",
       hatHood: "KeyU",
-      hatDemolist: "KeyZ"
+      hatDemolist: "KeyZ",
+      hatPumpkin: "KeyY"
     },
     combat: {
       autoHeal: true,
@@ -6081,7 +6149,9 @@
       antiFireball: false,
       antiBoost: false,
       musketSync: false,
+      doubleMusketSync: false,
       naginataSync: false,
+      aimbot: false,
       predictiveAim: true,
       targetPriority: "nearest",
       autoMill: false,
@@ -6124,6 +6194,8 @@
       spinningSpikes: true,
       spikeSpinSpeed: 2,
       nightMode: false,
+      winterSnow: false,
+      killEffect: true,
       cleanUi: true,
       menuTransparency: false,
       performanceMode: false,
@@ -6217,7 +6289,9 @@
         autoReplacer: false,
         autoTurret: false,
         musketSync: false,
+        doubleMusketSync: false,
         naginataSync: false,
+        aimbot: false,
         autoScuba: true,
         autoJungle: true,
         equipLastHat: true,
@@ -6238,7 +6312,9 @@
         antiFireball: true,
         antiBoost: true,
         musketSync: true,
+        doubleMusketSync: false,
         naginataSync: true,
+        aimbot: false,
         predictiveAim: true,
         autoScuba: true,
         autoImmunity: true,
@@ -6264,7 +6340,9 @@
         antiFireball: false,
         antiBoost: false,
         musketSync: false,
+        doubleMusketSync: false,
         naginataSync: false,
+        aimbot: false,
         autoImmunity: false,
         autoBoostChase: false,
         bullspam: false
@@ -7056,6 +7134,7 @@ _(truncated)_` : rawBody;
             ${keyRow("Scuba Gear", "hatScuba")}
             ${keyRow("Hood", "hatHood")}
             ${keyRow("Demolist", "hatDemolist")}
+            ${keyRow("Pumpkin Hat", "hatPumpkin")}
           </div>
         </div>
       </div>
@@ -7096,6 +7175,7 @@ _(truncated)_` : rawBody;
               <select class="th-select" data-select="combat.healMode">
                 <option value="hybrid">Hybrid (Lovey + Anti-Clown)</option>
                 <option value="lovey">Lovey Fast (Max Speed)</option>
+                <option value="high_ping">High-Ping (200ms @ >=80ms)</option>
                 <option value="safe">Safe (Strict Anti-Shame)</option>
               </select>
             </div>
@@ -7110,7 +7190,9 @@ _(truncated)_` : rawBody;
             ${sw("Anti-Fireball Platform", "combat.antiFireball")}
             ${sw("Anti-Boost Trap", "combat.antiBoost")}
             ${sw("Musket Sync", "combat.musketSync")}
+            ${sw("Double Musket Sync (<=70 HP)", "combat.doubleMusketSync")}
             ${sw("Naginata Sync", "combat.naginataSync")}
+            ${sw("Aimbot (Auto Aim)", "combat.aimbot")}
             ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
             ${sw("Auto Mill", "combat.autoMill")}
             ${sw("Auto Bed on Spawn", "combat.autoBed")}
@@ -7246,6 +7328,8 @@ _(truncated)_` : rawBody;
               </div>
             </div>
             ${sw("Night Mode + Stars", "visuals.nightMode")}
+            ${sw("Winter Snow (Canvas)", "visuals.winterSnow")}
+            ${sw("Kill Border Effect", "visuals.killEffect")}
             ${sw("Clean UI / Hide Ads", "visuals.cleanUi")}
           </div>
         </div>
@@ -7939,6 +8023,7 @@ _(truncated)_` : rawBody;
         if (settings.combat.autoScuba) active.push("Auto Scuba");
         if (settings.combat.autoImmunity) active.push("Auto Immunity");
         if (settings.combat.bullspam) active.push("Bullspam");
+        if (settings.combat.aimbot) active.push("Aimbot");
         if (settings.multibox.enabled) active.push("Multibox (BETA)");
         if (settings.visuals.nightMode) active.push("Night Mode");
         const key = active.join("|");
@@ -7955,10 +8040,12 @@ _(truncated)_` : rawBody;
           const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
           if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
           const trappedEnemy = isEnemyInAllyTrap(this.state, enemy);
-          const winning = this.state.player.health >= hp;
+          const myHp = Math.round(this.state.player.health || 0);
+          const tied = myHp === hp;
+          const winning = myHp > hp;
           if (refs.tStatus) {
-            refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : winning ? "Winning" : "Losing";
-            refs.tStatus.style.color = trappedEnemy ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
+            refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : tied ? "Tie" : winning ? "Winning" : "Losing";
+            refs.tStatus.style.color = trappedEnemy || tied ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
           }
           if (refs.tHp) refs.tHp.style.width = `${hp}%`;
           if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)} \u2022 ${WEAPON_NAMES[enemy.weapon] || "Unknown"}`;
@@ -8411,7 +8498,8 @@ _(truncated)_` : rawBody;
         [kb.hatApple, Hats.APPLE],
         [kb.hatScuba, Hats.SCUBA],
         [kb.hatHood, Hats.HOOD],
-        [kb.hatDemolist, Hats.DEMOLIST]
+        [kb.hatDemolist, Hats.DEMOLIST],
+        [kb.hatPumpkin, Hats.PUMPKIN]
       ];
       for (const [bind, hatId] of hatMap) {
         if (bind && code === bind) {

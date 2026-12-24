@@ -131,6 +131,7 @@ export interface ThalorState {
     healthWarned: boolean;
     ppsWarned: boolean;
     damageFlashUntil: number;
+    killFlashUntil: number;
     lastDamageAt: number;
     lastInputTime: number;
     lastMoveX: number;
@@ -215,6 +216,7 @@ export function createInitialState(): ThalorState {
       healthWarned: false,
       ppsWarned: false,
       damageFlashUntil: 0,
+    killFlashUntil: 0,
     lastDamageAt: 0,
       lastInputTime: Date.now(),
       lastMoveX: -1,
@@ -913,6 +915,7 @@ export class SploopProtocolAdapter {
         if (!rawVictim) {
           this.state.player.kills++;
         }
+        this.state.flags.killFlashUntil = performance.now() + 1800;
         this.api.stats.recordKill();
         if (settings.misc.killChat && !settings.combat.legitMode) {
           const victimName = rawVictim || this.state.nearestEnemy?.name || "player";

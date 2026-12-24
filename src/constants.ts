@@ -1,4 +1,4 @@
-export const VERSION = "2.8.0";
+export const VERSION = "2.9.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.9.0",
+    date: "2026-12-24",
+    changes: [
+      "Ported & upgraded Lovey Mod v0.4 Final Edition features: Aimbot (auto-tracks nearest enemy <= 800px with predictive lead; pauses while trapped), Double Musket Sync (<= 70 HP), High-Ping AutoHeal mode (200ms steady cadence when ping >= 80ms), and Pumpkin Hat (id=12, KeyY)",
+      "Upgraded Anti-Trap with Lovey v0.4 degree+radius flanking fallback (trapAngle ± 90° and + 180°) with free-spot clearance checking",
+      "Added lightweight canvas Winter Snow, Kill Border Effect (1.8s glow on kill), dynamic Low-HP Damage Vignette (< 60 HP), and Target HUD 'Tie' status",
+    ],
+  },
   {
     version: "2.8.0",
     date: "2026-12-24",
@@ -353,6 +362,7 @@ export const Hats = {
   SCUBA: 9,
   HOOD: 10,
   DEMOLIST: 11,
+  PUMPKIN: 12,
 } as const;
 
 export const HAT_NAMES: Record<number, string> = {
@@ -368,6 +378,7 @@ export const HAT_NAMES: Record<number, string> = {
   9: "Scuba Gear",
   10: "Hood",
   11: "Demolist",
+  12: "Pumpkin Hat",
 };
 
 export const ItemType = {

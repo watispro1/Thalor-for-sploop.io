@@ -2,7 +2,7 @@ import type { StorageManager } from "sploop.io-api";
 import type { MultiboxRole } from "./multibox.js";
 
 export type PlacementMode = "standard" | "double" | "enemy";
-export type HealMode = "hybrid" | "lovey" | "safe";
+export type HealMode = "hybrid" | "lovey" | "safe" | "high_ping";
 export type BullspamTrigger = "space" | "lmb" | "both";
 export type TargetPriority = "nearest" | "lowest-hp" | "threat";
 export type PresetName = "balanced" | "rage" | "legit";
@@ -25,7 +25,9 @@ export interface ThalorSettings {
     antiFireball: boolean;
     antiBoost: boolean;
     musketSync: boolean;
+    doubleMusketSync: boolean;
     naginataSync: boolean;
+    aimbot: boolean;
     predictiveAim: boolean;
     targetPriority: TargetPriority;
     autoMill: boolean;
@@ -68,6 +70,8 @@ export interface ThalorSettings {
     spinningSpikes: boolean;
     spikeSpinSpeed: number;
     nightMode: boolean;
+    winterSnow: boolean;
+    killEffect: boolean;
     cleanUi: boolean;
     menuTransparency: boolean;
     performanceMode: boolean;
@@ -141,6 +145,7 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     hatScuba: "KeyG",
     hatHood: "KeyU",
     hatDemolist: "KeyZ",
+    hatPumpkin: "KeyY",
   },
   combat: {
     autoHeal: true,
@@ -157,7 +162,9 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     antiFireball: false,
     antiBoost: false,
     musketSync: false,
+    doubleMusketSync: false,
     naginataSync: false,
+    aimbot: false,
     predictiveAim: true,
     targetPriority: "nearest",
     autoMill: false,
@@ -200,6 +207,8 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     spinningSpikes: true,
     spikeSpinSpeed: 2,
     nightMode: false,
+    winterSnow: false,
+    killEffect: true,
     cleanUi: true,
     menuTransparency: false,
     performanceMode: false,
@@ -308,7 +317,9 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       autoReplacer: false,
       autoTurret: false,
       musketSync: false,
+      doubleMusketSync: false,
       naginataSync: false,
+      aimbot: false,
       autoScuba: true,
       autoJungle: true,
       equipLastHat: true,
@@ -329,7 +340,9 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       antiFireball: true,
       antiBoost: true,
       musketSync: true,
+      doubleMusketSync: false,
       naginataSync: true,
+      aimbot: false,
       predictiveAim: true,
       autoScuba: true,
       autoImmunity: true,
@@ -355,7 +368,9 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       antiFireball: false,
       antiBoost: false,
       musketSync: false,
+      doubleMusketSync: false,
       naginataSync: false,
+      aimbot: false,
       autoImmunity: false,
       autoBoostChase: false,
       bullspam: false,
