@@ -265,8 +265,10 @@ function bootstrap(): void {
 
     if (code === kb.fastBreak && !state.flags.fastBreaking) {
       state.flags.fastBreaking = true;
-      protocol.equipHat(Hats.DEMOLIST, true);
-      protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
+      protocol.equipHat(Hats.DEMOLIST, true, false);
+      // Only switch to secondary if it's actually the Hammer (15); otherwise break with primary
+      const breakSlot = state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+      protocol.selectSlot(breakSlot, true);
       protocol.attack(state.mouse.angle);
       return true;
     }
@@ -330,8 +332,8 @@ function bootstrap(): void {
     if (code === kb.fastBreak && state.flags.fastBreaking) {
       state.flags.fastBreaking = false;
       protocol.stopAttack();
-      protocol.restoreWeapon();
-      protocol.equipHat(state.player.previousHat || Hats.CRYSTAL, true);
+      protocol.restoreWeapon(true);
+      protocol.equipHat(state.player.savedHat || state.player.previousHat || Hats.CRYSTAL, true);
     }
   };
 
@@ -354,9 +356,19 @@ function bootstrap(): void {
       { passive: true },
     );
 
-    window.addEventListener("blur", () => {
+    const cleanupInputs = () => {
       combat.stopAllMacros();
+      if (state.flags.fastBreaking) {
+        state.flags.fastBreaking = false;
+        protocol.stopAttack();
+        protocol.restoreWeapon(true);
+        protocol.equipHat(state.player.savedHat || state.player.previousHat || Hats.CRYSTAL, true);
+      }
       state.keysDown = { w: false, a: false, s: false, d: false, lmb: false, rmb: false };
+    };
+    window.addEventListener("blur", cleanupInputs);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) cleanupInputs();
     });
 
     // Capture phase so Sploop.io's native listeners never fight or drop Thalor's bound keys

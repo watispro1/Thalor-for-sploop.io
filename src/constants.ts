@@ -16,6 +16,10 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Fixed shortcut 1 / 2 stopping working after placing (e.g. pressing V): Thalor no longer swallows Digit1/Digit2 events so Sploop.io's native hotbar stays in sync with the server",
       "Auto-restores your primary/secondary weapon and re-syncs your cursor angle when releasing any placement key (V, F, E, N, H, R, P, Q) so you don't have to wiggle the mouse",
       "place() now re-sends your cursor angle whenever an auto-place used a different angle",
+      "Improved Fast Break: uses Hammer (15) only when owned instead of swapping to Musket/Bow, passes remember=false for Demolist, and restores your saved hat cleanly",
+      "Added window blur and hidden-tab cleanup for Fast Break so alt-tabbing never leaves you stuck swinging with Demolist",
+      "Added placement clearance checks to Auto Mill and Spike Circle (360° Cage) so blocked spots are skipped",
+      "Fixed equipHat() not starting cooldown when disconnected/PPS-blocked, and cleared stale enemy/trap/damage state on death",
     ],
   },
   {

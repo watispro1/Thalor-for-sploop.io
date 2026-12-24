@@ -10,6 +10,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Shortcut `1` / `2` after placing**: `triggerBindDown` no longer calls `stopImmediatePropagation()` for the primary/secondary weapon keys, so Sploop.io's native client hotbar stays in sync with the server.
 - **Weapon & aim restore on macro release**: Releasing any placement key (`V`, `F`, `E`, `N`, `H`, `R`, `P`, `Q`) now restores your primary or secondary weapon and re-sends your cursor angle (unless you're trapped or fast-breaking).
 - **Cursor angle re-sync after `place()`**: Whenever a placement uses an angle different from your cursor (e.g. enemy-aimed mode), Thalor re-sends your cursor angle so you don't have to move the mouse to regain aim.
+- **Fast Break improvements**: Uses secondary only if it's the Hammer (`15`), avoids saving Demolist, restores your `savedHat` on release, and cleans up cleanly on window `blur` or hidden tab.
+- **Clearance checks for Auto Mill & Spike Circle**: Both now skip blocked placement angles instead of wasting packets.
+- **`equipHat()` & death cleanup**: `equipHat()` no longer triggers the 1.5s cooldown timer if packets failed to send, and `DIED` clears stale `nearestEnemy`, `trapId`, `fastBreaking`, and `lastDamageAt`.
 
 ---
 

@@ -686,19 +686,22 @@ export class CombatEngine {
           this.state.player.y - this.state.flags.lastMoveY,
         );
         if (moved > 95) {
-          this.state.flags.autoMillCooldown = true;
-          this.lockAction(140);
           const backAngle = Math.atan2(
             this.state.flags.lastMoveY - this.state.player.y,
             this.state.flags.lastMoveX - this.state.player.x,
           );
+          const freeAngle = this.findFreePlacementAngle(origin, backAngle, 0.9);
           this.state.flags.lastMoveX = this.state.player.x;
           this.state.flags.lastMoveY = this.state.player.y;
-          this.protocol.place(ItemType.WINDMILL, backAngle);
-          setTimeout(() => {
-            this.state.flags.autoMillCooldown = false;
-          }, 450);
-          return;
+          if (freeAngle !== null) {
+            this.state.flags.autoMillCooldown = true;
+            this.lockAction(140);
+            this.protocol.place(ItemType.WINDMILL, freeAngle);
+            setTimeout(() => {
+              this.state.flags.autoMillCooldown = false;
+            }, 450);
+            return;
+          }
         }
       }
     }
@@ -760,7 +763,9 @@ export class CombatEngine {
       ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x)
       : this.state.mouse.angle;
     const offsets = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2];
-    offsets.forEach((off, idx) => {
+    const origin = new Vec2(this.state.player.x, this.state.player.y);
+    const valid = offsets.filter((off) => this.isPlacementFree(origin, base + off));
+    valid.forEach((off, idx) => {
       setTimeout(() => {
         this.protocol.place(ItemType.SPIKE, base + off);
       }, idx * 32);

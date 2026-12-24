@@ -621,10 +621,12 @@ export class SploopProtocolAdapter {
       this.state.player.savedHat = hatId;
     }
     // Sploop.io requires [5, id] once to buy an unowned hat and a second [5, id] to equip it
-    this.sendRawBytes([ClientPacket.HAT, hatId]);
+    const sent1 = this.sendRawBytes([ClientPacket.HAT, hatId]);
+    let sent2 = false;
     if (hatId !== Hats.UNEQUIP) {
-      this.sendRawBytes([ClientPacket.HAT, hatId]);
+      sent2 = this.sendRawBytes([ClientPacket.HAT, hatId]);
     }
+    if (!sent1 && !sent2) return false;
     this.state.player.currentHat = hatId;
     this.state.player.lastHatEquipTime = performance.now();
     this.multiboxHooks.onHat?.(hatId);
@@ -828,9 +830,15 @@ export class SploopProtocolAdapter {
         this.state.itemBar.secondary = -1;
         this.state.mainWeapon = ItemType.PRIMARY;
         this.state.flags.breakingTrap = false;
+        this.state.flags.trapId = null;
+        this.state.flags.fastBreaking = false;
+        this.state.flags.lastDamageAt = 0;
         this.state.flags.inRiverScuba = false;
         this.state.flags.inJungleRegen = false;
         this.state.flags.inBoostChase = false;
+        this.state.nearestEnemy = null;
+        this.state.enemiesList = [];
+        this.state.teammatesList = [];
         this.api.world.setLocalPlayer({ alive: false, health: 0 });
         this.api.stats.recordDeath();
         if (settings.misc.autoSpawn && typeof document !== "undefined") {

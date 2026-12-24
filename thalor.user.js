@@ -3481,7 +3481,11 @@
       changes: [
         "Fixed shortcut 1 / 2 stopping working after placing (e.g. pressing V): Thalor no longer swallows Digit1/Digit2 events so Sploop.io's native hotbar stays in sync with the server",
         "Auto-restores your primary/secondary weapon and re-syncs your cursor angle when releasing any placement key (V, F, E, N, H, R, P, Q) so you don't have to wiggle the mouse",
-        "place() now re-sends your cursor angle whenever an auto-place used a different angle"
+        "place() now re-sends your cursor angle whenever an auto-place used a different angle",
+        "Improved Fast Break: uses Hammer (15) only when owned instead of swapping to Musket/Bow, passes remember=false for Demolist, and restores your saved hat cleanly",
+        "Added window blur and hidden-tab cleanup for Fast Break so alt-tabbing never leaves you stuck swinging with Demolist",
+        "Added placement clearance checks to Auto Mill and Spike Circle (360\xB0 Cage) so blocked spots are skipped",
+        "Fixed equipHat() not starting cooldown when disconnected/PPS-blocked, and cleared stale enemy/trap/damage state on death"
       ]
     },
     {
@@ -4147,10 +4151,12 @@
       if (remember && hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
         this.state.player.savedHat = hatId;
       }
-      this.sendRawBytes([ClientPacket.HAT, hatId]);
+      const sent1 = this.sendRawBytes([ClientPacket.HAT, hatId]);
+      let sent2 = false;
       if (hatId !== Hats.UNEQUIP) {
-        this.sendRawBytes([ClientPacket.HAT, hatId]);
+        sent2 = this.sendRawBytes([ClientPacket.HAT, hatId]);
       }
+      if (!sent1 && !sent2) return false;
       this.state.player.currentHat = hatId;
       this.state.player.lastHatEquipTime = performance.now();
       this.multiboxHooks.onHat?.(hatId);
@@ -4317,9 +4323,15 @@
           this.state.itemBar.secondary = -1;
           this.state.mainWeapon = ItemType.PRIMARY;
           this.state.flags.breakingTrap = false;
+          this.state.flags.trapId = null;
+          this.state.flags.fastBreaking = false;
+          this.state.flags.lastDamageAt = 0;
           this.state.flags.inRiverScuba = false;
           this.state.flags.inJungleRegen = false;
           this.state.flags.inBoostChase = false;
+          this.state.nearestEnemy = null;
+          this.state.enemiesList = [];
+          this.state.teammatesList = [];
           this.api.world.setLocalPlayer({ alive: false, health: 0 });
           this.api.stats.recordDeath();
           if (settings.misc.autoSpawn && typeof document !== "undefined") {
@@ -5015,19 +5027,22 @@
             this.state.player.y - this.state.flags.lastMoveY
           );
           if (moved > 95) {
-            this.state.flags.autoMillCooldown = true;
-            this.lockAction(140);
             const backAngle = Math.atan2(
               this.state.flags.lastMoveY - this.state.player.y,
               this.state.flags.lastMoveX - this.state.player.x
             );
+            const freeAngle = this.findFreePlacementAngle(origin, backAngle, 0.9);
             this.state.flags.lastMoveX = this.state.player.x;
             this.state.flags.lastMoveY = this.state.player.y;
-            this.protocol.place(ItemType.WINDMILL, backAngle);
-            setTimeout(() => {
-              this.state.flags.autoMillCooldown = false;
-            }, 450);
-            return;
+            if (freeAngle !== null) {
+              this.state.flags.autoMillCooldown = true;
+              this.lockAction(140);
+              this.protocol.place(ItemType.WINDMILL, freeAngle);
+              setTimeout(() => {
+                this.state.flags.autoMillCooldown = false;
+              }, 450);
+              return;
+            }
           }
         }
       }
@@ -5078,7 +5093,9 @@
       this.lockAction(220);
       const base = this.state.nearestEnemy ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x) : this.state.mouse.angle;
       const offsets = [0, Math.PI / 2, Math.PI, Math.PI * 3 / 2];
-      offsets.forEach((off, idx) => {
+      const origin = new Vec2(this.state.player.x, this.state.player.y);
+      const valid = offsets.filter((off) => this.isPlacementFree(origin, base + off));
+      valid.forEach((off, idx) => {
         setTimeout(() => {
           this.protocol.place(ItemType.SPIKE, base + off);
         }, idx * 32);
@@ -7644,8 +7661,9 @@
       if (isRepeat) return false;
       if (code === kb.fastBreak && !state.flags.fastBreaking) {
         state.flags.fastBreaking = true;
-        protocol.equipHat(Hats.DEMOLIST, true);
-        protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
+        protocol.equipHat(Hats.DEMOLIST, true, false);
+        const breakSlot = state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+        protocol.selectSlot(breakSlot, true);
         protocol.attack(state.mouse.angle);
         return true;
       }
@@ -7727,8 +7745,8 @@
       if (code === kb.fastBreak && state.flags.fastBreaking) {
         state.flags.fastBreaking = false;
         protocol.stopAttack();
-        protocol.restoreWeapon();
-        protocol.equipHat(state.player.previousHat || Hats.CRYSTAL, true);
+        protocol.restoreWeapon(true);
+        protocol.equipHat(state.player.savedHat || state.player.previousHat || Hats.CRYSTAL, true);
       }
     };
     const attachInputs = () => {
@@ -7748,9 +7766,19 @@
         },
         { passive: true }
       );
-      window.addEventListener("blur", () => {
+      const cleanupInputs = () => {
         combat.stopAllMacros();
+        if (state.flags.fastBreaking) {
+          state.flags.fastBreaking = false;
+          protocol.stopAttack();
+          protocol.restoreWeapon(true);
+          protocol.equipHat(state.player.savedHat || state.player.previousHat || Hats.CRYSTAL, true);
+        }
         state.keysDown = { w: false, a: false, s: false, d: false, lmb: false, rmb: false };
+      };
+      window.addEventListener("blur", cleanupInputs);
+      document.addEventListener("visibilitychange", () => {
+        if (document.hidden) cleanupInputs();
       });
       window.addEventListener("keydown", (e) => {
         if (e.code === "KeyW") state.keysDown.w = true;
