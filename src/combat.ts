@@ -1,7 +1,7 @@
 import { GameMath, Vec2 } from "sploop.io-api";
 import { Hats, ItemType, RawEntityType } from "./constants.js";
 import type { SploopProtocolAdapter, ThalorState, TrackedEntity } from "./protocol.js";
-import { hasSecondaryWeapon, isAlly } from "./protocol.js";
+import { hasSecondaryWeapon, isAlly, isEnemyInAllyTrap } from "./protocol.js";
 import type { ThalorSettings } from "./settings.js";
 
 export function isInRiver(y: number): boolean {
@@ -210,6 +210,8 @@ export class CombatEngine {
       let nextDelay = cfgDelay + jitter;
       if (isLegit) {
         nextDelay = Math.floor(150 + Math.random() * 90);
+      } else if (hp <= 35 && (this.isTrapped() || (this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165))) {
+        nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
       } else if (hp < 40) {
         nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
       } else if (hp < 75) {
@@ -698,19 +700,17 @@ export class CombatEngine {
       nearDist <= 200 &&
       !this.state.flags.autoPlacerCooldown
     ) {
-      let enemyInMyTrap = false;
-      for (const ent of this.state.entities.values()) {
-        if (ent.type === RawEntityType.TRAP && isAlly(this.state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 60) {
-          enemyInMyTrap = true;
-          break;
-        }
-      }
+      const enemyInMyTrap = isEnemyInAllyTrap(this.state, enemy);
       if (enemyInMyTrap) {
-        // Smart Autoplace: pick the cleanest free spike angle around a trapped enemy
+        // Smart Trap Kill: swap to Berserker if ready, then place the cleanest free spike around the trapped enemy
         const angle = this.findFreePlacementAngle(origin, nearAngle, 1.05);
         if (angle !== null) {
           this.state.flags.autoPlacerCooldown = true;
           this.lockAction(130);
+          if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+            this.protocol.equipHat(Hats.BERSERKER, true, false);
+            this.activeAutoHatSource = "sync";
+          }
           this.protocol.place(ItemType.SPIKE, angle);
           setTimeout(() => {
             this.state.flags.autoPlacerCooldown = false;
@@ -795,6 +795,10 @@ export class CombatEngine {
           ent.type === RawEntityType.HARD_SPIKE ||
           ent.type === RawEntityType.WOOD_SPIKE;
         if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
+          // Never break our own trap if an enemy is near/inside it
+          if (ent.type === RawEntityType.TRAP && enemy && Math.hypot(enemy.x - ent.x, enemy.y - ent.y) < 220) {
+            continue;
+          }
           this.lockAction(200);
           this.protocol.selectSlot(this.getBreakSlot(), true);
           this.protocol.hit(origin.angleTo(ent));

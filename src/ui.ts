@@ -12,6 +12,7 @@ import {
   encodeAngle16,
   formatHexPreview,
   getBiomeName,
+  isEnemyInAllyTrap,
   pruneTimestamps,
   type SploopProtocolAdapter,
   type ThalorState,
@@ -22,6 +23,8 @@ import {
   deepMerge,
   DEFAULT_SETTINGS,
   formatKey,
+  loadProfile,
+  saveProfile,
   type PresetName,
   type ThalorSettings,
 } from "./settings.js";
@@ -1203,11 +1206,19 @@ export class ThalorUI {
         </div>
         <div class="th-section">
           <div class="th-section-title">Settings Profile</div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <button class="th-btn" id="th-export-btn">Export JSON</button>
             <button class="th-btn secondary" id="th-import-btn">Import JSON</button>
             <input type="file" id="th-import-file" accept=".json" style="display:none;">
             <button class="th-btn danger" id="th-reset-btn">Reset Defaults</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="th-btn secondary" data-prof-save="1" style="height:28px;font-size:11px;">Save Slot 1</button>
+            <button class="th-btn secondary" data-prof-load="1" style="height:28px;font-size:11px;">Load Slot 1</button>
+            <button class="th-btn secondary" data-prof-save="2" style="height:28px;font-size:11px;">Save Slot 2</button>
+            <button class="th-btn secondary" data-prof-load="2" style="height:28px;font-size:11px;">Load Slot 2</button>
+            <button class="th-btn secondary" data-prof-save="3" style="height:28px;font-size:11px;">Save Slot 3</button>
+            <button class="th-btn secondary" data-prof-load="3" style="height:28px;font-size:11px;">Load Slot 3</button>
           </div>
         </div>
       </div>
@@ -1501,6 +1512,26 @@ export class ThalorUI {
       });
     });
 
+    root.querySelectorAll<HTMLButtonElement>("button[data-prof-save]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slot = Number(btn.dataset.profSave) as 1 | 2 | 3;
+        saveProfile(this.api.storage, slot, this.getSettings());
+        this.notify("info", "Profile Saved", `Saved current config to Slot ${slot}.`, 2000);
+      });
+    });
+    root.querySelectorAll<HTMLButtonElement>("button[data-prof-load]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slot = Number(btn.dataset.profLoad) as 1 | 2 | 3;
+        const loaded = loadProfile(this.api.storage, slot);
+        if (!loaded) {
+          this.notify("warning", "Profile Empty", `No config saved in Slot ${slot} yet.`, 2000);
+          return;
+        }
+        this.replaceSettings(loaded);
+        this.notify("info", "Profile Loaded", `Loaded config from Slot ${slot}.`, 2000);
+      });
+    });
+
     root.querySelector("#th-reset-hud-btn")?.addEventListener("click", () => {
       const s = this.getSettings();
       s.visuals.hudPos = { x: 14, y: 14 };
@@ -1786,13 +1817,14 @@ export class ThalorUI {
         this.targetHud.classList.add("visible");
         const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
         if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
+        const trappedEnemy = isEnemyInAllyTrap(this.state, enemy);
         const winning = this.state.player.health >= hp;
         if (refs.tStatus) {
-          refs.tStatus.textContent = winning ? "Winning" : "Losing";
-          refs.tStatus.style.color = winning ? "#4ade80" : "#ef4444";
+          refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : winning ? "Winning" : "Losing";
+          refs.tStatus.style.color = trappedEnemy ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
         }
         if (refs.tHp) refs.tHp.style.width = `${hp}%`;
-        if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)}`;
+        if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)} • ${WEAPON_NAMES[enemy.weapon] || "Unknown"}`;
         if (refs.tHat) refs.tHat.textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
         if (refs.tHpVal) refs.tHpVal.textContent = `${hp} HP`;
       } else {

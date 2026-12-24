@@ -4,6 +4,22 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.5.0] - 2026-12-24
+
+### Added
+- **Config Profiles (Slots 1–3)**: Save and load up to 3 local configs from **Misc → Settings Profile** or switch instantly with `//profile 1 | 2 | 3`.
+- **`//status` Chat Command**: Displays current Thalor version, mode (`LEGIT`/`RAGE`), FPS, Ping, and PPS.
+- **Trap Warning Rings (Overlay)**: Draws a dashed amber ring around nearby hostile traps (`<= 220px`) and a solid green ring around ally traps holding an enemy (hidden in Legit & Performance modes).
+- **Upgraded Target HUD**: Shows the nearest enemy's weapon name and displays `TRAPPED` when they are stuck in an ally trap.
+
+### Changed
+- **Smart Trap Kill**: Auto Placer now swaps to **Berserker** (if cooldown is ready) before spiking a trapped enemy.
+- **Danger-Aware AutoHeal**: Uses tighter safe cadence when `HP <= 35` while trapped or in melee range (`<= 165px`).
+- **Smart Auto Break My Obj**: Never breaks your own trap while an enemy is within `220px` of it.
+- **Stale-Entity Pruning**: Automatically prunes distant (`> 1800px`) entities when the tracked map exceeds `400` entries to prevent memory creep in long sessions.
+
+---
+
 ## [2.4.5] - 2026-12-24
 
 ### Fixed

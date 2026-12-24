@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.5
+// @version      2.5.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,24 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.5";
+  var VERSION = "2.5.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.5.0",
+      date: "2026-12-24",
+      changes: [
+        "Added 3-slot Config Profiles (Save/Load Slot 1-3) in Misc tab plus //profile 1|2|3 chat command",
+        "Added //status chat command showing version, mode, FPS, Ping, and PPS",
+        "Smart Trap Kill in Auto Placer: equips Berserker (when hat cooldown is ready) before spiking an enemy stuck in an ally trap",
+        "Danger-aware AutoHeal: uses tighter safe timing when HP <= 35 and trapped or in melee range",
+        "Smart Auto Break My Obj: never breaks your own trap while an enemy is within 220px of it",
+        "Trap warning rings on overlay: dashed amber ring around nearby enemy traps (<= 220px) and solid green ring around ally traps catching an enemy",
+        "Upgraded Target HUD: displays enemy weapon name and switches status badge to TRAPPED when caught in an ally trap",
+        "Added automatic stale-entity pruning (>400 entries, >1800px away) to prevent memory creep in long sessions"
+      ]
+    },
     {
       version: "2.4.5",
       date: "2026-12-24",
@@ -3930,6 +3944,15 @@
     }
     if (state.player.team && entity.team && entity.team === state.player.team) return true;
     if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
+    return false;
+  }
+  function isEnemyInAllyTrap(state, enemy) {
+    if (!enemy) return false;
+    for (const ent of state.entities.values()) {
+      if (ent.type === RawEntityType.TRAP && isAlly(state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 62) {
+        return true;
+      }
+    }
     return false;
   }
   var SploopProtocolAdapter = class {
@@ -4599,6 +4622,15 @@
         }
         this.state.nearestEnemy = best;
       }
+      if (this.state.entities.size > 400) {
+        for (const [eid, ent] of this.state.entities.entries()) {
+          if (eid === this.state.player.id || eid === this.state.flags.trapId) continue;
+          if (Math.hypot(ent.x - this.state.player.x, ent.y - this.state.player.y) > 1800) {
+            this.state.entities.delete(eid);
+            this.api.world.removeEntity(eid);
+          }
+        }
+      }
       try {
         this.onCombatTick();
       } catch (err) {
@@ -4762,6 +4794,8 @@
         let nextDelay = cfgDelay + jitter;
         if (isLegit) {
           nextDelay = Math.floor(150 + Math.random() * 90);
+        } else if (hp <= 35 && (this.isTrapped() || this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165)) {
+          nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
         } else if (hp < 40) {
           nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
         } else if (hp < 75) {
@@ -5107,18 +5141,16 @@
         return;
       }
       if (settings.combat.autoPlacer && enemy && hp >= 65 && nearDist <= 200 && !this.state.flags.autoPlacerCooldown) {
-        let enemyInMyTrap = false;
-        for (const ent of this.state.entities.values()) {
-          if (ent.type === RawEntityType.TRAP && isAlly(this.state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 60) {
-            enemyInMyTrap = true;
-            break;
-          }
-        }
+        const enemyInMyTrap = isEnemyInAllyTrap(this.state, enemy);
         if (enemyInMyTrap) {
           const angle = this.findFreePlacementAngle(origin, nearAngle, 1.05);
           if (angle !== null) {
             this.state.flags.autoPlacerCooldown = true;
             this.lockAction(130);
+            if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+              this.protocol.equipHat(Hats.BERSERKER, true, false);
+              this.activeAutoHatSource = "sync";
+            }
             this.protocol.place(ItemType.SPIKE, angle);
             setTimeout(() => {
               this.state.flags.autoPlacerCooldown = false;
@@ -5186,6 +5218,9 @@
           if (!isAlly(this.state, ent)) continue;
           const isTrapOrSpike = ent.type === RawEntityType.TRAP || ent.type === RawEntityType.SPIKE || ent.type === RawEntityType.HARD_SPIKE || ent.type === RawEntityType.WOOD_SPIKE;
           if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
+            if (ent.type === RawEntityType.TRAP && enemy && Math.hypot(enemy.x - ent.x, enemy.y - ent.y) < 220) {
+              continue;
+            }
             this.lockAction(200);
             this.protocol.selectSlot(this.getBreakSlot(), true);
             this.protocol.hit(origin.angleTo(ent));
@@ -5605,6 +5640,25 @@
         this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
         this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
       }
+      if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
+        for (const ent of this.state.entities.values()) {
+          if (ent.type !== RawEntityType.TRAP) continue;
+          const dx = ent.x - this.state.player.x;
+          const dy = ent.y - this.state.player.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 360) continue;
+          const tx = cx + dx;
+          const ty = cy + dy;
+          if (isAlly(this.state, ent)) {
+            const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
+            if (hasVictim) {
+              this.renderer.drawCircle(tx, ty, 36, { color: "#4ade80", lineWidth: 2.5 });
+            }
+          } else if (dist <= 220) {
+            this.renderer.drawCircle(tx, ty, 34, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
+          }
+        }
+      }
       if (this.state.enemiesList.length > 0) {
         const tracerColor = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.enemyColor;
         for (const enemy of this.state.enemiesList) {
@@ -5895,6 +5949,14 @@
   function resetSettings(storage) {
     storage.remove("settings");
     return cloneSettings(DEFAULT_SETTINGS);
+  }
+  function saveProfile(storage, slot, settings) {
+    storage.set(`profile_${slot}`, cloneSettings(settings));
+  }
+  function loadProfile(storage, slot) {
+    const saved = storage.get(`profile_${slot}`, null);
+    if (!saved || typeof saved !== "object") return null;
+    return deepMerge(cloneSettings(DEFAULT_SETTINGS), saved);
   }
   function applyPreset(settings, preset) {
     if (preset === "balanced") {
@@ -7039,11 +7101,19 @@ _(truncated)_` : rawBody;
         </div>
         <div class="th-section">
           <div class="th-section-title">Settings Profile</div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
             <button class="th-btn" id="th-export-btn">Export JSON</button>
             <button class="th-btn secondary" id="th-import-btn">Import JSON</button>
             <input type="file" id="th-import-file" accept=".json" style="display:none;">
             <button class="th-btn danger" id="th-reset-btn">Reset Defaults</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="th-btn secondary" data-prof-save="1" style="height:28px;font-size:11px;">Save Slot 1</button>
+            <button class="th-btn secondary" data-prof-load="1" style="height:28px;font-size:11px;">Load Slot 1</button>
+            <button class="th-btn secondary" data-prof-save="2" style="height:28px;font-size:11px;">Save Slot 2</button>
+            <button class="th-btn secondary" data-prof-load="2" style="height:28px;font-size:11px;">Load Slot 2</button>
+            <button class="th-btn secondary" data-prof-save="3" style="height:28px;font-size:11px;">Save Slot 3</button>
+            <button class="th-btn secondary" data-prof-load="3" style="height:28px;font-size:11px;">Load Slot 3</button>
           </div>
         </div>
       </div>
@@ -7312,6 +7382,25 @@ _(truncated)_` : rawBody;
           this.persistSettings();
         });
       });
+      root.querySelectorAll("button[data-prof-save]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const slot = Number(btn.dataset.profSave);
+          saveProfile(this.api.storage, slot, this.getSettings());
+          this.notify("info", "Profile Saved", `Saved current config to Slot ${slot}.`, 2e3);
+        });
+      });
+      root.querySelectorAll("button[data-prof-load]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const slot = Number(btn.dataset.profLoad);
+          const loaded = loadProfile(this.api.storage, slot);
+          if (!loaded) {
+            this.notify("warning", "Profile Empty", `No config saved in Slot ${slot} yet.`, 2e3);
+            return;
+          }
+          this.replaceSettings(loaded);
+          this.notify("info", "Profile Loaded", `Loaded config from Slot ${slot}.`, 2e3);
+        });
+      });
       root.querySelector("#th-reset-hud-btn")?.addEventListener("click", () => {
         const s = this.getSettings();
         s.visuals.hudPos = { x: 14, y: 14 };
@@ -7563,13 +7652,14 @@ _(truncated)_` : rawBody;
           this.targetHud.classList.add("visible");
           const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
           if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
+          const trappedEnemy = isEnemyInAllyTrap(this.state, enemy);
           const winning = this.state.player.health >= hp;
           if (refs.tStatus) {
-            refs.tStatus.textContent = winning ? "Winning" : "Losing";
-            refs.tStatus.style.color = winning ? "#4ade80" : "#ef4444";
+            refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : winning ? "Winning" : "Losing";
+            refs.tStatus.style.color = trappedEnemy ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
           }
           if (refs.tHp) refs.tHp.style.width = `${hp}%`;
-          if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)}`;
+          if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)} \u2022 ${WEAPON_NAMES[enemy.weapon] || "Unknown"}`;
           if (refs.tHat) refs.tHat.textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
           if (refs.tHpVal) refs.tHpVal.textContent = `${hp} HP`;
         } else {
@@ -7855,8 +7945,29 @@ _(truncated)_` : rawBody;
     const runBugCmd = () => {
       ui.openTab("bugs");
     };
+    const runProfileCmd = (raw) => {
+      const slot = Number(raw);
+      if (slot !== 1 && slot !== 2 && slot !== 3) {
+        notify("warning", "Profile", "Usage: //profile 1 | 2 | 3", 2500);
+        return;
+      }
+      const loaded = loadProfile(api.storage, slot);
+      if (!loaded) {
+        notify("warning", "Profile Empty", `No config saved in Slot ${slot}.`, 2500);
+        return;
+      }
+      settings = loaded;
+      persist();
+      ui.applyTheme();
+      ui.syncAllUi();
+      notify("info", "Profile Loaded", `Switched to config Slot ${slot}.`, 2200);
+    };
+    const runStatusCmd = () => {
+      const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
+      notify("info", `Thalor v${VERSION} (${mode})`, `FPS: ${state.stats.fps} \u2022 Ping: ${state.stats.ping}ms \u2022 PPS: ${state.stats.pps}`, 3500);
+    };
     const runHelpCmd = () => {
-      notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 4500);
+      notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 5e3);
     };
     api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
     api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
@@ -7866,6 +7977,8 @@ _(truncated)_` : rawBody;
     api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
     api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
     api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
+    api.commands.register({ name: "profile", permission: "self", description: "Load config profile 1-3", handler: ([a]) => runProfileCmd(a) });
+    api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
     api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
     api.events.on("chat:message", (msg) => {
       if (!msg || typeof msg !== "object" || !("text" in msg)) return;
@@ -7883,6 +7996,8 @@ _(truncated)_` : rawBody;
       else if (cmd === "zoom") runZoomCmd(args[0]);
       else if (cmd === "debug") runDebugCmd();
       else if (cmd === "bug") runBugCmd();
+      else if (cmd === "profile") runProfileCmd(args[0]);
+      else if (cmd === "status") runStatusCmd();
       else if (cmd === "help") runHelpCmd();
     });
     api.start();

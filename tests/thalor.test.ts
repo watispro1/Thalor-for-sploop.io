@@ -8,6 +8,7 @@ import {
   encodeAngle16,
   getBiomeName,
   hasSecondaryWeapon,
+  isEnemyInAllyTrap,
   recordOwnedWeapon,
   SploopProtocolAdapter,
 } from "../src/protocol.js";
@@ -20,6 +21,8 @@ import {
   deepMerge,
   DEFAULT_SETTINGS,
   formatKey,
+  loadProfile,
+  saveProfile,
 } from "../src/settings.js";
 
 function buildMoveUpdatePacket(
@@ -892,5 +895,48 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     sent.length = 0;
     combat.tick();
     expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.DEMOLIST)).toBe(true);
+  });
+
+  it("v2.5.0: supports config profile slots, detects enemies in ally traps, and prunes stale entities", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.visuals.theme = "cyber";
+    saveProfile(api.storage, 1, settings);
+    const loaded1 = loadProfile(api.storage, 1);
+    expect(loaded1?.visuals.theme).toBe("cyber");
+    expect(loadProfile(api.storage, 2)).toBeNull();
+
+    // Enemy inside ally trap detection
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    const victim = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(1001, {
+      id: 1001, sid: 7, type: RawEntityType.TRAP, x: 1110, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(isEnemyInAllyTrap(state, victim)).toBe(true);
+    expect(isEnemyInAllyTrap(state, { ...victim, x: 1400 })).toBe(false);
+
+    // Entity pruning guard when >400 distant entries accumulate
+    for (let i = 2000; i < 2450; i++) {
+      state.entities.set(i, {
+        id: i, sid: 55, type: RawEntityType.SPIKE, x: 5000, y: 5000, vx: 0, vy: 0, dir: 0,
+        weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+      });
+    }
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    adapter.handleIncomingRaw(buildMoveUpdatePacket([
+      { type: RawEntityType.PLAYER, sid: 7, id: 42, x: 1000, y: 5000 },
+    ]));
+    expect(state.entities.size).toBeLessThan(400);
+    expect(state.entities.has(1001)).toBe(true);
   });
 });

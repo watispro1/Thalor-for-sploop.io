@@ -1,4 +1,4 @@
-export const VERSION = "2.4.5";
+export const VERSION = "2.5.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.5.0",
+    date: "2026-12-24",
+    changes: [
+      "Added 3-slot Config Profiles (Save/Load Slot 1-3) in Misc tab plus //profile 1|2|3 chat command",
+      "Added //status chat command showing version, mode, FPS, Ping, and PPS",
+      "Smart Trap Kill in Auto Placer: equips Berserker (when hat cooldown is ready) before spiking an enemy stuck in an ally trap",
+      "Danger-aware AutoHeal: uses tighter safe timing when HP <= 35 and trapped or in melee range",
+      "Smart Auto Break My Obj: never breaks your own trap while an enemy is within 220px of it",
+      "Trap warning rings on overlay: dashed amber ring around nearby enemy traps (<= 220px) and solid green ring around ally traps catching an enemy",
+      "Upgraded Target HUD: displays enemy weapon name and switches status badge to TRAPPED when caught in an ally trap",
+      "Added automatic stale-entity pruning (>400 entries, >1800px away) to prevent memory creep in long sessions",
+    ],
+  },
   {
     version: "2.4.5",
     date: "2026-12-24",

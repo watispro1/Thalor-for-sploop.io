@@ -287,6 +287,16 @@ export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefi
   return false;
 }
 
+export function isEnemyInAllyTrap(state: ThalorState, enemy: TrackedEntity | null | undefined): boolean {
+  if (!enemy) return false;
+  for (const ent of state.entities.values()) {
+    if (ent.type === RawEntityType.TRAP && isAlly(state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 62) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export interface MultiboxBroadcastHooks {
   onMove?: (mask: number) => void;
   onAim?: (angle: number) => void;
@@ -1095,6 +1105,17 @@ export class SploopProtocolAdapter {
         }
       }
       this.state.nearestEnemy = best;
+    }
+
+    // Prune distant stale entities to prevent memory creep during long sessions
+    if (this.state.entities.size > 400) {
+      for (const [eid, ent] of this.state.entities.entries()) {
+        if (eid === this.state.player.id || eid === this.state.flags.trapId) continue;
+        if (Math.hypot(ent.x - this.state.player.x, ent.y - this.state.player.y) > 1800) {
+          this.state.entities.delete(eid);
+          this.api.world.removeEntity(eid);
+        }
+      }
     }
 
     try {

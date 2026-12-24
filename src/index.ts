@@ -13,6 +13,7 @@ import {
 import {
   applyPreset,
   formatKey,
+  loadProfile,
   loadSettings,
   resetSettings,
   saveSettings,
@@ -194,8 +195,29 @@ function bootstrap(): void {
   const runBugCmd = () => {
     ui.openTab("bugs");
   };
+  const runProfileCmd = (raw?: string) => {
+    const slot = Number(raw) as 1 | 2 | 3;
+    if (slot !== 1 && slot !== 2 && slot !== 3) {
+      notify("warning", "Profile", "Usage: //profile 1 | 2 | 3", 2500);
+      return;
+    }
+    const loaded = loadProfile(api.storage, slot);
+    if (!loaded) {
+      notify("warning", "Profile Empty", `No config saved in Slot ${slot}.`, 2500);
+      return;
+    }
+    settings = loaded;
+    persist();
+    ui.applyTheme();
+    ui.syncAllUi();
+    notify("info", "Profile Loaded", `Switched to config Slot ${slot}.`, 2200);
+  };
+  const runStatusCmd = () => {
+    const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
+    notify("info", `Thalor v${VERSION} (${mode})`, `FPS: ${state.stats.fps} • Ping: ${state.stats.ping}ms • PPS: ${state.stats.pps}`, 3500);
+  };
   const runHelpCmd = () => {
-    notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 4500);
+    notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 5000);
   };
 
   api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
@@ -206,6 +228,8 @@ function bootstrap(): void {
   api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
   api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
   api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
+  api.commands.register({ name: "profile", permission: "self", description: "Load config profile 1-3", handler: ([a]) => runProfileCmd(a) });
+  api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
   api.events.on("chat:message", (msg) => {
@@ -224,6 +248,8 @@ function bootstrap(): void {
     else if (cmd === "zoom") runZoomCmd(args[0]);
     else if (cmd === "debug") runDebugCmd();
     else if (cmd === "bug") runBugCmd();
+    else if (cmd === "profile") runProfileCmd(args[0]);
+    else if (cmd === "status") runStatusCmd();
     else if (cmd === "help") runHelpCmd();
   });
 

@@ -275,6 +275,16 @@ export function resetSettings(storage: StorageManager): ThalorSettings {
   return cloneSettings(DEFAULT_SETTINGS);
 }
 
+export function saveProfile(storage: StorageManager, slot: 1 | 2 | 3, settings: ThalorSettings): void {
+  storage.set(`profile_${slot}`, cloneSettings(settings));
+}
+
+export function loadProfile(storage: StorageManager, slot: 1 | 2 | 3): ThalorSettings | null {
+  const saved = storage.get<Partial<ThalorSettings> | null>(`profile_${slot}`, null);
+  if (!saved || typeof saved !== "object") return null;
+  return deepMerge(cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>, saved) as unknown as ThalorSettings;
+}
+
 export function applyPreset(settings: ThalorSettings, preset: PresetName): void {
   if (preset === "balanced") {
     Object.assign(settings.combat, {

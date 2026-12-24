@@ -1,7 +1,7 @@
 import { OverlayRenderer } from "sploop.io-api";
 import { RawEntityType, THEMES } from "./constants.js";
 import { predictTargetPosition } from "./combat.js";
-import { isAlly, type ThalorState } from "./protocol.js";
+import { isAlly, isEnemyInAllyTrap, type ThalorState } from "./protocol.js";
 import type { ThalorSettings } from "./settings.js";
 
 const SPIKE_IMAGE_PATTERNS = ["hard_spike.png", "spike.png", "wood_spike.png"];
@@ -184,6 +184,27 @@ export class ThalorOverlay {
       this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
       this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
       this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
+    }
+
+    // 1b. Trap Warning Rings (enemy traps within 220px + ally traps catching an enemy)
+    if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
+      for (const ent of this.state.entities.values()) {
+        if (ent.type !== RawEntityType.TRAP) continue;
+        const dx = ent.x - this.state.player.x;
+        const dy = ent.y - this.state.player.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 360) continue;
+        const tx = cx + dx;
+        const ty = cy + dy;
+        if (isAlly(this.state, ent)) {
+          const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
+          if (hasVictim) {
+            this.renderer.drawCircle(tx, ty, 36, { color: "#4ade80", lineWidth: 2.5 });
+          }
+        } else if (dist <= 220) {
+          this.renderer.drawCircle(tx, ty, 34, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
+        }
+      }
     }
 
     // 2. Enemy Tracers & Debug Overlays
