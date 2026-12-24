@@ -15,7 +15,7 @@
 
 "use strict";
 (() => {
-  // ../sploop.io-api/dist/chunk-SLCF2B6U.mjs
+  // node_modules/sploop.io-api/dist/chunk-RH3EGHFD.mjs
   var EventBus = class {
     constructor() {
       this.listeners = /* @__PURE__ */ new Map();
@@ -614,7 +614,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-NVH5PMEH.mjs
+  // node_modules/sploop.io-api/dist/chunk-6V4SFQLX.mjs
   var DEFAULT_ITEMS = [
     // Weapons
     { id: 0, name: "Tool Hammer", category: "weapon", damage: 25, range: 65, speed: 300, slot: 0 },
@@ -753,33 +753,49 @@
     }
   };
   var DEFAULT_OUTGOING_OPCODES = {
-    SPAWN: 1,
-    MOVE: 2,
-    ANGLE: 3,
-    ATTACK: 4,
-    STOP_ATTACK: 5,
-    SELECT_ITEM: 6,
-    PLACE: 7,
-    EQUIP_HAT: 8,
-    BUY_HAT: 9,
-    UPGRADE: 10,
-    CHAT: 11,
-    CLAN_CREATE: 12,
-    CLAN_JOIN: 13,
-    CLAN_LEAVE: 14,
-    PING: 15
+    SELECT_ITEM: 0,
+    MOVE_ANGLE: 1,
+    SELECT_BY_ID: 2,
+    EQUIP_HAT: 5,
+    BUY_HAT: 5,
+    MOVE: 6,
+    CHAT: 7,
+    SPAWN: 10,
+    ANGLE: 13,
+    UPGRADE: 14,
+    PING: 15,
+    ACCEPT_DECLINE: 17,
+    STOP_ATTACK: 18,
+    ATTACK: 19,
+    PLACE: 19,
+    SCYTHE: 20,
+    CLAN_JOIN: 21,
+    CLAN_CREATE: 22,
+    AUTO_ATTACK: 23,
+    CLAN_LEAVE: 24,
+    KICK: 25
   };
   var DEFAULT_INCOMING_OPCODES = {
-    SPAWN_ACK: 101,
-    DEATH: 102,
-    UPDATE_ENTITIES: 103,
-    REMOVE_ENTITY: 104,
-    UPDATE_HEALTH: 105,
-    UPDATE_RESOURCES: 106,
-    LEADERBOARD: 107,
-    CHAT_BROADCAST: 108,
-    CLAN_UPDATE: 109,
-    PONG: 110
+    LEADERBOARD: 3,
+    UPDATE_HEALTH: 6,
+    PLAYER_STATS: 8,
+    CONNECT: 12,
+    UPGRADE_OFFER: 14,
+    PONG: 15,
+    CLAN_UPDATE: 16,
+    CLAN_REQUEST: 17,
+    DEATH: 19,
+    UPDATE_ENTITIES: 20,
+    KILL_UPDATE: 22,
+    CLAN_JOIN_CREATE: 24,
+    CLAN_DELETE: 27,
+    KILLED: 28,
+    ATTACK_ANIMATION: 29,
+    CHAT_BROADCAST: 30,
+    PLAYER_SPAWNED: 32,
+    UPDATE_RESOURCES: 33,
+    SPAWN_ACK: 35,
+    REMOVE_ENTITY: 104
   };
   var OUTGOING_KEYS = new Set(Object.keys(DEFAULT_OUTGOING_OPCODES));
   var PacketRegistry = class {
@@ -842,11 +858,30 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-7AYVC736.mjs
+  // node_modules/sploop.io-api/dist/chunk-ZFEL3JJL.mjs
+  function encodeAngle16(rad) {
+    const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
+    const val = Math.round(norm) & 65535;
+    return [val & 255, val >> 8 & 255];
+  }
+  function decodeAngle16(lo, hi) {
+    const val = lo & 255 | (hi & 255) << 8;
+    return val / 65535 * (Math.PI * 2) - Math.PI;
+  }
+  function decodeAngle8(byte) {
+    return (byte & 255) / 255 * (Math.PI * 2) - Math.PI;
+  }
+  function mapRawEntityType(rawType) {
+    if (rawType === 0) return "player";
+    if (rawType === 29) return "projectile";
+    return "building";
+  }
   var PacketCodec = class {
     constructor(packets) {
       this.encoders = /* @__PURE__ */ new Map();
       this.decoders = /* @__PURE__ */ new Map();
+      this.textEncoder = new TextEncoder();
+      this.textDecoder = new TextDecoder();
       this.packets = packets;
     }
     registerEncoder(type, encoder) {
@@ -855,16 +890,16 @@
     registerDecoder(type, decoder) {
       this.decoders.set(type, decoder);
     }
-    encode(type, payload = {}, format = "json") {
+    encode(type, payload = {}, format = "binary") {
       const opcode = this.packets.getOpcode(type);
       const custom = this.encoders.get(type);
       if (custom) {
         return custom(opcode, payload);
       }
-      if (format === "binary") {
-        return this.encodeBinaryDefault(type, opcode, payload);
+      if (format === "json") {
+        return JSON.stringify([opcode, payload]);
       }
-      return JSON.stringify([opcode, payload]);
+      return this.encodeBinaryDefault(type, opcode, payload);
     }
     decode(raw, direction) {
       if (typeof raw === "string") {
@@ -889,35 +924,224 @@
       const type = this.packets.getType(opcode, direction) ?? "UNKNOWN";
       const custom = type !== "UNKNOWN" ? this.decoders.get(type) : void 0;
       try {
-        const payload = custom ? custom(bytes, opcode) : this.decodeBinaryDefault(type, bytes);
+        const payload = custom ? custom(bytes, opcode) : direction === "out" ? this.decodeBinaryOutgoing(type, bytes) : this.decodeBinaryIncoming(type, bytes);
         return { type, opcode, direction, payload, raw: bytes };
       } catch {
         return { type: "UNKNOWN", opcode, direction, payload: bytes, raw: bytes };
       }
     }
     encodeBinaryDefault(type, opcode, payload) {
-      if (type === "ANGLE" && payload && typeof payload === "object" && "angle" in payload) {
-        const angle = Number(payload.angle) || 0;
-        const buf = new ArrayBuffer(5);
-        const view = new DataView(buf);
-        view.setUint8(0, opcode & 255);
-        view.setFloat32(1, angle, true);
-        return new Uint8Array(buf);
+      const p = payload && typeof payload === "object" ? payload : {};
+      switch (type) {
+        case "ANGLE":
+        case "ATTACK":
+        case "PLACE":
+        case "MOVE_ANGLE": {
+          const angle = Number(p.angle ?? p.direction) || 0;
+          const [lo, hi] = encodeAngle16(angle);
+          return new Uint8Array([opcode & 255, lo, hi]);
+        }
+        case "STOP_ATTACK":
+        case "CLAN_LEAVE":
+          return new Uint8Array([opcode & 255]);
+        case "SELECT_ITEM":
+        case "SELECT_BY_ID":
+        case "UPGRADE": {
+          const id = Number(p.itemId ?? p.slot ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "EQUIP_HAT":
+        case "BUY_HAT": {
+          const id = Number(p.hatId ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "MOVE": {
+          const dir = p.direction === null || p.direction === void 0 ? 0 : Number(p.direction) || 0;
+          return new Uint8Array([opcode & 255, dir & 255]);
+        }
+        case "AUTO_ATTACK":
+        case "ACCEPT_DECLINE": {
+          const flag = Boolean(p.active ?? p.enable ?? p.accept) ? 1 : 0;
+          return new Uint8Array([opcode & 255, flag]);
+        }
+        case "KICK": {
+          const id = Number(p.id ?? p.playerId ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "CHAT": {
+          const msg = String(p.message ?? "").slice(0, 35);
+          const encoded = this.textEncoder.encode(msg);
+          const out = new Uint8Array(1 + encoded.byteLength);
+          out[0] = opcode & 255;
+          out.set(encoded, 1);
+          return out;
+        }
+        case "CLAN_CREATE":
+        case "CLAN_JOIN": {
+          const text = String(p.name ?? p.clanId ?? "");
+          const encoded = this.textEncoder.encode(text);
+          const out = new Uint8Array(1 + encoded.byteLength);
+          out[0] = opcode & 255;
+          out.set(encoded, 1);
+          return out;
+        }
+        default: {
+          const jsonBytes = this.textEncoder.encode(JSON.stringify(payload ?? {}));
+          const out = new Uint8Array(1 + jsonBytes.byteLength);
+          out[0] = opcode & 255;
+          out.set(jsonBytes, 1);
+          return out;
+        }
       }
-      const jsonBytes = new TextEncoder().encode(JSON.stringify(payload ?? {}));
-      const out = new Uint8Array(1 + jsonBytes.byteLength);
-      out[0] = opcode & 255;
-      out.set(jsonBytes, 1);
-      return out;
     }
-    decodeBinaryDefault(type, bytes) {
-      if (type === "ANGLE" && bytes.byteLength >= 5) {
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        return { angle: view.getFloat32(1, true) };
+    decodeBinaryOutgoing(type, bytes) {
+      switch (type) {
+        case "ANGLE":
+        case "ATTACK":
+        case "PLACE":
+        case "MOVE_ANGLE":
+          return bytes.byteLength >= 3 ? { angle: decodeAngle16(bytes[1], bytes[2]) } : { angle: 0 };
+        case "STOP_ATTACK":
+        case "CLAN_LEAVE":
+          return {};
+        case "SELECT_ITEM":
+        case "SELECT_BY_ID":
+        case "UPGRADE":
+          return { itemId: bytes[1] ?? 0 };
+        case "EQUIP_HAT":
+        case "BUY_HAT":
+          return { hatId: bytes[1] ?? 0 };
+        case "MOVE":
+          return { direction: bytes[1] ?? 0 };
+        case "AUTO_ATTACK":
+          return { active: (bytes[1] ?? 0) !== 0 };
+        case "ACCEPT_DECLINE":
+          return { accept: (bytes[1] ?? 0) !== 0 };
+        case "KICK":
+          return { id: bytes[1] ?? 0 };
+        case "CHAT": {
+          const message = this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "");
+          return { message };
+        }
+        case "CLAN_CREATE":
+          return { name: this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "") };
+        case "CLAN_JOIN":
+          return { clanId: this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "") };
+        default:
+          return this.decodeFallbackBinary(bytes);
       }
-      if (bytes.byteLength === 1) return {};
+    }
+    decodeBinaryIncoming(type, bytes) {
+      switch (type) {
+        case "UPDATE_ENTITIES": {
+          const entities = [];
+          for (let i = 1; i + 18 < bytes.byteLength; i += 19) {
+            const rawType = bytes[i];
+            const sid = bytes[i + 1];
+            const id = bytes[i + 2] | bytes[i + 3] << 8;
+            const x = bytes[i + 4] | bytes[i + 5] << 8;
+            const y = bytes[i + 6] | bytes[i + 7] << 8;
+            const flags = bytes[i + 8];
+            const angle = decodeAngle8(bytes[i + 9]);
+            const itemId = bytes[i + 10];
+            const hatId = bytes[i + 11];
+            const team = bytes[i + 12];
+            const health = bytes[i + 13] / 255 * 100;
+            entities.push({
+              id,
+              sid,
+              rawType,
+              type: mapRawEntityType(rawType),
+              x,
+              y,
+              flags,
+              removed: (flags & 2) !== 0,
+              angle,
+              itemId,
+              hatId,
+              team,
+              clanId: team ? String(team) : null,
+              health,
+              maxHealth: 100
+            });
+          }
+          return entities;
+        }
+        case "PONG": {
+          if (bytes.byteLength >= 3) {
+            return { rtt: bytes[1] | bytes[2] << 8 };
+          }
+          if (bytes.byteLength >= 2) {
+            return { rtt: bytes[1] };
+          }
+          return {};
+        }
+        case "DEATH":
+          return {};
+        case "SPAWN_ACK": {
+          if (bytes.byteLength >= 2) {
+            return { id: bytes[1] };
+          }
+          return {};
+        }
+        case "PLAYER_STATS": {
+          if (bytes.byteLength >= 5) {
+            const xp = Math.max(
+              0,
+              (bytes[1] | bytes[2] << 8 | bytes[3] << 16 | bytes[4] << 24) >>> 0
+            );
+            const age = Math.floor(Math.pow(Math.log(1 + xp), 2.4) / 13);
+            return { xp, age };
+          }
+          return {};
+        }
+        case "CHAT_BROADCAST": {
+          if (bytes.byteLength >= 3) {
+            const b2 = bytes[2];
+            const is16BitId = bytes.byteLength >= 4 && b2 < 32;
+            const senderId = is16BitId ? bytes[1] | b2 << 8 : bytes[1];
+            const text = this.textDecoder.decode(bytes.subarray(is16BitId ? 3 : 2)).replace(/\0+$/g, "");
+            return { senderId, text };
+          }
+          return { senderId: -1, text: "" };
+        }
+        case "CLAN_UPDATE":
+        case "CLAN_JOIN_CREATE": {
+          const clanId = bytes.byteLength >= 2 ? String(bytes[1]) : null;
+          const members = [];
+          for (let i = 2; i < bytes.byteLength; i++) {
+            members.push(bytes[i]);
+          }
+          return { clanId, members };
+        }
+        case "CLAN_DELETE":
+          return { clanId: null, members: [] };
+        case "UPGRADE_OFFER": {
+          const items = [];
+          for (let i = 1; i < bytes.byteLength; i++) {
+            items.push(bytes[i]);
+          }
+          return { items };
+        }
+        case "UPDATE_HEALTH": {
+          if (bytes.byteLength >= 4) {
+            const id = bytes[1] | bytes[2] << 8;
+            const health = bytes[3] / 255 * 100;
+            return { id, health, maxHealth: 100 };
+          }
+          if (bytes.byteLength >= 2) {
+            return { health: bytes[1] / 255 * 100, maxHealth: 100 };
+          }
+          return {};
+        }
+        default:
+          return this.decodeFallbackBinary(bytes);
+      }
+    }
+    decodeFallbackBinary(bytes) {
+      if (bytes.byteLength <= 1) return {};
       try {
-        const text = new TextDecoder().decode(bytes.subarray(1));
+        const text = this.textDecoder.decode(bytes.subarray(1));
         return JSON.parse(text);
       } catch {
         return bytes.subarray(1);
@@ -944,7 +1168,7 @@
       this.events = options.events;
       this.codec = options.codec;
       this.globalObject = options.globalObject ?? globalThis;
-      this.defaultFormat = options.defaultFormat ?? "json";
+      this.defaultFormat = options.defaultFormat ?? "binary";
     }
     hook() {
       if (this.hooked) return;
@@ -1179,14 +1403,26 @@
       const merged = prev ? { ...prev, ...cleaned, id: entity.id, x: entity.x, y: entity.y } : { ...cleaned, id: entity.id, type: entity.type ?? "unknown", x: entity.x, y: entity.y };
       this.entities.set(entity.id, merged);
       if (this.localPlayer.id !== null && entity.id === this.localPlayer.id) {
+        const prevHp = this.localPlayer.health;
         this.localPlayer.x = merged.x;
         this.localPlayer.y = merged.y;
         if (merged.vx !== void 0) this.localPlayer.vx = merged.vx;
         if (merged.vy !== void 0) this.localPlayer.vy = merged.vy;
         if (merged.angle !== void 0) this.localPlayer.angle = merged.angle;
-        if (merged.health !== void 0) this.localPlayer.health = merged.health;
+        if (merged.health !== void 0) {
+          this.localPlayer.health = merged.health;
+          if (this.localPlayer.alive && merged.health < prevHp - 0.5) {
+            this.events.emit("player:damage", {
+              previous: prevHp,
+              current: merged.health,
+              delta: prevHp - merged.health
+            });
+          }
+        }
         if (merged.maxHealth !== void 0) this.localPlayer.maxHealth = merged.maxHealth;
         if (merged.clanId !== void 0) this.localPlayer.clanId = merged.clanId;
+        if (merged.itemId !== void 0) this.localPlayer.activeItemId = merged.itemId;
+        if (merged.hatId !== void 0) this.localPlayer.activeHatId = merged.hatId;
       }
       if (isNew) {
         this.events.emit("entity:add", merged);
@@ -1260,12 +1496,23 @@
       const payload = packet.payload;
       switch (packet.type) {
         case "SPAWN_ACK": {
+          if (Array.isArray(payload)) {
+            const id = Number(payload[0]);
+            if (!Number.isNaN(id)) this.localPlayer.id = id;
+            if (typeof payload[1] === "string") this.localPlayer.name = payload[1];
+            this.localPlayer.health = 100;
+            this.localPlayer.maxHealth = 100;
+            this.localPlayer.alive = true;
+            this.events.emit("player:spawn", this.getLocalPlayer());
+            break;
+          }
           if (!payload || typeof payload !== "object") return;
           const p = payload;
           this.localPlayer.id = typeof p.id === "number" ? p.id : this.localPlayer.id;
           this.localPlayer.name = typeof p.name === "string" ? p.name : this.localPlayer.name;
           this.localPlayer.x = typeof p.x === "number" ? p.x : this.localPlayer.x;
           this.localPlayer.y = typeof p.y === "number" ? p.y : this.localPlayer.y;
+          this.localPlayer.health = 100;
           this.localPlayer.alive = true;
           this.events.emit("player:spawn", this.getLocalPlayer());
           break;
@@ -1281,7 +1528,12 @@
           for (const raw of payload) {
             if (!raw || typeof raw !== "object") continue;
             const e = raw;
-            if (typeof e.id !== "number" || typeof e.x !== "number" || typeof e.y !== "number") continue;
+            if (typeof e.id !== "number") continue;
+            if (e.removed === true) {
+              this.removeEntity(e.id);
+              continue;
+            }
+            if (typeof e.x !== "number" || typeof e.y !== "number") continue;
             const existing = this.entities.get(e.id);
             this.upsertEntity({
               id: e.id,
@@ -1353,15 +1605,32 @@
           break;
         }
         case "CHAT_BROADCAST": {
-          if (!payload || typeof payload !== "object") return;
-          const m = payload;
-          if (typeof m.text !== "string") return;
-          const msg = {
-            senderId: typeof m.senderId === "number" ? m.senderId : -1,
-            senderName: typeof m.senderName === "string" ? m.senderName : "Unknown",
-            text: m.text,
-            timestamp: typeof m.timestamp === "number" ? m.timestamp : Date.now()
-          };
+          let senderId = -1;
+          let senderName;
+          let text;
+          let timestamp = Date.now();
+          if (Array.isArray(payload)) {
+            if (typeof payload[1] === "string") {
+              senderId = Number(payload[0]) || -1;
+              text = payload[1];
+            } else if (Array.isArray(payload[0]) && typeof payload[0][1] === "string") {
+              senderId = Number(payload[0][0]) || -1;
+              text = String(payload[0][1]);
+            } else if (typeof payload[0] === "string") {
+              text = payload[0];
+            }
+          } else if (typeof payload === "string") {
+            text = payload;
+          } else if (payload && typeof payload === "object") {
+            const m = payload;
+            if (typeof m.text === "string") text = m.text;
+            if (typeof m.senderId === "number") senderId = m.senderId;
+            if (typeof m.senderName === "string") senderName = m.senderName;
+            if (typeof m.timestamp === "number") timestamp = m.timestamp;
+          }
+          if (!text) return;
+          const resolvedName = senderName ?? (senderId === this.localPlayer.id && this.localPlayer.name ? this.localPlayer.name : this.entities.get(senderId)?.name ?? "Unknown");
+          const msg = { senderId, senderName: resolvedName, text, timestamp };
           this.chatHistory.push(msg);
           if (this.chatHistory.length > this.maxChatHistory) {
             this.chatHistory.shift();
@@ -1369,7 +1638,8 @@
           this.events.emit("chat:message", msg);
           break;
         }
-        case "CLAN_UPDATE": {
+        case "CLAN_UPDATE":
+        case "CLAN_JOIN_CREATE": {
           if (!payload || typeof payload !== "object") return;
           const c = payload;
           if (typeof c.clanId === "string" || c.clanId === null) {
@@ -1377,8 +1647,27 @@
           }
           break;
         }
+        case "CLAN_DELETE": {
+          this.localPlayer.clanId = null;
+          break;
+        }
+        case "KILL_UPDATE": {
+          if (Array.isArray(payload) && typeof payload[0] === "number") {
+            this.localPlayer.kills = payload[0];
+          } else if (payload && typeof payload === "object" && typeof payload.kills === "number") {
+            this.localPlayer.kills = payload.kills;
+          }
+          break;
+        }
+        case "KILLED": {
+          this.localPlayer.kills++;
+          this.events.emit("stats:kill", { victim: typeof payload === "string" ? payload : void 0 });
+          break;
+        }
         case "PONG": {
-          if (payload && typeof payload === "object" && typeof payload.rtt === "number") {
+          if (typeof payload === "number" && !Number.isNaN(payload)) {
+            this.setPing(payload);
+          } else if (payload && typeof payload === "object" && typeof payload.rtt === "number") {
             this.setPing(payload.rtt);
           } else if (this.getLastPingSentAt) {
             const sentAt = this.getLastPingSentAt();
@@ -1541,7 +1830,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-H4O2EMSH.mjs
+  // node_modules/sploop.io-api/dist/chunk-7EWYEFGI.mjs
   var InputManager = class {
     constructor(options = {}) {
       this.keysDown = /* @__PURE__ */ new Set();
@@ -1993,7 +2282,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-5FABNTYX.mjs
+  // node_modules/sploop.io-api/dist/chunk-3N4DB6IO.mjs
   var OverlayRenderer = class {
     constructor(ctx) {
       this.ctx = ctx;
@@ -2733,7 +3022,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-FXAILFQT.mjs
+  // node_modules/sploop.io-api/dist/chunk-3Y3LDA3D.mjs
   var TargetSelector = class {
     constructor(world) {
       this.world = world;
@@ -2843,7 +3132,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-MMI35U3H.mjs
+  // node_modules/sploop.io-api/dist/chunk-RX6QLQIZ.mjs
   var Vec2 = class _Vec2 {
     constructor(x = 0, y = 0) {
       this.x = x;
@@ -2960,7 +3249,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-6GUMWKJB.mjs
+  // node_modules/sploop.io-api/dist/chunk-2PO5ZFDA.mjs
   var Presets = class {
     constructor(host) {
       this.counter = 0;
@@ -3304,7 +3593,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/index.mjs
+  // node_modules/sploop.io-api/dist/index.mjs
   var SploopAPI = class {
     constructor(options = {}) {
       this.started = false;
@@ -3323,7 +3612,7 @@
         events: this.events,
         codec: this.codec,
         packets: this.packets,
-        defaultFormat: options.packetFormat ?? "json"
+        defaultFormat: options.packetFormat ?? "binary"
       });
       this.world = new WorldState(this.events, {
         getLastPingSentAt: () => this.socket.getLastPingSentAt()
@@ -4024,15 +4313,15 @@
     while (arr.length && arr[0] < cutoff) arr.shift();
     return arr.length;
   }
-  function encodeAngle16(rad) {
+  function encodeAngle162(rad) {
     const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
     const val = Math.round(norm) & 65535;
     return [val & 255, val >> 8 & 255];
   }
-  function decodeAngle8(byte) {
+  function decodeAngle82(byte) {
     return byte / 255 * (Math.PI * 2) - Math.PI;
   }
-  function decodeAngle16(lo, hi) {
+  function decodeAngle162(lo, hi) {
     const val = lo | hi << 8;
     return val / 65535 * (Math.PI * 2) - Math.PI;
   }
@@ -4224,11 +4513,11 @@
               this.recordChatMessage(this.state.player.id, text, true);
             }
           } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
-            const wireAngle = decodeAngle16(bytes[1], bytes[2]);
+            const wireAngle = decodeAngle162(bytes[1], bytes[2]);
             this.lastSentAngle = wireAngle;
             this.multiboxHooks.onAim?.(wireAngle);
           } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
-            this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1], bytes[2]), true);
+            this.multiboxHooks.onAttack?.(decodeAngle162(bytes[1], bytes[2]), true);
           }
         } else if (op === ClientPacket.STOP_ATTACK) {
           this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
@@ -4259,12 +4548,12 @@
       });
       this.api.codec.registerEncoder("ANGLE", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle16(angle);
+        const [lo, hi] = encodeAngle162(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("ATTACK", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle16(angle);
+        const [lo, hi] = encodeAngle162(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("STOP_ATTACK", (opcode) => new Uint8Array([opcode]));
@@ -4338,11 +4627,11 @@
       this.sendRawBytes([ClientPacket.MOVE, mask & 255]);
     }
     moveAngle(rad) {
-      const [lo, hi] = encodeAngle16(rad);
+      const [lo, hi] = encodeAngle162(rad);
       this.sendRawBytes([ClientPacket.MOVE_ANGLE, lo, hi]);
     }
     sendAngle(rad) {
-      const [lo, hi] = encodeAngle16(rad);
+      const [lo, hi] = encodeAngle162(rad);
       if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
         this.lastSentAngle = rad;
       }
@@ -4395,7 +4684,7 @@
       this.selectSlot(slot, force);
     }
     attack(angleRad) {
-      const [lo, hi] = encodeAngle16(angleRad);
+      const [lo, hi] = encodeAngle162(angleRad);
       this.sendRawBytes([ClientPacket.ATTACK, lo, hi]);
     }
     stopAttack() {
@@ -4723,7 +5012,7 @@
         const x = bytes[i + 4] | bytes[i + 5] << 8;
         const y = bytes[i + 6] | bytes[i + 7] << 8;
         const flags = bytes[i + 8];
-        const dir = decodeAngle8(bytes[i + 9]);
+        const dir = decodeAngle82(bytes[i + 9]);
         const weapon = bytes[i + 10];
         const hat = bytes[i + 11];
         const team = bytes[i + 12];
@@ -7905,7 +8194,7 @@ _(truncated)_` : rawBody;
     `;
     }
     runSelfTest() {
-      const [lo, hi] = encodeAngle16(Math.PI / 2);
+      const [lo, hi] = encodeAngle162(Math.PI / 2);
       const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
       const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
       const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
