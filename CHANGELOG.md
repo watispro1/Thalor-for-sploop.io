@@ -4,6 +4,21 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-12-24
+
+### Changed
+- **Heavily Upgraded Anti-Trap (Dsync+)**:
+  - Faster defensive reaction (`100ms` instead of `260ms`) and wider free-spot search (`±1.35 rad`).
+  - **Spike Fallback**: if trapped with an enemy `<= 165px` away and no free trap spot exists in front, drops a defensive **SPIKE** at the nearest free angle.
+  - **Escape Trap**: when breaking free of an enemy trap with a close chasing enemy (`<= 220px`), places 1 protective trap so you aren't immediately re-trapped.
+- **Heavily Upgraded Healing (Lovey Mod+)**:
+  - **Big-Hit Burst Heal**: taking `>= 30` damage in a single tick immediately triggers a safe heal in `hybrid` and `lovey` modes.
+  - **Crystal Gear Anti-Sync**: aligns with Lovey Mod's `HP <= 50` + Crystal Gear check.
+  - **Safe-Mode Survival**: waives the shame gap at `HP <= 30` (1-hit death range) even in `safe` mode while shame budget remains.
+  - **Heal Loop Resilience**: wraps `step()` in `try/catch` and resets `healLoopActive` / `lastTickHp` on death so healing can never get permanently stuck.
+
+---
+
 ## [2.6.1] - 2026-12-24
 
 ### Added

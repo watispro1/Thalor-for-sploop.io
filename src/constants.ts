@@ -1,4 +1,4 @@
-export const VERSION = "2.6.1";
+export const VERSION = "2.7.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.7.0",
+    date: "2026-12-24",
+    changes: [
+      "Heavily upgraded Anti-Trap (Dsync+): responds at 100ms instead of 260ms, widens trap search arc to ±1.35 rad, falls back to a defensive SPIKE if trapped within 165px and trap arc is blocked, and drops a Dsync-style escape trap when breaking free with a close enemy",
+      "Heavily upgraded Healing (Lovey Mod+): added immediate big-hit burst heal (>= 30 dmg in one tick), Crystal Gear Anti-Sync check, try/catch heal-loop resilience so it never freezes, and HP <= 30 shame-gap override even in Safe mode",
+      "Reset healLoopActive and lastTickHp cleanly on death/respawn",
+    ],
+  },
   {
     version: "2.6.1",
     date: "2026-12-24",

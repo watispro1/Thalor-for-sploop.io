@@ -1072,4 +1072,62 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(sent.some((p) => p[0] === ClientPacket.UPGRADE && p[1] === 15)).toBe(true);
     vi.useRealTimers();
   });
+
+  it("v2.7.0: big-hit burst heal fires immediately and escape trap drops on trap exit", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.healMode = "hybrid";
+    settings.combat.antiSync = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.flags.lastDamageAt = -10000;
+    combat.tick(); // establish lastTickHp = 100
+
+    // Big 40-dmg hit in a single tick triggers immediate safe burst heal
+    state.player.health = 60;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
+
+    // Enter trap with close enemy, then trap breaks -> drops 1 escape trap
+    state.player.health = 100;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1170, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: Hats.CRYSTAL, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(1700, {
+      id: 1700, sid: 99, type: RawEntityType.TRAP, x: 995, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    combat.tick();
+    expect(combat.isTrapped()).toBe(true);
+
+    sent.length = 0;
+    state.entities.delete(1700);
+    combat.tick();
+    expect(combat.isTrapped()).toBe(false);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+    vi.useRealTimers();
+  });
 });

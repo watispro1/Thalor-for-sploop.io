@@ -51,7 +51,8 @@ export class CombatEngine {
   // Priority & mutual-exclusion timers (prevents multiple combat modules fighting on the same tick)
   private healLoopActive = false;
   private readonly recentHealTimes: number[] = [];
-  private lastHealAt = 0;
+  private lastHealAt = -Infinity;
+  private lastTickHp = 100;
   private actionBusyUntil = 0;
   private manualHatLockUntil = 0;
   private lastTrapSwingAt = 0;
@@ -197,7 +198,9 @@ export class CombatEngine {
       this.shameEstimate < 4 &&
       (mode === "hybrid"
         ? this.state.player.health <= 58 || (hitSpam && this.state.player.health <= 72)
-        : this.state.player.health <= 45 || (hitSpam && this.state.player.health <= 60));
+        : this.state.player.health <= 45 ||
+          this.state.player.health <= 30 ||
+          (hitSpam && this.state.player.health <= 60));
     if (sinceDmg < CombatEngine.SHAME_GAP_MS && !emergency) {
       wait = Math.max(wait, CombatEngine.SHAME_GAP_MS - sinceDmg);
     }
@@ -251,49 +254,53 @@ export class CombatEngine {
               : Math.floor(70 + Math.random() * 25);
 
     const step = () => {
-      const settings = this.getSettings();
-      const hp = this.state.player.health;
-      if (!this.state.player.alive) {
+      try {
+        const settings = this.getSettings();
+        const hp = this.state.player.health;
+        if (!this.state.player.alive) {
+          this.healLoopActive = false;
+          return;
+        }
+        const isLegit = settings.combat.legitMode;
+        const shouldHeal = isLegit
+          ? settings.combat.legitAutoHeal && hp <= 65
+          : settings.combat.autoHeal && hp <= 95;
+
+        if (!shouldHeal) {
+          this.healLoopActive = false;
+          return;
+        }
+
+        if (!this.performSafeHeal()) {
+          // Not safe yet (shame gap / spacing): retry exactly when it opens instead of skipping a whole cycle
+          const wait = this.msUntilSafeEat(performance.now(), settings);
+          setTimeout(step, Math.max(15, wait + 4 + Math.floor(Math.random() * 12)));
+          return;
+        }
+
+        const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
+        const healMode = settings.combat.healMode || "hybrid";
+        const jitter = Math.floor((Math.random() - 0.5) * 36);
+        let nextDelay = cfgDelay + jitter;
+        if (isLegit) {
+          nextDelay = Math.floor(150 + Math.random() * 90);
+        } else if (healMode === "lovey") {
+          nextDelay = this.getLoveyHealDelay(hp);
+        } else if (healMode === "hybrid") {
+          nextDelay = Math.max(65, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
+        } else if (hp <= 35 && (this.isTrapped() || (this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165))) {
+          nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
+        } else if (hp < 40) {
+          nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
+        } else if (hp < 75) {
+          nextDelay = Math.max(125, cfgDelay - 10) + Math.floor(Math.random() * 28);
+        } else {
+          nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
+        }
+        setTimeout(step, Math.max(healMode === "lovey" ? 20 : 65, nextDelay));
+      } catch {
         this.healLoopActive = false;
-        return;
       }
-      const isLegit = settings.combat.legitMode;
-      const shouldHeal = isLegit
-        ? settings.combat.legitAutoHeal && hp <= 65
-        : settings.combat.autoHeal && hp <= 95;
-
-      if (!shouldHeal) {
-        this.healLoopActive = false;
-        return;
-      }
-
-      if (!this.performSafeHeal()) {
-        // Not safe yet (shame gap / spacing): retry exactly when it opens instead of skipping a whole cycle
-        const wait = this.msUntilSafeEat(performance.now(), settings);
-        setTimeout(step, Math.max(15, wait + 4 + Math.floor(Math.random() * 12)));
-        return;
-      }
-
-      const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
-      const healMode = settings.combat.healMode || "hybrid";
-      const jitter = Math.floor((Math.random() - 0.5) * 36);
-      let nextDelay = cfgDelay + jitter;
-      if (isLegit) {
-        nextDelay = Math.floor(150 + Math.random() * 90);
-      } else if (healMode === "lovey") {
-        nextDelay = this.getLoveyHealDelay(hp);
-      } else if (healMode === "hybrid") {
-        nextDelay = Math.max(70, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 22));
-      } else if (hp <= 35 && (this.isTrapped() || (this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165))) {
-        nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
-      } else if (hp < 40) {
-        nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
-      } else if (hp < 75) {
-        nextDelay = Math.max(125, cfgDelay - 10) + Math.floor(Math.random() * 28);
-      } else {
-        nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
-      }
-      setTimeout(step, Math.max(healMode === "lovey" ? 20 : 70, nextDelay));
     };
 
     setTimeout(step, initialDelay);
@@ -444,6 +451,29 @@ export class CombatEngine {
       this.holdingAttack = false;
       if (!this.state.keysDown.lmb) this.protocol.stopAttack();
     }
+    // Dsync-style escape trap: drop 1 protective trap toward a close chasing enemy when breaking free
+    const settings = this.getSettings();
+    const enemy = this.state.nearestEnemy;
+    if (
+      !settings.combat.legitMode &&
+      settings.combat.antiTrapRing &&
+      enemy &&
+      !this.state.flags.antiTrapRingCooldown
+    ) {
+      const origin = new Vec2(this.state.player.x, this.state.player.y);
+      const dist = origin.distanceTo(enemy);
+      if (dist <= 220) {
+        const angle = this.findFreePlacementAngle(origin, origin.angleTo(enemy), 0.9);
+        if (angle !== null) {
+          this.state.flags.antiTrapRingCooldown = true;
+          this.protocol.place(ItemType.TRAP, angle);
+          setTimeout(() => {
+            this.state.flags.antiTrapRingCooldown = false;
+          }, 480);
+          return;
+        }
+      }
+    }
     // Restore main weapon once (not every swing)
     this.protocol.restoreWeapon(false);
   }
@@ -508,9 +538,9 @@ export class CombatEngine {
     if (!canAutoBreak) return; // still suppress all auto-placing while trapped
     const session = this.trapSession;
 
-    // Anti-Trap Defense Ring: max 2 traps per trap session, ONLY if no lethal spike,
-    // HP >= 45, we've already started breaking (260ms), not already covered by an ally trap,
-    // and there is actually a free spot. Returns after placing so we never double-swap in one tick.
+    // Anti-Trap Defense Ring (Dsync+): max 2 defensive placements per trap session.
+    // Places a TRAP toward a close enemy (or SPIKE fallback if trap arc is blocked and enemy <= 165px).
+    // Returns cleanly after placing so we never double-swap in one tick.
     if (
       settings.combat.antiTrapRing &&
       !lethalSpike &&
@@ -518,9 +548,9 @@ export class CombatEngine {
       nearDist < 220 &&
       !this.state.flags.antiTrapRingCooldown &&
       session.ringPlaced < CombatEngine.TRAP_RING_MAX &&
-      now - session.startedAt >= 260 &&
-      (session.lastRingAt === 0 || now - session.lastRingAt >= 500) &&
-      this.state.player.health >= 45
+      now - session.startedAt >= 100 &&
+      (session.lastRingAt === 0 || now - session.lastRingAt >= 480) &&
+      this.state.player.health >= 40
     ) {
       let alreadyCovered = false;
       for (const ent of this.state.entities.values()) {
@@ -534,19 +564,33 @@ export class CombatEngine {
       }
       session.lastRingAt = now;
       if (!alreadyCovered) {
-        const angle = this.findFreePlacementAngle(origin, nearAngle, 1.15);
-        if (angle === null) {
-          session.ringPlaced = CombatEngine.TRAP_RING_MAX; // no room — stop trying for this trap
-        } else {
+        const angle = this.findFreePlacementAngle(origin, nearAngle, 1.35);
+        if (angle !== null) {
           session.ringPlaced++;
           this.state.flags.antiTrapRingCooldown = true;
-          this.lockAction(90);
+          this.lockAction(85);
           this.protocol.place(ItemType.TRAP, angle);
-          this.holdingAttack = false; // place() released the attack; next tick resumes breaking cleanly
+          this.holdingAttack = false;
           setTimeout(() => {
             this.state.flags.antiTrapRingCooldown = false;
-          }, 500);
+          }, 480);
           return;
+        } else if (nearDist <= 165) {
+          const spikeAngle = this.findFreePlacementAngle(origin, nearAngle, Math.PI);
+          if (spikeAngle !== null) {
+            session.ringPlaced++;
+            this.state.flags.antiTrapRingCooldown = true;
+            this.lockAction(85);
+            this.protocol.place(ItemType.SPIKE, spikeAngle);
+            this.holdingAttack = false;
+            setTimeout(() => {
+              this.state.flags.antiTrapRingCooldown = false;
+            }, 480);
+            return;
+          }
+          session.ringPlaced = CombatEngine.TRAP_RING_MAX;
+        } else {
+          session.ringPlaced = CombatEngine.TRAP_RING_MAX;
         }
       }
     }
@@ -594,6 +638,8 @@ export class CombatEngine {
       this.trapSession = null;
       this.spikeTargetId = null;
       this.holdingAttack = false;
+      this.healLoopActive = false;
+      this.lastTickHp = 100;
       this.shameEstimate = 0;
       this.lastRecordedDmgAt = 0;
       this.recentDamageTimes.length = 0;
@@ -625,8 +671,18 @@ export class CombatEngine {
     // =========================================================================
     // PRIORITY 1: SURVIVAL (Lovey-style 2-tier Anti-Sync & AutoHeal)
     // =========================================================================
+    const bigHit = this.lastTickHp - hp >= 30;
+    this.lastTickHp = hp;
     let antiSyncFired = false;
-    if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 65 && !this.state.flags.antiSyncCooldown) {
+    const isCrystal = this.state.player.hat === Hats.CRYSTAL;
+    if (
+      !isLegit &&
+      settings.combat.antiSync &&
+      enemy &&
+      nearDist <= 185 &&
+      (hp <= 65 || (hp <= 50 && isCrystal)) &&
+      !this.state.flags.antiSyncCooldown
+    ) {
       antiSyncFired = true;
       this.state.flags.antiSyncCooldown = true;
       const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
@@ -652,6 +708,11 @@ export class CombatEngine {
       setTimeout(() => {
         this.state.flags.antiSyncCooldown = false;
       }, 420);
+    }
+
+    // Immediate big-hit burst heal when Anti-Sync didn't already fire this tick
+    if (!antiSyncFired && bigHit && !isLegit && settings.combat.autoHeal && (settings.combat.healMode || "hybrid") !== "safe") {
+      this.performSafeHeal();
     }
 
     if (isLegit) {
