@@ -1,0 +1,277 @@
+import { OverlayRenderer } from "sploop.io-api";
+import { RawEntityType, THEMES } from "./constants.js";
+import { predictTargetPosition } from "./combat.js";
+import { isAlly, type ThalorState } from "./protocol.js";
+import type { ThalorSettings } from "./settings.js";
+
+const SPIKE_IMAGE_PATTERNS = ["hard_spike.png", "spike.png", "wood_spike.png"];
+
+export function installSpinningSpikesHook(getSettings: () => ThalorSettings): void {
+  if (typeof CanvasRenderingContext2D === "undefined") return;
+  const NativeDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+
+  CanvasRenderingContext2D.prototype.drawImage = function (
+    this: CanvasRenderingContext2D,
+    img: CanvasImageSource,
+    ...args: number[]
+  ): void {
+    const settings = getSettings();
+    if (
+      settings.visuals.spinningSpikes &&
+      this.canvas &&
+      this.canvas.id === "game-canvas" &&
+      img instanceof HTMLImageElement &&
+      img.src &&
+      SPIKE_IMAGE_PATTERNS.some((p) => img.src.includes(p))
+    ) {
+      let x = 0;
+      let y = 0;
+      let w = 0;
+      let h = 0;
+      if (args.length === 2) {
+        [x, y] = args as [number, number];
+        w = img.width;
+        h = img.height;
+      } else if (args.length === 4) {
+        [x, y, w, h] = args as [number, number, number, number];
+      } else if (args.length === 8) {
+        [, , , , x, y, w, h] = args as [number, number, number, number, number, number, number, number];
+      } else {
+        return (NativeDrawImage as (...a: unknown[]) => void).apply(this, [img, ...args]);
+      }
+
+      const speed = Number(settings.visuals.spikeSpinSpeed) || 2;
+      const rot = ((performance.now() / 1000) * speed) % (Math.PI * 2);
+      this.save();
+      this.translate(x + w / 2, y + h / 2);
+      this.rotate(rot);
+      (NativeDrawImage as (this: CanvasRenderingContext2D, img: CanvasImageSource, dx: number, dy: number, dw: number, dh: number) => void).call(
+        this,
+        img,
+        -w / 2,
+        -h / 2,
+        w,
+        h,
+      );
+      this.restore();
+      return;
+    }
+    return (NativeDrawImage as (...a: unknown[]) => void).apply(this, [img, ...args]);
+  } as typeof CanvasRenderingContext2D.prototype.drawImage;
+}
+
+export class ThalorOverlay {
+  private canvas: HTMLCanvasElement | null = null;
+  private ctx: CanvasRenderingContext2D | null = null;
+  private renderer: OverlayRenderer | null = null;
+  private readonly state: ThalorState;
+  private readonly getSettings: () => ThalorSettings;
+
+  constructor(state: ThalorState, getSettings: () => ThalorSettings) {
+    this.state = state;
+    this.getSettings = getSettings;
+  }
+
+  mount(): void {
+    if (typeof document === "undefined") return;
+    this.canvas = document.createElement("canvas");
+    this.canvas.id = "thalor-overlay-canvas";
+    this.canvas.style.cssText =
+      "position:fixed;top:0;left:0;width:100vw;height:100vh;pointer-events:none;z-index:2;";
+    document.body.appendChild(this.canvas);
+    this.ctx = this.canvas.getContext("2d");
+    if (this.ctx) {
+      this.renderer = new OverlayRenderer(this.ctx);
+    }
+
+    const resize = () => {
+      if (!this.canvas) return;
+      this.canvas.width = window.innerWidth;
+      this.canvas.height = window.innerHeight;
+    };
+    resize();
+    window.addEventListener("resize", resize);
+  }
+
+  render(): void {
+    if (!this.ctx || !this.canvas || !this.renderer) return;
+    const settings = this.getSettings();
+    const w = this.canvas.width;
+    const h = this.canvas.height;
+    this.renderer.clear();
+
+    if (!this.state.player.alive) return;
+
+    const cx = w / 2;
+    const cy = h / 2;
+    this.state.hslHue = (this.state.hslHue + 1.5) % 360;
+    const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
+    const theme = THEMES[settings.visuals.theme] || THEMES.violet!;
+
+    // 1. Modder Debug Range Rings (Melee 165px, Auto Placer 200px, Trap 65px)
+    if (settings.debug.showRangeRings) {
+      this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
+      this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
+      this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
+    }
+
+    // 2. Enemy Tracers & Modder Debug Overlays
+    if (this.state.enemiesList.length > 0) {
+      const tracerColor = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.enemyColor;
+      for (const enemy of this.state.enemiesList) {
+        const dx = enemy.x - this.state.player.x;
+        const dy = enemy.y - this.state.player.y;
+        const sx = cx + dx;
+        const sy = cy + dy;
+
+        if (settings.visuals.enemyTracers) {
+          this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
+          if (settings.visuals.tracerInfo) {
+            const dist = Math.round(Math.hypot(dx, dy));
+            const hp = Math.round(enemy.health || 0);
+            this.renderer.drawLabel(cx + dx * 0.5, cy + dy * 0.5, `${dist}px | ${hp}HP`, {
+              color: tracerColor,
+              font: "700 11px Inter, system-ui, sans-serif",
+            });
+          }
+        }
+
+        if (settings.debug.showHitboxes) {
+          this.renderer.drawHitbox(sx, sy, 32, "#ffd166");
+          this.renderer.drawHealthBar(sx, sy - 46, 54, 6, enemy.health, 100, "#4ade80");
+        }
+
+        if (settings.debug.showVelocityVectors) {
+          this.renderer.drawLine(sx, sy, sx + enemy.vx * 12, sy + enemy.vy * 12, {
+            color: "#38bdf8",
+            lineWidth: 2,
+          });
+        }
+
+        if (settings.debug.showEntityLabels) {
+          this.renderer.drawLabel(
+            sx,
+            sy + 48,
+            `#${enemy.id} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
+            { color: "#e5e7eb", font: "600 10.5px monospace" },
+          );
+        }
+      }
+    }
+
+    // 3. Predictive Lead Dot on nearest enemy
+    if (settings.visuals.leadIndicator && this.state.nearestEnemy) {
+      const pred = predictTargetPosition(this.state.player, this.state.nearestEnemy, 28);
+      const px = cx + (pred.x - this.state.player.x);
+      const py = cy + (pred.y - this.state.player.y);
+      this.renderer.drawCircle(px, py, 6, { color: theme.hi, lineWidth: 2 });
+      this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
+    }
+
+    // 4. Teammate Tracers
+    if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
+      const color = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
+      for (const mate of this.state.teammatesList) {
+        this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x), cy + (mate.y - this.state.player.y), {
+          color,
+          lineWidth: 1.5,
+          dash: [6, 4],
+        });
+      }
+    }
+
+    // 5. Visual Aim Line
+    if (settings.visuals.visualAim) {
+      this.renderer.drawLine(
+        cx,
+        cy,
+        cx + Math.cos(this.state.mouse.angle) * 260,
+        cy + Math.sin(this.state.mouse.angle) * 260,
+        { color: theme.hi, lineWidth: 1.5, alpha: 0.6, dash: [5, 5] },
+      );
+    }
+
+    // 6. Custom Crosshair
+    if (settings.visuals.customCrosshair) {
+      const color = settings.visuals.rainbowTracers ? rainbowColor : theme.hi;
+      this.renderer.drawCrosshair(this.state.mouse.x, this.state.mouse.y, 14, color, 4);
+      this.renderer.drawCircle(this.state.mouse.x, this.state.mouse.y, 8, { color, lineWidth: 1.5 });
+    }
+
+    // 7. Corner Radar
+    if (settings.visuals.radar) {
+      this.renderRadar(this.ctx, w, h, theme.accent, theme.hi);
+    }
+  }
+
+  private renderRadar(ctx: CanvasRenderingContext2D, screenW: number, screenH: number, accent: string, hi: string): void {
+    const size = 132;
+    const pad = 16;
+    const rx = screenW - size - pad;
+    const ry = screenH - size - pad;
+    const centerX = rx + size / 2;
+    const centerY = ry + size / 2;
+    const radius = size / 2;
+    const range = 1100;
+
+    ctx.save();
+    ctx.fillStyle = "rgba(15, 15, 24, 0.82)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, radius * 0.5, 0, Math.PI * 2);
+    ctx.moveTo(rx + 6, centerY);
+    ctx.lineTo(rx + size - 6, centerY);
+    ctx.moveTo(centerX, ry + 6);
+    ctx.lineTo(centerX, ry + size - 6);
+    ctx.stroke();
+
+    for (const ent of this.state.entities.values()) {
+      if (ent.id === this.state.player.id) continue;
+      const dx = ent.x - this.state.player.x;
+      const dy = ent.y - this.state.player.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > range) continue;
+
+      const px = centerX + (dx / range) * (radius - 6);
+      const py = centerY + (dy / range) * (radius - 6);
+
+      if (ent.type === RawEntityType.PLAYER) {
+        ctx.fillStyle = isAlly(this.state, ent) ? "#4ade80" : "#ff4d6d";
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ent.type === RawEntityType.TRAP) {
+        ctx.fillStyle = isAlly(this.state, ent) ? "#38bdf8" : "#f59e0b";
+        ctx.fillRect(px - 2, py - 2, 4, 4);
+      } else if (
+        ent.type === RawEntityType.SPIKE ||
+        ent.type === RawEntityType.HARD_SPIKE ||
+        ent.type === RawEntityType.WOOD_SPIKE
+      ) {
+        ctx.fillStyle = isAlly(this.state, ent) ? "rgba(74,222,128,0.55)" : "rgba(248,113,113,0.55)";
+        ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+      }
+    }
+
+    ctx.strokeStyle = hi;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(centerX, centerY);
+    ctx.lineTo(centerX + Math.cos(this.state.mouse.angle) * 14, centerY + Math.sin(this.state.mouse.angle) * 14);
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(centerX, centerY, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}

@@ -1,0 +1,827 @@
+import type { SploopAPI, Entity as ApiEntity } from "sploop.io-api";
+import {
+  ClientPacket,
+  CLIENT_PACKET_NAMES,
+  Hats,
+  HAT_COOLDOWN_MS,
+  ItemType,
+  PRIMARY_WEAPON_IDS,
+  RawEntityType,
+  SECONDARY_WEAPON_IDS,
+  ServerPacket,
+  SERVER_PACKET_NAMES,
+} from "./constants.js";
+import type { ThalorSettings } from "./settings.js";
+
+export interface TrackedEntity {
+  id: number;
+  sid: number;
+  type: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dir: number;
+  weapon: number;
+  hat: number;
+  team: number;
+  health: number;
+  alive: boolean;
+  name?: string;
+}
+
+export interface PacketLogEntry {
+  time: number;
+  direction: "in" | "out";
+  opcode: number;
+  name: string;
+  size: number;
+  hex: string;
+}
+
+export interface ThalorState {
+  entities: Map<number, TrackedEntity>;
+  nearestEnemy: TrackedEntity | null;
+  enemiesList: TrackedEntity[];
+  teammatesList: TrackedEntity[];
+  clanMembers: Set<number>;
+  mainWeapon: number;
+  itemBar: {
+    primary: number;
+    secondary: number;
+  };
+  player: {
+    id: number;
+    sid: number;
+    name: string;
+    x: number;
+    y: number;
+    dir: number;
+    health: number;
+    weapon: number;
+    hat: number;
+    team: number;
+    alive: boolean;
+    kills: number;
+    deaths: number;
+    age: number;
+    currentHat: number;
+    previousHat: number;
+    savedHat: number;
+    lastHatEquipTime: number;
+  };
+  mouse: {
+    x: number;
+    y: number;
+    angle: number;
+  };
+  stats: {
+    cps: number;
+    pps: number;
+    ping: number;
+    fps: number;
+    cpsTimestamps: number[];
+    ppsTimestamps: number[];
+  };
+  flags: {
+    breakingTrap: boolean;
+    trapId: number | null;
+    fastBreaking: boolean;
+    autoAttackOn: boolean;
+    inRiverScuba: boolean;
+    preScubaHat: number;
+    bedPlacedThisLife: boolean;
+    hitSyncCooldown: boolean;
+    shotSyncCooldown: boolean;
+    healCooldown: boolean;
+    antiSyncCooldown: boolean;
+    autoPlacerCooldown: boolean;
+    autoMillCooldown: boolean;
+    autoChatCooldown: boolean;
+    autoChatIndex: number;
+    healthWarned: boolean;
+    ppsWarned: boolean;
+    lastMoveX: number;
+    lastMoveY: number;
+    lastTickTime: number;
+  };
+  packetLog: PacketLogEntry[];
+  packetLogPaused: boolean;
+  menuOpen: boolean;
+  hslHue: number;
+}
+
+export function createInitialState(): ThalorState {
+  return {
+    entities: new Map(),
+    nearestEnemy: null,
+    enemiesList: [],
+    teammatesList: [],
+    clanMembers: new Set(),
+    mainWeapon: ItemType.PRIMARY,
+    itemBar: { primary: 0, secondary: -1 },
+    player: {
+      id: 0,
+      sid: 0,
+      name: "",
+      x: 0,
+      y: 0,
+      dir: 0,
+      health: 100,
+      weapon: 0,
+      hat: 0,
+      team: 0,
+      alive: false,
+      kills: 0,
+      deaths: 0,
+      age: 0,
+      currentHat: 0,
+      previousHat: 0,
+      savedHat: 0,
+      lastHatEquipTime: 0,
+    },
+    mouse: {
+      x: typeof window !== "undefined" ? window.innerWidth / 2 : 0,
+      y: typeof window !== "undefined" ? window.innerHeight / 2 : 0,
+      angle: 0,
+    },
+    stats: {
+      cps: 0,
+      pps: 0,
+      ping: 0,
+      fps: 60,
+      cpsTimestamps: [],
+      ppsTimestamps: [],
+    },
+    flags: {
+      breakingTrap: false,
+      trapId: null,
+      fastBreaking: false,
+      autoAttackOn: false,
+      inRiverScuba: false,
+      preScubaHat: 0,
+      bedPlacedThisLife: false,
+      hitSyncCooldown: false,
+      shotSyncCooldown: false,
+      healCooldown: false,
+      antiSyncCooldown: false,
+      autoPlacerCooldown: false,
+      autoMillCooldown: false,
+      autoChatCooldown: false,
+      autoChatIndex: 0,
+      healthWarned: false,
+      ppsWarned: false,
+      lastMoveX: 0,
+      lastMoveY: 0,
+      lastTickTime: performance.now(),
+    },
+    packetLog: [],
+    packetLogPaused: false,
+    menuOpen: false,
+    hslHue: 0,
+  };
+}
+
+export function pruneTimestamps(arr: number[], windowMs = 1000): number {
+  const cutoff = performance.now() - windowMs;
+  while (arr.length && arr[0]! < cutoff) arr.shift();
+  return arr.length;
+}
+
+export function encodeAngle16(rad: number): [number, number] {
+  const norm = ((rad + Math.PI) * 65535) / (Math.PI * 2);
+  const val = Math.round(norm) & 65535;
+  return [val & 255, (val >> 8) & 255];
+}
+
+export function decodeAngle8(byte: number): number {
+  return (byte / 255) * (Math.PI * 2) - Math.PI;
+}
+
+export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): string {
+  if (typeof raw === "string") {
+    return raw.length > 42 ? raw.slice(0, 42) + "..." : raw;
+  }
+  const slice = raw.subarray(0, maxBytes);
+  const hex = Array.from(slice, (b) => b.toString(16).padStart(2, "0")).join(" ");
+  return raw.length > maxBytes ? `${hex} ...` : hex;
+}
+
+export function recordOwnedWeapon(state: ThalorState, itemId: number): void {
+  if (typeof itemId !== "number" || itemId < 0) return;
+  if (PRIMARY_WEAPON_IDS.has(itemId)) {
+    state.itemBar.primary = itemId;
+  } else if (SECONDARY_WEAPON_IDS.has(itemId)) {
+    state.itemBar.secondary = itemId;
+  }
+}
+
+export function hasSecondaryWeapon(state: ThalorState): boolean {
+  return state.itemBar.secondary !== -1;
+}
+
+export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefined): boolean {
+  if (!entity) return false;
+  if (entity.id === state.player.id) return true;
+  if (state.player.team && entity.team && entity.team === state.player.team) return true;
+  if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
+  return false;
+}
+
+export class SploopProtocolAdapter {
+  private readonly api: SploopAPI;
+  private readonly state: ThalorState;
+  private readonly getSettings: () => ThalorSettings;
+  private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
+  private readonly onCombatTick: () => void;
+  private readonly encoder = new TextEncoder();
+
+  constructor(opts: {
+    api: SploopAPI;
+    state: ThalorState;
+    getSettings: () => ThalorSettings;
+    notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
+    onCombatTick: () => void;
+  }) {
+    this.api = opts.api;
+    this.state = opts.state;
+    this.getSettings = opts.getSettings;
+    this.notify = opts.notify;
+    this.onCombatTick = opts.onCombatTick;
+  }
+
+  install(): void {
+    // 1. Override sploop.io-api's PacketRegistry with real Sploop.io opcodes
+    this.api.packets.override({
+      SELECT_ITEM: ClientPacket.SELECT_ITEM,
+      MOVE: ClientPacket.MOVE,
+      ANGLE: ClientPacket.ANGLE,
+      ATTACK: ClientPacket.ATTACK,
+      STOP_ATTACK: ClientPacket.STOP_ATTACK,
+      EQUIP_HAT: ClientPacket.HAT,
+      CHAT: ClientPacket.CHAT,
+      UPGRADE: ClientPacket.UPGRADE,
+      CLAN_CREATE: ClientPacket.CREATE_CLAN,
+      CLAN_JOIN: ClientPacket.JOIN_CLAN,
+      CLAN_LEAVE: ClientPacket.LEAVE_CLAN,
+      SPAWN_ACK: ServerPacket.SPAWN,
+      DEATH: ServerPacket.DIED,
+      UPDATE_ENTITIES: ServerPacket.MOVE_UPDATE,
+      LEADERBOARD: ServerPacket.LEADERBOARD,
+      CLAN_UPDATE: ServerPacket.UPDATE_CLAN,
+      PONG: ServerPacket.PING,
+    });
+
+    // 2. Register real binary encoders on sploop.io-api's PacketCodec
+    this.api.codec.registerEncoder("ANGLE", (opcode, payload) => {
+      const angle = Number((payload as { angle?: number })?.angle) || 0;
+      const [lo, hi] = encodeAngle16(angle);
+      return new Uint8Array([opcode, lo, hi]);
+    });
+
+    this.api.codec.registerEncoder("ATTACK", (opcode, payload) => {
+      const angle = Number((payload as { angle?: number })?.angle) || 0;
+      const [lo, hi] = encodeAngle16(angle);
+      return new Uint8Array([opcode, lo, hi]);
+    });
+
+    this.api.codec.registerEncoder("STOP_ATTACK", (opcode) => new Uint8Array([opcode]));
+
+    this.api.codec.registerEncoder("SELECT_ITEM", (opcode, payload) => {
+      const id = Number((payload as { itemId?: number })?.itemId) || 0;
+      return new Uint8Array([opcode, id & 0xff]);
+    });
+
+    this.api.codec.registerEncoder("EQUIP_HAT", (opcode, payload) => {
+      const id = Number((payload as { hatId?: number })?.hatId) || 0;
+      return new Uint8Array([opcode, id & 0xff]);
+    });
+
+    this.api.codec.registerEncoder("CHAT", (opcode, payload) => {
+      const msg = String((payload as { message?: string })?.message ?? "").slice(0, 35);
+      const bytes = this.encoder.encode(msg);
+      return new Uint8Array([opcode, ...bytes]);
+    });
+
+    // 3. Outgoing interceptor: track weapon/upgrade selection + log packets
+    this.api.socket.addOutgoingInterceptor((decoded) => {
+      const raw = decoded.raw;
+      if (raw instanceof Uint8Array && raw.length >= 1) {
+        const op = raw[0]!;
+        this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, raw.length, raw);
+
+        if (raw.length >= 2) {
+          const val = raw[1]!;
+          if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
+            recordOwnedWeapon(this.state, val);
+            if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
+            else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
+          } else if (op === ClientPacket.SELECT_ITEM) {
+            if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
+              this.state.mainWeapon = val;
+            }
+          }
+        }
+      }
+      return decoded;
+    });
+
+    // 4. Incoming interceptor: decode Sploop.io packets + feed WorldState + log
+    this.api.socket.addIncomingInterceptor((decoded) => {
+      try {
+        this.handleIncomingRaw(decoded.raw);
+      } catch (err) {
+        console.warn("[Thalor] Incoming packet handler error:", err);
+      }
+      return decoded;
+    });
+
+    // 5. Reset state cleanly on socket close
+    this.api.events.on("socket:close", () => {
+      this.state.entities.clear();
+      this.state.nearestEnemy = null;
+      this.state.enemiesList = [];
+      this.state.teammatesList = [];
+      this.state.player.alive = false;
+      this.api.world.reset();
+    });
+  }
+
+  private pushLog(direction: "in" | "out", opcode: number, name: string, size: number, raw: Uint8Array | string): void {
+    const settings = this.getSettings();
+    if (!settings.debug.logPackets || this.state.packetLogPaused) return;
+    // Skip high-frequency MOVE_UPDATE spam in log unless small or needed? Keep last 80 entries cleanly
+    this.state.packetLog.push({
+      time: Date.now(),
+      direction,
+      opcode,
+      name,
+      size,
+      hex: formatHexPreview(raw),
+    });
+    if (this.state.packetLog.length > 80) {
+      this.state.packetLog.shift();
+    }
+  }
+
+  sendRawBytes(bytes: number[]): boolean {
+    if (!this.api.socket.isConnected()) return false;
+    const settings = this.getSettings();
+    const currentPps = pruneTimestamps(this.state.stats.ppsTimestamps);
+    if (settings.misc.ppsGuard && currentPps >= settings.misc.maxPps) {
+      if (!this.state.flags.ppsWarned) {
+        this.state.flags.ppsWarned = true;
+        this.notify("warning", "PPS Guard", "Packet rate throttled to prevent server kick.", 2500);
+        setTimeout(() => {
+          this.state.flags.ppsWarned = false;
+        }, 3000);
+      }
+      return false;
+    }
+    const ok = this.api.socket.sendRaw(new Uint8Array(bytes));
+    if (ok) {
+      this.state.stats.ppsTimestamps.push(performance.now());
+      this.state.stats.pps = this.state.stats.ppsTimestamps.length;
+    }
+    return ok;
+  }
+
+  selectSlot(slotType: number): void {
+    if (slotType === ItemType.SECONDARY && !hasSecondaryWeapon(this.state)) {
+      slotType = ItemType.PRIMARY;
+    }
+    if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
+      if (this.state.player.weapon === this.state.itemBar.primary) return;
+      this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
+      return;
+    }
+    if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
+      if (this.state.player.weapon === this.state.itemBar.secondary) return;
+      this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
+      return;
+    }
+    this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
+  }
+
+  restoreWeapon(): void {
+    const slot =
+      this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state)
+        ? ItemType.SECONDARY
+        : ItemType.PRIMARY;
+    this.selectSlot(slot);
+  }
+
+  attack(angleRad: number): void {
+    const [lo, hi] = encodeAngle16(angleRad);
+    this.sendRawBytes([ClientPacket.ATTACK, lo, hi]);
+  }
+
+  stopAttack(): void {
+    this.sendRawBytes([ClientPacket.STOP_ATTACK]);
+  }
+
+  hit(angleRad: number): void {
+    this.attack(angleRad);
+    this.stopAttack();
+  }
+
+  hatReady(): boolean {
+    return performance.now() - this.state.player.lastHatEquipTime >= HAT_COOLDOWN_MS;
+  }
+
+  hatCooldownProgress(): number {
+    const elapsed = performance.now() - this.state.player.lastHatEquipTime;
+    return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
+  }
+
+  equipHat(hatId: number, force = false): boolean {
+    if (!force && this.state.player.currentHat === hatId) return false;
+    if (!force && !this.hatReady()) return false;
+    if (this.state.player.currentHat !== hatId) {
+      this.state.player.previousHat = this.state.player.currentHat;
+    }
+    if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA) {
+      this.state.player.savedHat = hatId;
+    }
+    this.sendRawBytes([ClientPacket.HAT, hatId]);
+    this.state.player.currentHat = hatId;
+    this.state.player.lastHatEquipTime = performance.now();
+    return true;
+  }
+
+  chat(text: string): void {
+    if (!text) return;
+    const encoded = this.encoder.encode(String(text).slice(0, 35));
+    this.sendRawBytes([ClientPacket.CHAT, ...encoded]);
+  }
+
+  autoAttack(enable: boolean): void {
+    this.sendRawBytes([ClientPacket.AUTO_ATTACK, enable ? 1 : 0]);
+  }
+
+  acceptClanRequest(accept = true): void {
+    this.sendRawBytes([ClientPacket.ACCEPT_DECLINE, accept ? 1 : 0]);
+  }
+
+  place(itemType: number, angleRad?: number): void {
+    const settings = this.getSettings();
+    let dir = typeof angleRad === "number" ? angleRad : this.state.mouse.angle;
+
+    if (
+      typeof angleRad !== "number" &&
+      settings.combat.placementMode === "enemy" &&
+      !settings.combat.legitMode &&
+      this.state.nearestEnemy &&
+      itemType !== ItemType.FOOD &&
+      itemType !== ItemType.WINDMILL
+    ) {
+      dir = Math.atan2(
+        this.state.nearestEnemy.y - this.state.player.y,
+        this.state.nearestEnemy.x - this.state.player.x,
+      );
+    }
+
+    const recordClick = () => {
+      this.state.stats.cpsTimestamps.push(performance.now());
+      this.state.stats.cps = pruneTimestamps(this.state.stats.cpsTimestamps);
+    };
+
+    if (settings.combat.legitMode) {
+      if (!settings.combat.placeAssist && itemType !== ItemType.FOOD) return;
+      this.selectSlot(itemType);
+      const jitter = (Math.random() - 0.5) * 0.08;
+      const delay = Math.floor(45 + Math.random() * 65);
+      setTimeout(() => {
+        this.hit(dir + jitter);
+        this.restoreWeapon();
+        recordClick();
+      }, delay);
+      return;
+    }
+
+    this.selectSlot(itemType);
+    this.hit(dir);
+    if (
+      settings.combat.placementMode === "double" &&
+      (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)
+    ) {
+      this.hit(dir + 0.52);
+      this.hit(dir - 0.52);
+    }
+    this.restoreWeapon();
+    recordClick();
+  }
+
+  // Exposed for unit testing and live packet inspection
+  handleIncomingRaw(raw: Uint8Array | string): void {
+    let type: number;
+    let isString = false;
+    let jsonArr: unknown[] | null = null;
+    let bytes: Uint8Array | null = null;
+
+    if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed) || typeof parsed[0] !== "number") return;
+        isString = true;
+        jsonArr = parsed;
+        type = parsed[0];
+        this.pushLog("in", type, SERVER_PACKET_NAMES[type] || `JSON_${type}`, raw.length, raw);
+      } catch {
+        return;
+      }
+    } else {
+      if (raw.length === 0) return;
+      bytes = raw;
+      type = raw[0]!;
+      this.pushLog("in", type, SERVER_PACKET_NAMES[type] || `BIN_${type}`, raw.length, raw);
+    }
+
+    const settings = this.getSettings();
+
+    switch (type) {
+      case ServerPacket.SPAWN: {
+        const data = isString ? jsonArr! : bytes!;
+        this.state.player.alive = true;
+        this.state.player.health = 100;
+        this.state.player.id = Number(data[1]) || 0;
+        if (typeof data[2] === "string") this.state.player.name = data[2];
+
+        this.state.itemBar.primary = 0;
+        this.state.itemBar.secondary = -1;
+        this.state.mainWeapon = ItemType.PRIMARY;
+        if (isString && Array.isArray(jsonArr![4])) {
+          for (const id of jsonArr![4] as number[]) recordOwnedWeapon(this.state, id);
+        }
+
+        this.api.world.setLocalPlayer({
+          id: this.state.player.id,
+          name: this.state.player.name,
+          health: 100,
+          alive: true,
+        });
+
+        this.state.flags.breakingTrap = false;
+        this.state.flags.trapId = null;
+        this.state.flags.healthWarned = false;
+        this.state.flags.inRiverScuba = false;
+        this.state.flags.bedPlacedThisLife = false;
+
+        if (settings.combat.equipLastHat && this.state.player.savedHat) {
+          setTimeout(() => {
+            if (this.state.player.alive) this.equipHat(this.state.player.savedHat, true);
+          }, 300);
+        }
+        if (settings.combat.autoBed && !settings.combat.legitMode) {
+          setTimeout(() => {
+            if (this.state.player.alive && !this.state.flags.bedPlacedThisLife) {
+              this.state.flags.bedPlacedThisLife = true;
+              this.place(ItemType.SPAWN, this.state.mouse.angle + Math.PI);
+            }
+          }, 600);
+        }
+        break;
+      }
+
+      case ServerPacket.REQUEST_RECEIVED: {
+        if (settings.misc.autoAcceptClan) {
+          this.acceptClanRequest(true);
+          this.notify("info", "Clan", "Auto-accepted incoming clan request.", 2000);
+        }
+        break;
+      }
+
+      case ServerPacket.JOIN_CREATE_CLAN:
+      case ServerPacket.UPDATE_CLAN: {
+        const data = isString ? jsonArr! : bytes!;
+        this.state.clanMembers.clear();
+        for (let i = 2; i < data.length; i++) {
+          this.state.clanMembers.add(Number(data[i]));
+        }
+        break;
+      }
+
+      case ServerPacket.DELETE_CLAN: {
+        this.state.clanMembers.clear();
+        break;
+      }
+
+      case ServerPacket.DIED: {
+        this.state.player.alive = false;
+        this.state.player.deaths++;
+        this.state.player.kills = 0;
+        this.state.player.age = 0;
+        this.state.itemBar.primary = 0;
+        this.state.itemBar.secondary = -1;
+        this.state.mainWeapon = ItemType.PRIMARY;
+        this.state.flags.breakingTrap = false;
+        this.state.flags.inRiverScuba = false;
+        this.api.world.setLocalPlayer({ alive: false, health: 0 });
+        if (settings.misc.autoSpawn && typeof document !== "undefined") {
+          setTimeout(() => {
+            document.getElementById("play")?.click();
+          }, 350);
+        }
+        break;
+      }
+
+      case ServerPacket.PLAYER_STATS: {
+        if (bytes && bytes.length >= 5) {
+          const xp = Math.max(0, bytes[1]! | (bytes[2]! << 8) | (bytes[3]! << 16) | (bytes[4]! << 24));
+          this.state.player.age = Math.floor(Math.pow(Math.log(1 + xp), 2.4) / 13);
+        }
+        break;
+      }
+
+      case ServerPacket.KILLED: {
+        this.state.player.kills++;
+        if (settings.misc.killChat && !settings.combat.legitMode) {
+          const victimName = this.state.nearestEnemy?.name || "player";
+          const msg = (settings.misc.killMessage || "{KILL} down!")
+            .replace(/\{KILL\}/g, String(this.state.player.kills))
+            .replace(/\{NAME\}/g, victimName);
+          this.chat(msg);
+        }
+        break;
+      }
+
+      case ServerPacket.ENTITY_CHAT: {
+        if (isString && jsonArr && typeof jsonArr[2] === "string") {
+          const senderId = Number(jsonArr[1]) || -1;
+          const text = jsonArr[2];
+          this.api.events.emit("chat:message", {
+            senderId,
+            senderName: senderId === this.state.player.id ? this.state.player.name : `Player #${senderId}`,
+            text,
+            timestamp: Date.now(),
+          });
+        }
+        break;
+      }
+
+      case ServerPacket.PING: {
+        const val = isString ? Number(jsonArr![1]) : bytes![1];
+        if (typeof val === "number" && !Number.isNaN(val)) {
+          this.state.stats.ping = val;
+          this.api.world.setPing(val);
+        }
+        break;
+      }
+
+      case ServerPacket.MOVE_UPDATE: {
+        if (bytes) {
+          this.processEntityUpdate(bytes);
+        }
+        break;
+      }
+    }
+  }
+
+  private processEntityUpdate(bytes: Uint8Array): void {
+    const now = performance.now();
+    const dtTicks = Math.max(0.5, (now - this.state.flags.lastTickTime) / 100);
+    this.state.flags.lastTickTime = now;
+
+    const prevNearest = this.state.nearestEnemy;
+    this.state.nearestEnemy = null;
+    this.state.enemiesList = [];
+    this.state.teammatesList = [];
+
+    const settings = this.getSettings();
+
+    for (let i = 1; i + 18 < bytes.length; i += 19) {
+      const entityType = bytes[i]!;
+      const sid = bytes[i + 1]!;
+      const id = bytes[i + 2]! | (bytes[i + 3]! << 8);
+      const x = bytes[i + 4]! | (bytes[i + 5]! << 8);
+      const y = bytes[i + 6]! | (bytes[i + 7]! << 8);
+      const flags = bytes[i + 8]!;
+      const dir = decodeAngle8(bytes[i + 9]!);
+      const weapon = bytes[i + 10]!;
+      const hat = bytes[i + 11]!;
+      const team = bytes[i + 12]!;
+      const health = (bytes[i + 13]! / 255) * 100;
+
+      if (flags & 2) {
+        const oldEntity = this.state.entities.get(id);
+        if (
+          settings.combat.autoReplacer &&
+          !settings.combat.legitMode &&
+          oldEntity &&
+          isAlly(this.state, oldEntity) &&
+          prevNearest &&
+          Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300
+        ) {
+          const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
+          this.place(ItemType.TRAP, replaceAngle);
+        }
+        if (id === this.state.flags.trapId) {
+          this.equipHat(Hats.CRYSTAL, true);
+          this.state.flags.trapId = null;
+          this.state.flags.breakingTrap = false;
+        }
+        this.state.entities.delete(id);
+        this.api.world.removeEntity(id);
+        continue;
+      }
+
+      const existing = this.state.entities.get(id);
+      const prevX = existing ? existing.x : x;
+      const prevY = existing ? existing.y : y;
+      const rawVx = (x - prevX) / dtTicks;
+      const rawVy = (y - prevY) / dtTicks;
+      const vx = existing ? existing.vx * 0.6 + rawVx * 0.4 : rawVx;
+      const vy = existing ? existing.vy * 0.6 + rawVy * 0.4 : rawVy;
+
+      const updated: TrackedEntity = {
+        id,
+        sid,
+        type: entityType,
+        x,
+        y,
+        vx,
+        vy,
+        dir,
+        weapon,
+        hat,
+        team,
+        health,
+        alive: true,
+        name: existing?.name,
+      };
+      this.state.entities.set(id, updated);
+
+      // Mirror into sploop.io-api's WorldState so TargetSelector & SDK consumers stay live
+      const apiEntity: ApiEntity = {
+        id,
+        type: entityType === RawEntityType.PLAYER ? "player" : "building",
+        x,
+        y,
+        vx,
+        vy,
+        angle: dir,
+        health,
+        maxHealth: 100,
+        clanId: team ? String(team) : null,
+        itemId: weapon,
+        hatId: hat,
+      };
+      this.api.world.upsertEntity(apiEntity);
+
+      if (id === this.state.player.id) {
+        this.state.player.x = x;
+        this.state.player.y = y;
+        this.state.player.dir = dir;
+        this.state.player.weapon = weapon;
+        recordOwnedWeapon(this.state, weapon);
+        this.state.player.hat = hat;
+        this.state.player.currentHat = hat;
+        this.state.player.team = team;
+        this.state.player.health = health;
+        this.state.player.sid = sid;
+        this.api.world.setLocalPlayer({
+          x,
+          y,
+          angle: dir,
+          health,
+          activeItemId: weapon,
+          activeHatId: hat,
+          clanId: team ? String(team) : null,
+        });
+      } else if (entityType === RawEntityType.PLAYER) {
+        if (isAlly(this.state, updated)) {
+          this.state.teammatesList.push(updated);
+        } else {
+          this.state.enemiesList.push(updated);
+        }
+      }
+    }
+
+    // Select primary target using configured priority (nearest / lowest-hp / threat)
+    if (this.state.enemiesList.length > 0) {
+      const priority = settings.combat.targetPriority;
+      let best = this.state.enemiesList[0]!;
+      let bestScore = Infinity;
+      for (const e of this.state.enemiesList) {
+        const d = Math.hypot(e.x - this.state.player.x, e.y - this.state.player.y);
+        let score = d;
+        if (priority === "lowest-hp") {
+          score = e.health * 6 + d * 0.4;
+        } else if (priority === "threat") {
+          score = d - (e.hat === Hats.BERSERKER ? 120 : 0);
+        }
+        if (score < bestScore) {
+          bestScore = score;
+          best = e;
+        }
+      }
+      this.state.nearestEnemy = best;
+    }
+
+    try {
+      this.onCombatTick();
+    } catch (err) {
+      console.warn("[Thalor] Combat tick error:", err);
+    }
+  }
+}

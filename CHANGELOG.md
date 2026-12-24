@@ -4,6 +4,26 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-23
+
+### Added
+- **Built on `watispro1/sploop.io-api`**: Rebuilt Thalor as a modular TypeScript project (`src/constants.ts`, `src/settings.ts`, `src/protocol.ts`, `src/combat.ts`, `src/overlay.ts`, `src/ui.ts`, `src/index.ts`) powered by `sploop.io-api`'s `SocketHook`, `PacketRegistry`, `PacketCodec`, `WorldState`, `ModManager`, `OverlayRenderer`, `Vec2`/`GameMath`, `StorageManager`, and `CommandRouter`—bundled by `tsup` into a single zero-dependency `thalor.user.js`.
+- **Debug & Modder Tools Tab**:
+  - **Live WebSocket Packet Logger** with direction filter (`ALL` / `IN` / `OUT`), opcode, decoded name, byte count, hex preview, Pause/Resume, and Clear.
+  - **Live State & Weapon-Bar Inspector** displaying Player ID, coordinates, active weapon ID, `itemBar` (Primary/Secondary), entity/enemy counts, and nearest enemy velocity `(vx, vy)`.
+  - **One-Click Browser Self-Test** to verify angle codec, Shadow DOM isolation, item bar, and entity tracking live.
+  - **Debug Canvas Overlays**: Enemy Hitboxes + HP bars, Range Rings (`65px` trap / `165px` melee / `200px` placer), Entity ID & Velocity labels, and Enemy Velocity Vectors.
+- **DevTools API (`window.Thalor`)**: Exposes `{ version, api, state, getSettings, protocol, combat, overlay, ui }` in the browser console for live modder inspection and testing.
+- **Target Priority Selector**: Switch target selection between **Nearest Enemy**, **Lowest HP**, and **Highest Threat (Berserker)**.
+- **Chat Commands**: `!preset <balanced|rage|legit>`, `!theme <violet|crimson|cyan|emerald|gold>`, `!debug`, and `!help` via `sploop.io-api`'s `CommandRouter`.
+- **Automated Vitest Test Suite**: Unit tests covering binary angle encoding/decoding, `SPAWN` + `UPGRADE` weapon-bar tracking, `MOVE_UPDATE` entity parsing + `WorldState` mirroring, `GameMath.predictPosition` clamping, PPS Guard throttling, and settings presets.
+
+### Improved
+- Upgraded Legit Mode with human-like angular jitter and randomized reaction curves.
+- Fixed Auto Replacer to reference the previous tick's nearest enemy cleanly during entity removal flags.
+
+---
+
 ## [1.2.0] - 2026-12-23
 
 ### Fixed

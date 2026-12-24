@@ -1,0 +1,28 @@
+{
+  "name": "thalor-for-sploop",
+  "version": "2.0.0",
+  "description": "Thalor — Modular Sploop.io userscript client powered by sploop.io-api",
+  "license": "MIT",
+  "author": "watispro1",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/watispro1/Thalor-for-sploop.io.git"
+  },
+  "scripts": {
+    "build": "tsup",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm run test && npm run build"
+  },
+  "dependencies": {
+    "sploop.io-api": "file:../sploop.io-api"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "happy-dom": "^17.0.0",
+    "tsup": "^8.4.0",
+    "typescript": "^5.8.0",
+    "vitest": "^3.0.0"
+  }
+}

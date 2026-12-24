@@ -1,8 +1,8 @@
 # Thalor [Sploop.io]
 
-**Thalor** is an open-source Sploop.io userscript client combining the protocol, tabbed interface, and combat utilities of **Dsync Client** with the HUD, Target HUD, Night Mode, Spinning Spikes, Syncs, and Legit Mode of **Lovey Mod**—rebuilt cleanly in zero-dependency vanilla JavaScript.
+**Thalor** is a modular, open-source Sploop.io userscript client built on top of [`watispro1/sploop.io-api`](https://github.com/watispro1/sploop.io-api). It combines the protocol, tabbed interface, and combat utilities of **Dsync Client** with the HUD, Target HUD, Night Mode, Spinning Spikes, Syncs, and Legit Mode of **Lovey Mod**, plus a dedicated **Debug / Modder Inspector** suite—compiled via `tsup` into a single zero-dependency `thalor.user.js`.
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v1.2.0**).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v2.0.0**).
 
 ## Installation
 
@@ -42,12 +42,25 @@ See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v1.2.0*
 - **Night Mode** — Dark atmosphere overlay with falling stars.
 - **Clean UI** — Removes ad/promo clutter safely.
 
-### Misc
+### Misc & Modder Tools
+- **Debug / Modder Tab** — Live incoming/outgoing WebSocket Packet Logger (opcode, decoded name, byte size, hex preview, filter/pause/clear), live State & Weapon-Bar Inspector, one-click Browser Self-Test, and Canvas Debug Overlays (Enemy Hitboxes, Range Rings, Entity ID/Velocity Labels, Velocity Vectors).
+- **DevTools API (`window.Thalor`)** — Inspect and test `api`, `state`, `protocol`, `combat`, `overlay`, and `ui` live in the browser console.
+- **Chat Commands** — `!preset <balanced|rage|legit>`, `!theme <violet|crimson|cyan|emerald|gold>`, `!debug`, and `!help`.
 - **Menu Search Bar** & **In-Game Changelog Tab**.
 - **Kill Chat** (`{KILL}` and `{NAME}` variables) and rotating **Auto Chat**.
 - **Auto Spawn** & **Auto Accept Clan Requests**.
 - **PPS Kick Protection** — Throttles outgoing packets to prevent server kicks.
 - **Settings Backup** — Export/Import your configuration as JSON or reset to defaults.
+
+## Development & Testing
+
+```bash
+npm install
+npm run typecheck   # TypeScript strict check
+npm test            # Run Vitest unit test suite
+npm run build       # Bundle src/ + sploop.io-api into thalor.user.js
+npm run check       # Run typecheck, tests, and build
+```
 
 ## Default Keybinds
 
