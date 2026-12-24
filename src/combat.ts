@@ -52,6 +52,8 @@ export class CombatEngine {
   private healLoopActive = false;
   private readonly recentHealTimes: number[] = [];
   private lastHealAt = -Infinity;
+  private lastAimAngle = Number.NaN;
+  private lastAimSentAt = 0;
   private lastTickHp = 100;
   private actionBusyUntil = 0;
   private manualHatLockUntil = 0;
@@ -826,10 +828,16 @@ export class CombatEngine {
     // Yield all lower-priority automations while user is manually swinging, fast-breaking, or holding a macro
     if (this.isUserBusy()) return;
 
-    // Lovey-style Aimbot (auto-tracks nearest enemy within 800px using predictive velocity lead; pauses while trapped)
+    // Lovey-style Aimbot (auto-tracks nearest enemy within 800px using predictive velocity lead; pauses while trapped).
+    // Throttled: only re-sends ANGLE when the aim moved > ~2° or every 400ms, instead of every packet tick.
     if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
       const aimDir = computeAimAngle(this.state, settings, enemy, 28);
-      this.protocol.sendAngle(aimDir);
+      const delta = Math.abs(Math.atan2(Math.sin(aimDir - this.lastAimAngle), Math.cos(aimDir - this.lastAimAngle)));
+      if (!Number.isFinite(this.lastAimAngle) || delta > 0.035 || now - this.lastAimSentAt > 400) {
+        this.lastAimAngle = aimDir;
+        this.lastAimSentAt = now;
+        this.protocol.sendAngle(aimDir);
+      }
     }
 
     // =========================================================================
@@ -1124,6 +1132,10 @@ export class CombatEngine {
     if (!this.activeMacros.has("bullspam")) return;
     this.stopMacro("bullspam");
     this.protocol.stopAttack();
+    // Bullspam forces PRIMARY; hand the hotbar back to whichever weapon the player actually uses
+    if (this.state.player.alive && !this.isTrapped() && !this.state.flags.fastBreaking) {
+      this.protocol.restoreWeapon(false);
+    }
   }
 
   startMacro(id: string, action: () => void, getIntervalMs: () => number): void {
@@ -1152,6 +1164,7 @@ export class CombatEngine {
   }
 
   stopAllMacros(): void {
+    if (this.activeMacros.has("bullspam")) this.stopBullspam();
     for (const [id, timer] of this.activeMacros.entries()) {
       clearInterval(timer);
       this.activeMacros.delete(id);

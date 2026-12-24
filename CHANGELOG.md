@@ -4,6 +4,22 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.11.0] - 2026-12-24
+
+### Fixed
+- **Left-Click Bullspam firing from UI clicks**: With the LMB/Both trigger, clicking Sploop.io's hat shop, clan menu, settings, chat, or any button started hit-spam packets. It now only starts from clicks that land on the game canvas.
+- **Wrong UI host id in click/scroll guards**: Earlier guards looked for `thalor-ui-host`, but Thalor's real shadow host is `thalor-shadow-host`, so that check never matched. All UI detection now goes through one shared helper (`src/dom-utils.ts`).
+- **Bullspam stopping on the wrong release**: Space and LMB holds are tracked separately — tapping LMB while holding Space no longer cuts the spam; it stops only when every trigger is released.
+- **Stuck on Primary after Bullspam**: Stopping bullspam (including via alt-tab / tab hidden) now returns your hotbar to your real main weapon, which matters for Musket/Bow users.
+
+### Added
+- **Settings sanitizing** (`sanitizeSettings`): Applied to storage load, config profile slots, and JSON import. Wrong types reset to defaults, numeric values are clamped (CPS, heal delay, PPS cap, spawn delay, radar size/range, spin speed, follow distance), and unknown enum values fall back to safe defaults — so a corrupted or hand-edited file can't crash combat or overlay code.
+
+### Improved
+- **Aimbot packet usage**: Only re-sends the aim angle when it moved ~2° or after 400ms, instead of on every update tick.
+
+---
+
 ## [2.10.1] - 2026-12-24
 
 ### Fixed

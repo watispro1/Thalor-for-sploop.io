@@ -1,4 +1,4 @@
-export const VERSION = "2.10.1";
+export const VERSION = "2.11.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.11.0",
+    date: "2026-12-24",
+    changes: [
+      "Fixed Left-Click Bullspam firing from clicks on Sploop.io's own UI (hat shop, clan menu, settings, buttons, chat) and Thalor's menu: it now only starts from clicks on the game canvas",
+      "Fixed the UI-scroll/click guard checking the wrong host id (thalor-ui-host) — Thalor's real shadow host is thalor-shadow-host; all UI detection now shares one helper (dom-utils)",
+      "Fixed Bullspam stopping when you released the OTHER trigger (e.g. tapping LMB while holding Space cut the spam): Space and LMB are now tracked separately and it only stops when both are released",
+      "Fixed Bullspam leaving you stuck on Primary after you stop: it now hands the hotbar back to your real main weapon (Musket/Bow users), including on alt-tab / blur",
+      "Added settings sanitizing: corrupted storage, bad profile slots or hand-edited/imported JSON can no longer crash combat code — wrong types reset to defaults, numbers are clamped to safe ranges, unknown enum values fall back",
+      "Reduced packet spam: Aimbot now only re-sends your aim angle when it moved ~2° or every 400ms instead of on every update tick",
+    ],
+  },
   {
     version: "2.10.1",
     date: "2026-12-24",

@@ -20,6 +20,7 @@ import {
   type PresetName,
   type ThalorSettings,
 } from "./settings.js";
+import { isInteractiveUiPath } from "./dom-utils.js";
 import { ThalorUI } from "./ui.js";
 import { checkForUpdates } from "./updater.js";
 
@@ -259,6 +260,18 @@ function bootstrap(): void {
   multibox.syncChannel();
 
   // 8. Unified Keyboard, Mouse & Wheel Input Dispatch
+  // Bullspam hold-tracking: Space and LMB can both hold it; it only stops when BOTH are released,
+  // so tapping LMB while holding Space never cuts the spam.
+  const bullspamHeld = new Set<"space" | "lmb">();
+  const bullspamPress = (src: "space" | "lmb") => {
+    bullspamHeld.add(src);
+    combat.startBullspam();
+  };
+  const bullspamRelease = (src: "space" | "lmb") => {
+    if (!bullspamHeld.delete(src)) return;
+    if (bullspamHeld.size === 0) combat.stopBullspam();
+  };
+
   const triggerBindDown = (code: string, isRepeat: boolean): boolean => {
     state.flags.lastInputTime = Date.now();
     const kb = settings.keybinds;
@@ -271,7 +284,7 @@ function bootstrap(): void {
     if (code === "Space" && settings.combat.bullspam && !settings.combat.legitMode) {
       const trig = settings.combat.bullspamTrigger || "space";
       if (trig === "space" || trig === "both") {
-        combat.startBullspam();
+        bullspamPress("space");
         return true;
       }
     }
@@ -354,7 +367,7 @@ function bootstrap(): void {
 
   const triggerBindUp = (code: string) => {
     if (code === "Space") {
-      combat.stopBullspam();
+      bullspamRelease("space");
     }
     const kb = settings.keybinds;
     let placedMacro = false;
@@ -389,20 +402,11 @@ function bootstrap(): void {
     });
 
     const isScrollableUiTarget = (e: WheelEvent): boolean => {
-      const uiIds = new Set([
-        "hat-menu",
-        "hat_menu_content",
-        "clan-menu",
-        "clan-menu-content",
-        "shop",
-        "pop-ui",
-        "chat-wrapper",
-        "thalor-ui-host",
-      ]);
       const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+      if (isInteractiveUiPath(path)) return true;
       for (const node of path) {
         if (!(node instanceof HTMLElement)) continue;
-        if (node.id && uiIds.has(node.id)) return true;
+        if (node.id === "game-canvas") return false;
         if (node.scrollHeight > node.clientHeight + 2) {
           const ov = window.getComputedStyle(node).overflowY;
           if (ov === "auto" || ov === "scroll" || ov === "overlay") return true;
@@ -423,6 +427,7 @@ function bootstrap(): void {
     );
 
     const cleanupInputs = () => {
+      bullspamHeld.clear();
       combat.stopAllMacros();
       if (state.flags.fastBreaking) {
         state.flags.fastBreaking = false;
@@ -487,11 +492,11 @@ function bootstrap(): void {
         return;
       }
       if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {
-        const path = e.composedPath ? e.composedPath() : [];
-        const overUi = path.some((n) => n instanceof HTMLElement && n.id === "thalor-ui-host");
+        // Only start from clicks on the game canvas — never from hat shop / clan / settings / Thalor UI clicks
+        const overUi = isInteractiveUiPath(e.composedPath ? e.composedPath() : []);
         const trig = settings.combat.bullspamTrigger || "space";
         if (!overUi && (trig === "lmb" || trig === "both")) {
-          combat.startBullspam();
+          bullspamPress("lmb");
         }
       }
       if (e.button !== 0) {
@@ -502,7 +507,7 @@ function bootstrap(): void {
     window.addEventListener("mouseup", (e) => {
       if (e.button === 0) {
         state.keysDown.lmb = false;
-        combat.stopBullspam();
+        bullspamRelease("lmb");
       }
       if (e.button === 2) state.keysDown.rmb = false;
       if (e.button !== 0) {

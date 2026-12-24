@@ -292,7 +292,80 @@ export function deepMerge<T extends Record<string, unknown>>(target: T, source: 
 
 export function loadSettings(storage: StorageManager): ThalorSettings {
   const saved = storage.get<Partial<ThalorSettings>>("settings", {});
-  return deepMerge(cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>, saved) as unknown as ThalorSettings;
+  return sanitizeSettings(
+    deepMerge(cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>, saved) as unknown as ThalorSettings,
+  );
+}
+
+function clampNum(v: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function pickEnum<T extends string>(v: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof v === "string" && (allowed as readonly string[]).includes(v) ? (v as T) : fallback;
+}
+
+/** Resets any value whose type differs from the default (corrupted / hand-edited / imported JSON). */
+function coerceToDefaults(target: Record<string, unknown>, defaults: Record<string, unknown>): void {
+  for (const key of Object.keys(defaults)) {
+    const d = defaults[key];
+    const v = target[key];
+    if (d === null) continue; // nullable fields (e.g. HUD positions) accept number | null
+    if (Array.isArray(d)) {
+      if (!Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
+      else if (d.every((x) => typeof x === "string")) target[key] = v.map((x) => (typeof x === "string" ? x : ""));
+    } else if (typeof d === "object") {
+      if (!v || typeof v !== "object" || Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
+      else coerceToDefaults(v as Record<string, unknown>, d as Record<string, unknown>);
+    } else if (typeof v !== typeof d) {
+      target[key] = d;
+    }
+  }
+}
+
+/**
+ * Validates settings loaded from storage, profiles, or imported JSON so bad values can never crash
+ * combat/overlay code: fixes wrong types, clamps numeric ranges, and falls back on unknown enums.
+ */
+export function sanitizeSettings(settings: ThalorSettings): ThalorSettings {
+  coerceToDefaults(
+    settings as unknown as Record<string, unknown>,
+    DEFAULT_SETTINGS as unknown as Record<string, unknown>,
+  );
+  const c = settings.combat;
+  const d = DEFAULT_SETTINGS.combat;
+  c.placementCps = clampNum(c.placementCps, 1, 60, d.placementCps);
+  c.autoHealDelay = clampNum(c.autoHealDelay, 95, 260, d.autoHealDelay);
+  c.healMode = pickEnum(c.healMode, ["hybrid", "lovey", "safe", "high_ping"] as const, "hybrid");
+  c.bullspamTrigger = pickEnum(c.bullspamTrigger, ["space", "lmb", "both"] as const, "space");
+  c.autoPlaceStyle = pickEnum(c.autoPlaceStyle, ["dsync_plus", "lovey_flank"] as const, "dsync_plus");
+  c.autoBreakWeapon = pickEnum(c.autoBreakWeapon, ["auto", "primary", "secondary"] as const, "auto");
+  c.placementMode = pickEnum(c.placementMode, ["standard", "double", "enemy"] as const, "standard");
+  c.targetPriority = pickEnum(c.targetPriority, ["nearest", "lowest-hp", "threat"] as const, "nearest");
+
+  const v = settings.visuals;
+  v.radarSize = clampNum(v.radarSize, 96, 200, DEFAULT_SETTINGS.visuals.radarSize);
+  v.radarRange = clampNum(v.radarRange, 500, 2500, DEFAULT_SETTINGS.visuals.radarRange);
+  v.spikeSpinSpeed = clampNum(v.spikeSpinSpeed, 0, 12, DEFAULT_SETTINGS.visuals.spikeSpinSpeed);
+
+  const m = settings.misc;
+  m.maxPps = clampNum(m.maxPps, 60, 1000, DEFAULT_SETTINGS.misc.maxPps);
+  m.autoSpawnDelay = clampNum(m.autoSpawnDelay, 100, 2000, DEFAULT_SETTINGS.misc.autoSpawnDelay);
+  m.autoUpgradePath = pickEnum(
+    m.autoUpgradePath,
+    ["none", "katana_musket", "katana_hammer", "naginata_musket", "stick_shield"] as const,
+    "none",
+  );
+
+  settings.multibox.followDistance = clampNum(
+    settings.multibox.followDistance,
+    40,
+    800,
+    DEFAULT_SETTINGS.multibox.followDistance,
+  );
+  return settings;
 }
 
 export function saveSettings(storage: StorageManager, settings: ThalorSettings): void {
@@ -311,7 +384,9 @@ export function saveProfile(storage: StorageManager, slot: 1 | 2 | 3, settings: 
 export function loadProfile(storage: StorageManager, slot: 1 | 2 | 3): ThalorSettings | null {
   const saved = storage.get<Partial<ThalorSettings> | null>(`profile_${slot}`, null);
   if (!saved || typeof saved !== "object") return null;
-  return deepMerge(cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>, saved) as unknown as ThalorSettings;
+  return sanitizeSettings(
+    deepMerge(cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>, saved) as unknown as ThalorSettings,
+  );
 }
 
 export function applyPreset(settings: ThalorSettings, preset: PresetName): void {

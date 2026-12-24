@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.10.1
+// @version      2.11.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,22 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.10.1";
+  var VERSION = "2.11.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.11.0",
+      date: "2026-12-24",
+      changes: [
+        "Fixed Left-Click Bullspam firing from clicks on Sploop.io's own UI (hat shop, clan menu, settings, buttons, chat) and Thalor's menu: it now only starts from clicks on the game canvas",
+        "Fixed the UI-scroll/click guard checking the wrong host id (thalor-ui-host) \u2014 Thalor's real shadow host is thalor-shadow-host; all UI detection now shares one helper (dom-utils)",
+        "Fixed Bullspam stopping when you released the OTHER trigger (e.g. tapping LMB while holding Space cut the spam): Space and LMB are now tracked separately and it only stops when both are released",
+        "Fixed Bullspam leaving you stuck on Primary after you stop: it now hands the hotbar back to your real main weapon (Musket/Bow users), including on alt-tab / blur",
+        "Added settings sanitizing: corrupted storage, bad profile slots or hand-edited/imported JSON can no longer crash combat code \u2014 wrong types reset to defaults, numbers are clamped to safe ranges, unknown enum values fall back",
+        "Reduced packet spam: Aimbot now only re-sends your aim angle when it moved ~2\xB0 or every 400ms instead of on every update tick"
+      ]
+    },
     {
       version: "2.10.1",
       date: "2026-12-24",
@@ -4807,6 +4819,8 @@
     healLoopActive = false;
     recentHealTimes = [];
     lastHealAt = -Infinity;
+    lastAimAngle = Number.NaN;
+    lastAimSentAt = 0;
     lastTickHp = 100;
     actionBusyUntil = 0;
     manualHatLockUntil = 0;
@@ -5385,7 +5399,12 @@
       if (this.isUserBusy()) return;
       if (!isLegit && settings.combat.aimbot && enemy && nearDist <= 800 && !this.isTrapped()) {
         const aimDir = computeAimAngle(this.state, settings, enemy, 28);
-        this.protocol.sendAngle(aimDir);
+        const delta = Math.abs(Math.atan2(Math.sin(aimDir - this.lastAimAngle), Math.cos(aimDir - this.lastAimAngle)));
+        if (!Number.isFinite(this.lastAimAngle) || delta > 0.035 || now - this.lastAimSentAt > 400) {
+          this.lastAimAngle = aimDir;
+          this.lastAimSentAt = now;
+          this.protocol.sendAngle(aimDir);
+        }
       }
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !this.state.flags.hitSyncCooldown) {
         this.state.flags.hitSyncCooldown = true;
@@ -5611,6 +5630,9 @@
       if (!this.activeMacros.has("bullspam")) return;
       this.stopMacro("bullspam");
       this.protocol.stopAttack();
+      if (this.state.player.alive && !this.isTrapped() && !this.state.flags.fastBreaking) {
+        this.protocol.restoreWeapon(false);
+      }
     }
     startMacro(id, action, getIntervalMs) {
       if (this.activeMacros.has(id)) return;
@@ -5635,6 +5657,7 @@
       }
     }
     stopAllMacros() {
+      if (this.activeMacros.has("bullspam")) this.stopBullspam();
       for (const [id, timer] of this.activeMacros.entries()) {
         clearInterval(timer);
         this.activeMacros.delete(id);
@@ -6337,7 +6360,68 @@
   }
   function loadSettings(storage) {
     const saved = storage.get("settings", {});
-    return deepMerge(cloneSettings(DEFAULT_SETTINGS), saved);
+    return sanitizeSettings(
+      deepMerge(cloneSettings(DEFAULT_SETTINGS), saved)
+    );
+  }
+  function clampNum(v, min, max, fallback) {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+  }
+  function pickEnum(v, allowed, fallback) {
+    return typeof v === "string" && allowed.includes(v) ? v : fallback;
+  }
+  function coerceToDefaults(target, defaults) {
+    for (const key of Object.keys(defaults)) {
+      const d = defaults[key];
+      const v = target[key];
+      if (d === null) continue;
+      if (Array.isArray(d)) {
+        if (!Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
+        else if (d.every((x) => typeof x === "string")) target[key] = v.map((x) => typeof x === "string" ? x : "");
+      } else if (typeof d === "object") {
+        if (!v || typeof v !== "object" || Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
+        else coerceToDefaults(v, d);
+      } else if (typeof v !== typeof d) {
+        target[key] = d;
+      }
+    }
+  }
+  function sanitizeSettings(settings) {
+    coerceToDefaults(
+      settings,
+      DEFAULT_SETTINGS
+    );
+    const c = settings.combat;
+    const d = DEFAULT_SETTINGS.combat;
+    c.placementCps = clampNum(c.placementCps, 1, 60, d.placementCps);
+    c.autoHealDelay = clampNum(c.autoHealDelay, 95, 260, d.autoHealDelay);
+    c.healMode = pickEnum(c.healMode, ["hybrid", "lovey", "safe", "high_ping"], "hybrid");
+    c.bullspamTrigger = pickEnum(c.bullspamTrigger, ["space", "lmb", "both"], "space");
+    c.autoPlaceStyle = pickEnum(c.autoPlaceStyle, ["dsync_plus", "lovey_flank"], "dsync_plus");
+    c.autoBreakWeapon = pickEnum(c.autoBreakWeapon, ["auto", "primary", "secondary"], "auto");
+    c.placementMode = pickEnum(c.placementMode, ["standard", "double", "enemy"], "standard");
+    c.targetPriority = pickEnum(c.targetPriority, ["nearest", "lowest-hp", "threat"], "nearest");
+    const v = settings.visuals;
+    v.radarSize = clampNum(v.radarSize, 96, 200, DEFAULT_SETTINGS.visuals.radarSize);
+    v.radarRange = clampNum(v.radarRange, 500, 2500, DEFAULT_SETTINGS.visuals.radarRange);
+    v.spikeSpinSpeed = clampNum(v.spikeSpinSpeed, 0, 12, DEFAULT_SETTINGS.visuals.spikeSpinSpeed);
+    const m = settings.misc;
+    m.maxPps = clampNum(m.maxPps, 60, 1e3, DEFAULT_SETTINGS.misc.maxPps);
+    m.autoSpawnDelay = clampNum(m.autoSpawnDelay, 100, 2e3, DEFAULT_SETTINGS.misc.autoSpawnDelay);
+    m.autoUpgradePath = pickEnum(
+      m.autoUpgradePath,
+      ["none", "katana_musket", "katana_hammer", "naginata_musket", "stick_shield"],
+      "none"
+    );
+    settings.multibox.followDistance = clampNum(
+      settings.multibox.followDistance,
+      40,
+      800,
+      DEFAULT_SETTINGS.multibox.followDistance
+    );
+    return settings;
   }
   function saveSettings(storage, settings) {
     storage.set("settings", settings);
@@ -6352,7 +6436,9 @@
   function loadProfile(storage, slot) {
     const saved = storage.get(`profile_${slot}`, null);
     if (!saved || typeof saved !== "object") return null;
-    return deepMerge(cloneSettings(DEFAULT_SETTINGS), saved);
+    return sanitizeSettings(
+      deepMerge(cloneSettings(DEFAULT_SETTINGS), saved)
+    );
   }
   function applyPreset(settings, preset) {
     if (preset === "balanced") {
@@ -6435,6 +6521,31 @@
       return map[idx] || `M${idx}`;
     }
     return code.replace(/^Key/, "").replace(/^Digit/, "").replace(/^Numpad/, "NUM ").replace(/^Arrow/, "ARR ").replace("ShiftLeft", "L-SHIFT").replace("ShiftRight", "R-SHIFT").replace("ControlLeft", "L-CTRL").replace("ControlRight", "R-CTRL").replace("AltLeft", "L-ALT").replace("AltRight", "R-ALT").replace("Escape", "ESC").toUpperCase();
+  }
+
+  // src/dom-utils.ts
+  var UI_ELEMENT_IDS = /* @__PURE__ */ new Set([
+    "thalor-shadow-host",
+    "hat-menu",
+    "hat_menu_content",
+    "clan-menu",
+    "clan-menu-content",
+    "shop",
+    "pop-ui",
+    "pop-settings",
+    "pop-login",
+    "chat-wrapper",
+    "homepage"
+  ]);
+  var INTERACTIVE_TAGS = /* @__PURE__ */ new Set(["BUTTON", "INPUT", "SELECT", "TEXTAREA", "A", "LABEL"]);
+  function isInteractiveUiPath(path) {
+    for (const node of path) {
+      if (typeof HTMLElement === "undefined" || !(node instanceof HTMLElement)) continue;
+      if (node.id === "game-canvas") return false;
+      if (UI_ELEMENT_IDS.has(node.id)) return true;
+      if (INTERACTIVE_TAGS.has(node.tagName)) return true;
+    }
+    return false;
   }
 
   // src/ui.ts
@@ -7975,9 +8086,11 @@ _(truncated)_` : rawBody;
         reader.onload = () => {
           try {
             const imported = JSON.parse(String(reader.result));
-            const merged = deepMerge(
-              cloneSettings(DEFAULT_SETTINGS),
-              imported
+            const merged = sanitizeSettings(
+              deepMerge(
+                cloneSettings(DEFAULT_SETTINGS),
+                imported
+              )
             );
             this.replaceSettings(merged);
             this.persistSettings();
@@ -8500,6 +8613,15 @@ _(truncated)_` : rawBody;
     api.start();
     installSpinningSpikesHook(getSettings);
     multibox.syncChannel();
+    const bullspamHeld = /* @__PURE__ */ new Set();
+    const bullspamPress = (src) => {
+      bullspamHeld.add(src);
+      combat.startBullspam();
+    };
+    const bullspamRelease = (src) => {
+      if (!bullspamHeld.delete(src)) return;
+      if (bullspamHeld.size === 0) combat.stopBullspam();
+    };
     const triggerBindDown = (code, isRepeat) => {
       state.flags.lastInputTime = Date.now();
       const kb = settings.keybinds;
@@ -8511,7 +8633,7 @@ _(truncated)_` : rawBody;
       if (code === "Space" && settings.combat.bullspam && !settings.combat.legitMode) {
         const trig = settings.combat.bullspamTrigger || "space";
         if (trig === "space" || trig === "both") {
-          combat.startBullspam();
+          bullspamPress("space");
           return true;
         }
       }
@@ -8607,7 +8729,7 @@ _(truncated)_` : rawBody;
     };
     const triggerBindUp = (code) => {
       if (code === "Space") {
-        combat.stopBullspam();
+        bullspamRelease("space");
       }
       const kb = settings.keybinds;
       let placedMacro = false;
@@ -8662,20 +8784,11 @@ _(truncated)_` : rawBody;
         state.flags.lastInputTime = Date.now();
       });
       const isScrollableUiTarget = (e) => {
-        const uiIds = /* @__PURE__ */ new Set([
-          "hat-menu",
-          "hat_menu_content",
-          "clan-menu",
-          "clan-menu-content",
-          "shop",
-          "pop-ui",
-          "chat-wrapper",
-          "thalor-ui-host"
-        ]);
         const path = typeof e.composedPath === "function" ? e.composedPath() : [];
+        if (isInteractiveUiPath(path)) return true;
         for (const node of path) {
           if (!(node instanceof HTMLElement)) continue;
-          if (node.id && uiIds.has(node.id)) return true;
+          if (node.id === "game-canvas") return false;
           if (node.scrollHeight > node.clientHeight + 2) {
             const ov = window.getComputedStyle(node).overflowY;
             if (ov === "auto" || ov === "scroll" || ov === "overlay") return true;
@@ -8694,6 +8807,7 @@ _(truncated)_` : rawBody;
         { passive: true }
       );
       const cleanupInputs = () => {
+        bullspamHeld.clear();
         combat.stopAllMacros();
         if (state.flags.fastBreaking) {
           state.flags.fastBreaking = false;
@@ -8753,11 +8867,10 @@ _(truncated)_` : rawBody;
           return;
         }
         if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {
-          const path = e.composedPath ? e.composedPath() : [];
-          const overUi = path.some((n) => n instanceof HTMLElement && n.id === "thalor-ui-host");
+          const overUi = isInteractiveUiPath(e.composedPath ? e.composedPath() : []);
           const trig = settings.combat.bullspamTrigger || "space";
           if (!overUi && (trig === "lmb" || trig === "both")) {
-            combat.startBullspam();
+            bullspamPress("lmb");
           }
         }
         if (e.button !== 0) {
@@ -8767,7 +8880,7 @@ _(truncated)_` : rawBody;
       window.addEventListener("mouseup", (e) => {
         if (e.button === 0) {
           state.keysDown.lmb = false;
-          combat.stopBullspam();
+          bullspamRelease("lmb");
         }
         if (e.button === 2) state.keysDown.rmb = false;
         if (e.button !== 0) {

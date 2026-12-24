@@ -25,6 +25,7 @@ import {
   formatKey,
   loadProfile,
   saveProfile,
+  sanitizeSettings,
   type PresetName,
   type ThalorSettings,
 } from "./settings.js";
@@ -1713,10 +1714,12 @@ export class ThalorUI {
       reader.onload = () => {
         try {
           const imported = JSON.parse(String(reader.result));
-          const merged = deepMerge(
-            cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>,
-            imported,
-          ) as unknown as ThalorSettings;
+          const merged = sanitizeSettings(
+            deepMerge(
+              cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, unknown>,
+              imported,
+            ) as unknown as ThalorSettings,
+          );
           this.replaceSettings(merged);
           this.persistSettings();
           this.applyTheme();

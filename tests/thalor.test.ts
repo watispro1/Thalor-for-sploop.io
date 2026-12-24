@@ -23,7 +23,9 @@ import {
   formatKey,
   loadProfile,
   saveProfile,
+  sanitizeSettings,
 } from "../src/settings.js";
+import { isInteractiveUiPath } from "../src/dom-utils.js";
 
 function buildMoveUpdatePacket(
   entities: Array<{
@@ -1342,5 +1344,121 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(state.chatLog.length).toBe(2);
     expect(state.chatLog[1]?.isSelf).toBe(true);
     expect(state.chatLog[1]?.text).toBe("yo");
+  });
+
+  it("v2.11.0: sanitizes corrupted/imported settings (types, ranges, enums)", () => {
+    const bad = cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, Record<string, unknown>>;
+    bad.combat!.placementCps = 9999;
+    bad.combat!.autoHealDelay = "abc";
+    bad.combat!.healMode = "nope";
+    bad.combat!.autoHeal = "yes";
+    bad.combat!.bullspamTrigger = 7;
+    bad.misc!.autoChatMessages = "oops";
+    bad.misc!.maxPps = -5;
+    bad.visuals!.hudPos = null;
+    const fixed = sanitizeSettings(bad as unknown as ReturnType<typeof cloneSettings<typeof DEFAULT_SETTINGS>>);
+    expect(fixed.combat.placementCps).toBe(60);
+    expect(fixed.combat.autoHealDelay).toBe(DEFAULT_SETTINGS.combat.autoHealDelay);
+    expect(fixed.combat.healMode).toBe("hybrid");
+    expect(fixed.combat.autoHeal).toBe(DEFAULT_SETTINGS.combat.autoHeal);
+    expect(fixed.combat.bullspamTrigger).toBe("space");
+    expect(Array.isArray(fixed.misc.autoChatMessages)).toBe(true);
+    expect(fixed.misc.autoChatMessages.length).toBe(4);
+    expect(fixed.misc.maxPps).toBe(60);
+    expect(fixed.visuals.hudPos).toEqual({ x: 14, y: 14 });
+    // Valid settings are left untouched
+    const ok = sanitizeSettings(cloneSettings(DEFAULT_SETTINGS));
+    expect(ok).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it("v2.11.0: UI click detection only treats the game canvas as the game", () => {
+    const canvas = document.createElement("canvas");
+    canvas.id = "game-canvas";
+    const btn = document.createElement("button");
+    const shop = document.createElement("div");
+    shop.id = "hat-menu";
+    const inner = document.createElement("div");
+    shop.appendChild(inner);
+    const host = document.createElement("div");
+    host.id = "thalor-shadow-host";
+
+    expect(isInteractiveUiPath([canvas, document.body])).toBe(false);
+    expect(isInteractiveUiPath([btn, document.body])).toBe(true);
+    expect(isInteractiveUiPath([inner, shop, document.body])).toBe(true);
+    expect(isInteractiveUiPath([host, document.body])).toBe(true);
+    expect(isInteractiveUiPath([canvas, shop])).toBe(false);
+  });
+
+  it("v2.11.0: bullspam hands the weapon back on stop, stopAllMacros stops it, aimbot is throttled", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.antiBoost = false;
+    settings.combat.autoMill = false;
+    settings.combat.autoBreakMyObj = false;
+    settings.combat.naginataSync = false;
+    settings.combat.musketSync = false;
+    settings.combat.autoImmunity = false;
+    settings.combat.bullspam = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 4; // Musket
+    state.mainWeapon = ItemType.SECONDARY;
+
+    // Bullspam swings with PRIMARY, then hands the hotbar back to the Musket on stop
+    combat.startBullspam();
+    vi.advanceTimersByTime(100);
+    sent.length = 0;
+    combat.stopBullspam();
+    expect(sent.some((p) => p[0] === ClientPacket.STOP_ATTACK)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
+
+    // stopAllMacros (blur / tab hidden) fully stops bullspam: no more attacks afterwards
+    combat.startBullspam();
+    vi.advanceTimersByTime(100);
+    combat.stopAllMacros();
+    sent.length = 0;
+    vi.advanceTimersByTime(400);
+    expect(sent.filter((p) => p[0] === ClientPacket.ATTACK).length).toBe(0);
+
+    // Aimbot only re-sends ANGLE when aim actually moved
+    settings.combat.bullspam = false;
+    settings.combat.aimbot = true;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1500, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    sent.length = 0;
+    combat.tick();
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.ANGLE).length).toBe(1);
+    state.nearestEnemy = { ...state.nearestEnemy, y: 5300 };
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.ANGLE).length).toBe(2);
+    vi.useRealTimers();
   });
 });
