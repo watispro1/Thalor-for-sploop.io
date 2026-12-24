@@ -940,7 +940,7 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(state.entities.has(1001)).toBe(true);
   });
 
-  it("v2.5.1: survives sustained hit-spam instead of starving behind the shame gap", () => {
+  it("v2.5.1: waits >1 server tick before healing during hit-spam (no same-tick shame)", () => {
     vi.useFakeTimers();
     const api = createSploopAPI({ autoMountUi: false });
     const state = createInitialState();
@@ -964,17 +964,13 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
 
     state.player.alive = true;
     state.player.health = 50;
-    // Hit 1
     state.flags.lastDamageAt = performance.now();
     combat.tick();
-    // Hit 2 lands 80ms later (inside 140ms shame gap) and again every 80ms
-    vi.advanceTimersByTime(80);
-    state.flags.lastDamageAt = performance.now();
-    combat.tick();
-    vi.advanceTimersByTime(80);
-    state.flags.lastDamageAt = performance.now();
-    combat.tick();
+    // Same tick (0ms) MUST NOT heal
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD).length).toBe(0);
 
+    // After >1 server tick (160ms), heal fires cleanly
+    vi.advanceTimersByTime(160);
     const heals = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD).length;
     expect(heals).toBeGreaterThanOrEqual(1);
     state.player.health = 100;
@@ -1105,9 +1101,12 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     state.flags.lastDamageAt = -10000;
     combat.tick(); // establish lastTickHp = 100
 
-    // Big 40-dmg hit in a single tick triggers immediate safe burst heal
+    // Big 40-dmg hit in a single tick MUST NOT eat at 0ms (same tick = shame!),
+    // and MUST eat after >1 server tick (135ms)
     state.player.health = 60;
     combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(false);
+    vi.advanceTimersByTime(140);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
 
     // Enter trap with close enemy, then trap breaks -> drops 1 escape trap

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.7.0
+// @version      2.7.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.7.0";
+  var VERSION = "2.7.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.7.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed same-tick healing shame: added hard 1-tick anti-shame floor (TICK_SHAME_MS = 115ms) across Hybrid and Safe modes; big-hit burst heal now schedules after >1 server tick instead of 0ms inside tick()",
+        "Added velocity-predicted aim to Auto Turret placement so turrets lead moving enemies",
+        "Guarded Spike Insta and Spike Circle hotkeys so they never fire while trapped in an enemy trap"
+      ]
+    },
     {
       version: "2.7.0",
       date: "2026-12-24",
@@ -4759,10 +4768,11 @@
       return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
     }
     /**
-     * Sploop shame rule: eating within ~120ms (server-side) of taking damage adds a shame point and
-     * enough shame gives you the Clown hat. We wait SHAME_GAP_MS after the last hit (latency margin included).
+     * Sploop shame rule: eating within 1 server tick (~100-115ms) of taking damage triggers a shame point.
+     * Keep SHAME_GAP_MS = 140ms (safe) and TICK_SHAME_MS = 115ms (hard 1-tick floor when antiClownHeal is ON).
      */
     static SHAME_GAP_MS = 140;
+    static TICK_SHAME_MS = 115;
     shameEstimate = 0;
     lastShameDecayAt = 0;
     lastRecordedDmgAt = 0;
@@ -4826,10 +4836,10 @@
         wait = Math.max(wait, this.recentHealTimes[0] + 1050 - now);
       }
       const sinceDmg = now - this.state.flags.lastDamageAt;
-      const hitSpam = this.recentDamageTimes.length >= 2;
-      const emergency = this.shameEstimate < 4 && (mode === "hybrid" ? this.state.player.health <= 58 || hitSpam && this.state.player.health <= 72 : this.state.player.health <= 45 || this.state.player.health <= 30 || hitSpam && this.state.player.health <= 60);
-      if (sinceDmg < _CombatEngine.SHAME_GAP_MS && !emergency) {
-        wait = Math.max(wait, _CombatEngine.SHAME_GAP_MS - sinceDmg);
+      const hardFloor = mode === "hybrid" ? _CombatEngine.TICK_SHAME_MS : _CombatEngine.SHAME_GAP_MS;
+      const criticalEmergency = this.state.player.health <= 25 && this.shameEstimate < 3;
+      if (sinceDmg < hardFloor && !criticalEmergency) {
+        wait = Math.max(wait, hardFloor - sinceDmg);
       }
       return wait;
     }
@@ -4863,7 +4873,7 @@
       const mode0 = settings0.combat.healMode || "hybrid";
       const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
       const urgentHitSpam = hp0 <= 42 && this.isUnderHitSpam(now0) && !settings0.combat.legitMode;
-      const initialDelay = urgentHitSpam ? Math.floor(25 + Math.random() * 25) : settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : mode0 === "lovey" ? this.getLoveyHealDelay(hp0) : mode0 === "hybrid" ? Math.max(60, this.getLoveyHealDelay(hp0) + Math.floor(Math.random() * 24)) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
+      const initialDelay = settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : mode0 === "lovey" && !settings0.combat.antiClownHeal ? this.getLoveyHealDelay(hp0) : urgentHitSpam && !settings0.combat.antiClownHeal ? Math.floor(25 + Math.random() * 25) : mode0 === "hybrid" ? Math.max(_CombatEngine.TICK_SHAME_MS, this.getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22)) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(_CombatEngine.TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28) : Math.floor(70 + Math.random() * 25);
       const step = () => {
         try {
           const settings = this.getSettings();
@@ -5214,7 +5224,12 @@
         }, 420);
       }
       if (!antiSyncFired && bigHit && !isLegit && settings.combat.autoHeal && (settings.combat.healMode || "hybrid") !== "safe") {
-        this.performSafeHeal();
+        const waitMs = settings.combat.healMode === "lovey" && !settings.combat.antiClownHeal ? this.getLoveyHealDelay(hp) : Math.max(_CombatEngine.TICK_SHAME_MS + 5, this.getLoveyHealDelay(hp));
+        setTimeout(() => {
+          if (this.state.player.alive && this.state.player.health <= 95) {
+            this.performSafeHeal();
+          }
+        }, waitMs);
       }
       if (isLegit) {
         if (settings.combat.legitAutoHeal && hp <= 65) {
@@ -5345,7 +5360,8 @@
         }
       }
       if (settings.combat.autoTurret && enemy && hp >= 70 && nearDist <= 300 && !this.state.flags.autoTurretCooldown) {
-        const angle = this.findFreePlacementAngle(origin, nearAngle, 0.9);
+        const pred = predictTargetPosition(this.state.player, enemy, 26);
+        const angle = this.findFreePlacementAngle(origin, origin.angleTo(pred), 0.9);
         if (angle !== null) {
           this.state.flags.autoTurretCooldown = true;
           this.lockAction(150);
@@ -5416,7 +5432,7 @@
     }
     executeSpikeInsta() {
       const settings = this.getSettings();
-      if (settings.combat.legitMode || !this.state.player.alive) return;
+      if (settings.combat.legitMode || !this.state.player.alive || this.isTrapped()) return;
       this.lockAction(220);
       this.notifyManualHatEquip(600);
       const dir = computeAimAngle(this.state, settings, this.state.nearestEnemy, 35);
@@ -5432,7 +5448,7 @@
     }
     executeSpikeCircle() {
       const settings = this.getSettings();
-      if (settings.combat.legitMode || !this.state.player.alive) return;
+      if (settings.combat.legitMode || !this.state.player.alive || this.isTrapped()) return;
       this.lockAction(220);
       const base = this.state.nearestEnemy ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x) : this.state.mouse.angle;
       const offsets = [0, Math.PI / 2, Math.PI, Math.PI * 3 / 2];

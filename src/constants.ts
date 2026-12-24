@@ -1,4 +1,4 @@
-export const VERSION = "2.7.0";
+export const VERSION = "2.7.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.7.1",
+    date: "2026-12-24",
+    changes: [
+      "Fixed same-tick healing shame: added hard 1-tick anti-shame floor (TICK_SHAME_MS = 115ms) across Hybrid and Safe modes; big-hit burst heal now schedules after >1 server tick instead of 0ms inside tick()",
+      "Added velocity-predicted aim to Auto Turret placement so turrets lead moving enemies",
+      "Guarded Spike Insta and Spike Circle hotkeys so they never fire while trapped in an enemy trap",
+    ],
+  },
   {
     version: "2.7.0",
     date: "2026-12-24",

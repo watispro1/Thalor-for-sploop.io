@@ -4,6 +4,17 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.1] - 2026-12-24
+
+### Fixed
+- **Same-tick healing shame**: Added a hard 1-server-tick anti-shame floor (`TICK_SHAME_MS = 115ms`) when **Anti-Clown Heal Guard** is ON (only waived at `HP <= 25` while shame budget allows). Big-hit burst heal now schedules after `>1` server tick instead of firing at `0ms` inside `tick()`.
+- **Trap-safe hotkeys**: `executeSpikeInsta()` and `executeSpikeCircle()` now bail out while trapped so they never interrupt Auto Break.
+
+### Improved
+- **Predictive Auto Turret**: Auto Turret now uses `predictTargetPosition()` to lead moving enemies.
+
+---
+
 ## [2.7.0] - 2026-12-24
 
 ### Changed

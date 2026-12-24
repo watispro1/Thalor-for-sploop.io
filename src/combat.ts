@@ -111,10 +111,11 @@ export class CombatEngine {
   }
 
   /**
-   * Sploop shame rule: eating within ~120ms (server-side) of taking damage adds a shame point and
-   * enough shame gives you the Clown hat. We wait SHAME_GAP_MS after the last hit (latency margin included).
+   * Sploop shame rule: eating within 1 server tick (~100-115ms) of taking damage triggers a shame point.
+   * Keep SHAME_GAP_MS = 140ms (safe) and TICK_SHAME_MS = 115ms (hard 1-tick floor when antiClownHeal is ON).
    */
   static readonly SHAME_GAP_MS = 140;
+  static readonly TICK_SHAME_MS = 115;
   private shameEstimate = 0;
   private lastShameDecayAt = 0;
   private lastRecordedDmgAt = 0;
@@ -190,19 +191,13 @@ export class CombatEngine {
     if (this.recentHealTimes.length >= 4) {
       wait = Math.max(wait, this.recentHealTimes[0]! + 1050 - now);
     }
-    // Shame gap after the most recent damage.
-    // Hybrid mode waives it when dying to hit-spam or heavy damage; Safe mode keeps it stricter.
+    // Never eat within 1 server tick (~115ms) of taking damage when Anti-Clown is ON.
+    // Waived only at true 1-hit death range (HP <= 25) while shame budget allows.
     const sinceDmg = now - this.state.flags.lastDamageAt;
-    const hitSpam = this.recentDamageTimes.length >= 2;
-    const emergency =
-      this.shameEstimate < 4 &&
-      (mode === "hybrid"
-        ? this.state.player.health <= 58 || (hitSpam && this.state.player.health <= 72)
-        : this.state.player.health <= 45 ||
-          this.state.player.health <= 30 ||
-          (hitSpam && this.state.player.health <= 60));
-    if (sinceDmg < CombatEngine.SHAME_GAP_MS && !emergency) {
-      wait = Math.max(wait, CombatEngine.SHAME_GAP_MS - sinceDmg);
+    const hardFloor = mode === "hybrid" ? CombatEngine.TICK_SHAME_MS : CombatEngine.SHAME_GAP_MS;
+    const criticalEmergency = this.state.player.health <= 25 && this.shameEstimate < 3;
+    if (sinceDmg < hardFloor && !criticalEmergency) {
+      wait = Math.max(wait, hardFloor - sinceDmg);
     }
     return wait;
   }
@@ -240,18 +235,19 @@ export class CombatEngine {
     const mode0 = settings0.combat.healMode || "hybrid";
     const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
     const urgentHitSpam = hp0 <= 42 && this.isUnderHitSpam(now0) && !settings0.combat.legitMode;
-    // Hybrid & Lovey use Lovey Mod's damage-scaled speed curve; Safe uses conservative humanized delay
-    const initialDelay = urgentHitSpam
-      ? Math.floor(25 + Math.random() * 25)
-      : settings0.combat.legitMode
+    // Never eat at 0ms (same tick = instant shame!) when antiClownHeal is ON
+    const initialDelay =
+      settings0.combat.legitMode
         ? Math.floor(130 + Math.random() * 80)
-        : mode0 === "lovey"
+        : mode0 === "lovey" && !settings0.combat.antiClownHeal
           ? this.getLoveyHealDelay(hp0)
-          : mode0 === "hybrid"
-            ? Math.max(60, this.getLoveyHealDelay(hp0) + Math.floor(Math.random() * 24))
-            : settings0.combat.antiClownHeal
-              ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32)
-              : Math.floor(70 + Math.random() * 25);
+          : urgentHitSpam && !settings0.combat.antiClownHeal
+            ? Math.floor(25 + Math.random() * 25)
+            : mode0 === "hybrid"
+              ? Math.max(CombatEngine.TICK_SHAME_MS, this.getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22))
+              : settings0.combat.antiClownHeal
+                ? Math.floor((hp0 < 40 ? Math.max(CombatEngine.TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28)
+                : Math.floor(70 + Math.random() * 25);
 
     const step = () => {
       try {
@@ -710,9 +706,17 @@ export class CombatEngine {
       }, 420);
     }
 
-    // Immediate big-hit burst heal when Anti-Sync didn't already fire this tick
+    // Never eat on the same tick (0ms) that damage appeared — schedule after >1 server tick to avoid shame
     if (!antiSyncFired && bigHit && !isLegit && settings.combat.autoHeal && (settings.combat.healMode || "hybrid") !== "safe") {
-      this.performSafeHeal();
+      const waitMs =
+        settings.combat.healMode === "lovey" && !settings.combat.antiClownHeal
+          ? this.getLoveyHealDelay(hp)
+          : Math.max(CombatEngine.TICK_SHAME_MS + 5, this.getLoveyHealDelay(hp));
+      setTimeout(() => {
+        if (this.state.player.alive && this.state.player.health <= 95) {
+          this.performSafeHeal();
+        }
+      }, waitMs);
     }
 
     if (isLegit) {
@@ -907,7 +911,8 @@ export class CombatEngine {
       nearDist <= 300 &&
       !this.state.flags.autoTurretCooldown
     ) {
-      const angle = this.findFreePlacementAngle(origin, nearAngle, 0.9);
+      const pred = predictTargetPosition(this.state.player, enemy, 26);
+      const angle = this.findFreePlacementAngle(origin, origin.angleTo(pred), 0.9);
       if (angle !== null) {
         this.state.flags.autoTurretCooldown = true;
         this.lockAction(150);
@@ -991,7 +996,7 @@ export class CombatEngine {
 
   executeSpikeInsta(): void {
     const settings = this.getSettings();
-    if (settings.combat.legitMode || !this.state.player.alive) return;
+    if (settings.combat.legitMode || !this.state.player.alive || this.isTrapped()) return;
     this.lockAction(220);
     this.notifyManualHatEquip(600);
     const dir = computeAimAngle(this.state, settings, this.state.nearestEnemy, 35);
@@ -1008,7 +1013,7 @@ export class CombatEngine {
 
   executeSpikeCircle(): void {
     const settings = this.getSettings();
-    if (settings.combat.legitMode || !this.state.player.alive) return;
+    if (settings.combat.legitMode || !this.state.player.alive || this.isTrapped()) return;
     this.lockAction(220);
     const base = this.state.nearestEnemy
       ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x)
