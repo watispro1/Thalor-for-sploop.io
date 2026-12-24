@@ -4,6 +4,40 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-24
+
+A ground-up rework of the menu, HUD and settings system. Combat, protocol and multibox behaviour are unchanged: same settings, same defaults.
+
+### Added — menu
+- **New modular menu** (`src/ui/`, replacing the 2,000-line `ui.ts`): draggable, resizable window that remembers its position/size; sidebar tabs with icons and sections; grouped setting cards; smooth open/close and tab transitions.
+- **Descriptions everywhere**: every setting shows a one-line description (or a tooltip in Compact Mode), dims when the feature it depends on is off, and gets a reset-to-default button once modified.
+- **Search that jumps**: highlighted matches, tab › group breadcrumbs and current values in the results; `Enter` scrolls to and flashes the setting. Keybinds are searchable.
+- **Favorites**: pin any setting or keybind (☆ or `P`) to a Favorites tab.
+- **Interface tab**: Menu Scale (0.6×–1.4×), Compact Mode, Show Descriptions, Animations, and a keyboard-shortcut cheat sheet.
+- **Keyboard navigation**: `/` / `Ctrl+F` search, arrows to move and adjust, `Enter`/`Space` to toggle, `P` to pin, `PgUp`/`PgDn` and `Alt+1…9` for tabs; `Esc` clears the search before closing.
+- **Keybind UX**: conflict highlighting with a tooltip naming the clash, an unbind button, and clicking the binding again cancels (left click is never bound by accident).
+- **Profiles tab**: unlimited named profiles — create, load, overwrite, rename, duplicate, delete, per-profile export, import as profile or import & apply. Loading keeps your interface prefs. `//profile` accepts a name or number.
+- **Multibox panel** (UI only): plain-language connection status, linked-tab list, and setup steps.
+
+### Added — HUD
+- Redesigned **Status HUD** (metric tiles, coordinates line, cooldown bar), **Target HUD** (HP-coloured bar, distance/weapon/hat chips, Winning/Losing/Tie/Trapped pill), standalone **ArrayList** (longest-first, auto right-align, slide-in) and themed **Keystrokes**.
+- **Layout editor** while the menu is open: drag with snap-to-edges/centre/other-panels guides (`Alt` to place freely), double-click to reset, per-element show/hide and scale (HUD tab), Reset all positions.
+- Radar and "Breaking Trap" pill restyled to match the theme; radar shows its range.
+
+### Changed — settings
+- **Schema-driven settings** (`src/settings/schema.ts`): one definition per setting (label, description, default, range/options, tab, group). `DEFAULT_SETTINGS`, sanitizing and the menu are derived from it.
+- **Versioned migrations** (`configVersion`, now 3): stored settings, profiles and imported files from 2.x upgrade automatically. HUD positions moved from `visuals.hudPos/targetPos` to the new `hud` section; legacy `profile_1..3` slots become "Slot 1..3".
+- Unknown theme ids now fall back to the default theme when loading.
+
+### Code quality
+- Split UI into small modules (components, panels, hud, window, search, theme, tooltip, toast); removed dead code; enabled `noUnusedLocals`, `noUnusedParameters`, `noFallthroughCasesInSwitch` and `noImplicitOverride`.
+- New Vitest suites for the settings schema, migrations, profiles, search, geometry/snapping, components, keybind capture and a mounted-menu integration test (82 tests total).
+
+### Fixed
+- **CI**: `package-lock.json` linked `sploop.io-api` to a local `../sploop.io-api` folder, so `npm ci` failed on GitHub Actions. It now resolves from the npm registry.
+
+---
+
 ## [2.12.1] - 2026-12-24
 
 ### Fixed

@@ -12,16 +12,15 @@ import {
 } from "./protocol.js";
 import {
   applyPreset,
-  formatKey,
-  loadProfile,
   loadSettings,
+  ProfileStore,
   resetSettings,
   saveSettings,
   type PresetName,
   type ThalorSettings,
-} from "./settings.js";
+} from "./settings/index.js";
 import { isInteractiveUiPath } from "./dom-utils.js";
-import { ThalorUI } from "./ui.js";
+import { ThalorUI } from "./ui/index.js";
 import { checkForUpdates } from "./updater.js";
 
 function isTyping(): boolean {
@@ -55,6 +54,8 @@ function bootstrap(): void {
   if (settings.debug.logPackets) {
     api.debugger.start();
   }
+
+  const profiles = new ProfileStore(api.storage);
 
   let ui!: ThalorUI;
   let combat!: CombatEngine;
@@ -100,6 +101,7 @@ function bootstrap(): void {
     resetAllSettings: () => resetSettings(api.storage),
     protocol,
     multibox,
+    profiles,
     onCheckUpdate: runUpdateCheck,
   });
 
@@ -197,21 +199,20 @@ function bootstrap(): void {
     ui.openTab("bugs");
   };
   const runProfileCmd = (raw?: string) => {
-    const slot = Number(raw) as 1 | 2 | 3;
-    if (slot !== 1 && slot !== 2 && slot !== 3) {
-      notify("warning", "Profile", "Usage: //profile 1 | 2 | 3", 2500);
+    const list = profiles.list();
+    const arg = (raw ?? "").trim();
+    if (!arg) {
+      notify("warning", "Profile", list.length ? `Usage: //profile <name | 1-${list.length}>` : "No profiles yet. Create one in Menu > Profiles.", 3000);
       return;
     }
-    const loaded = loadProfile(api.storage, slot);
-    if (!loaded) {
-      notify("warning", "Profile Empty", `No config saved in Slot ${slot}.`, 2500);
+    const idx = Number(arg);
+    const target = Number.isInteger(idx) && idx >= 1 && idx <= list.length ? list[idx - 1] : profiles.findByName(arg);
+    if (!target) {
+      notify("warning", "Profile", `No profile "${arg}".`, 2500);
       return;
     }
-    settings = loaded;
-    persist();
-    ui.applyTheme();
-    ui.syncAllUi();
-    notify("info", "Profile Loaded", `Switched to config Slot ${slot}.`, 2200);
+    ui.applySettings(profiles.load(target.id, settings));
+    notify("info", "Profile Loaded", `Switched to "${target.name}".`, 2200);
   };
   const runStatusCmd = () => {
     const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
@@ -229,7 +230,7 @@ function bootstrap(): void {
   api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
   api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
   api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
-  api.commands.register({ name: "profile", permission: "self", description: "Load config profile 1-3", handler: ([a]) => runProfileCmd(a) });
+  api.commands.register({ name: "profile", permission: "self", description: "Load a profile by name or number", handler: ([a]) => runProfileCmd(a) });
   api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
@@ -278,7 +279,7 @@ function bootstrap(): void {
     state.flags.lastInputTime = Date.now();
     const kb = settings.keybinds;
     if (code === kb.toggleMenu && !isRepeat) {
-      ui.toggleMenu();
+      ui.handleToggleMenuKey();
       return true;
     }
     if (state.menuOpen || isTyping()) return false;
@@ -451,16 +452,10 @@ function bootstrap(): void {
       if (e.code === "KeyS") state.keysDown.s = true;
       if (e.code === "KeyD") state.keysDown.d = true;
 
-      if (ui.rebindingButton) {
+      if (ui.isCapturingKey) {
         e.preventDefault();
         e.stopPropagation();
-        const keyName = ui.rebindingButton.dataset.keybind!;
-        const newCode = e.code === "Backspace" ? "" : e.code;
-        settings.keybinds[keyName] = newCode;
-        persist();
-        ui.rebindingButton.classList.remove("listening");
-        ui.rebindingButton.textContent = formatKey(newCode);
-        ui.rebindingButton = null;
+        ui.handleCaptureKey(e.code);
         return;
       }
       if (triggerBindDown(e.code, e.repeat)) {
@@ -479,18 +474,11 @@ function bootstrap(): void {
     window.addEventListener("mousedown", (e) => {
       if (e.button === 0) state.keysDown.lmb = true;
       if (e.button === 2) state.keysDown.rmb = true;
-      if (ui.rebindingButton) {
-        const path = e.composedPath ? e.composedPath() : [];
-        if (e.button === 0 && path.includes(ui.rebindingButton)) return;
-        e.preventDefault();
-        e.stopPropagation();
-        const keyName = ui.rebindingButton.dataset.keybind!;
-        const newCode = `Mouse${e.button}`;
-        settings.keybinds[keyName] = newCode;
-        persist();
-        ui.rebindingButton.classList.remove("listening");
-        ui.rebindingButton.textContent = formatKey(newCode);
-        ui.rebindingButton = null;
+      if (ui.isCapturingKey) {
+        if (ui.handleCaptureMouse(e.button, e.composedPath ? e.composedPath() : [])) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
         return;
       }
       if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {

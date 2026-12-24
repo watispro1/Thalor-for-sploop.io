@@ -1,4 +1,4 @@
-export const VERSION = "2.12.1";
+export const VERSION = "3.0.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,26 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "3.0.0",
+    date: "2026-12-24",
+    changes: [
+      "Brand-new menu: draggable, resizable window that remembers its position and size, sidebar tabs with icons, grouped setting cards, smooth open/close and tab animations",
+      "Every setting now has a short description (inline, or as a tooltip in Compact Mode) and a reset-to-default button when changed",
+      "Search jumps straight to a setting: matches are highlighted, results show the tab and current value, and Enter scrolls to and flashes the setting",
+      "Favorites: pin any setting or keybind with the star (or P) and find them all on the Favorites tab",
+      "New Interface tab: Menu Scale for small or large screens, Compact Mode, descriptions and animations toggles, plus a keyboard-shortcut cheat sheet",
+      "Full keyboard navigation: / or Ctrl+F to search, arrows to move and adjust, Enter/Space to toggle, PgUp/PgDn or Alt+1-9 to switch tabs; Esc clears the search before closing",
+      "Keybinds show conflicts, have an unbind button, and LMB no longer gets bound by accident (click the binding again to cancel)",
+      "HUD rework: cleaner Status HUD, Target HUD with HP-coloured bar and info chips, a standalone ArrayList that auto right-aligns, and themed Keystrokes",
+      "HUD layout editor: drag panels while the menu is open with snap-to-edges/centre/each-other guides, double-click to reset, per-element show/hide and scale",
+      "Profiles: unlimited named profiles with create, rename, duplicate, overwrite, delete, per-profile export and import; your old Slot 1-3 profiles are carried over automatically",
+      "Settings are now schema-driven with versioned migrations, so configs, profiles and exported files from older versions upgrade automatically",
+      "Multibox panel redesigned with a clear connection status, linked-tab list and setup steps (UI only, no behaviour changes)",
+      "Radar and trap indicator restyled to match the menu theme",
+      "Fixed CI: package-lock now resolves sploop.io-api from npm instead of a local folder",
+    ],
+  },
   {
     version: "2.12.1",
     date: "2026-12-24",

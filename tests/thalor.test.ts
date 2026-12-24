@@ -15,17 +15,16 @@ import {
 } from "../src/protocol.js";
 import { MultiboxManager } from "../src/multibox.js";
 import { checkForUpdates, compareSemver, parseUserscriptVersion } from "../src/updater.js";
-import { buildBugReportMarkdown, buildGitHubIssueUrl } from "../src/ui.js";
+import { buildBugReportMarkdown, buildGitHubIssueUrl } from "../src/ui/index.js";
 import {
   applyPreset,
   cloneSettings,
   deepMerge,
   DEFAULT_SETTINGS,
   formatKey,
-  loadProfile,
-  saveProfile,
+  ProfileStore,
   sanitizeSettings,
-} from "../src/settings.js";
+} from "../src/settings/index.js";
 import { isInteractiveUiPath } from "../src/dom-utils.js";
 
 function buildMoveUpdatePacket(
@@ -909,11 +908,12 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     const api = createSploopAPI({ autoMountUi: false });
     const state = createInitialState();
     const settings = cloneSettings(DEFAULT_SETTINGS);
-    settings.visuals.theme = "cyber";
-    saveProfile(api.storage, 1, settings);
-    const loaded1 = loadProfile(api.storage, 1);
-    expect(loaded1?.visuals.theme).toBe("cyber");
-    expect(loadProfile(api.storage, 2)).toBeNull();
+    settings.visuals.theme = "cyan";
+    const store = new ProfileStore(api.storage);
+    const p1 = store.create("Slot 1", settings);
+    const loaded1 = store.load(p1.id, cloneSettings(DEFAULT_SETTINGS));
+    expect(loaded1.visuals.theme).toBe("cyan");
+    expect(store.list()).toHaveLength(1);
 
     // Enemy inside ally trap detection
     state.player.id = 42;
@@ -1359,7 +1359,7 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     bad.combat!.bullspamTrigger = 7;
     bad.misc!.autoChatMessages = "oops";
     bad.misc!.maxPps = -5;
-    bad.visuals!.hudPos = null;
+    (bad as Record<string, Record<string, unknown>>).hud!.status = { scale: "big", pos: { x: "a" } };
     const fixed = sanitizeSettings(bad as unknown as ReturnType<typeof cloneSettings<typeof DEFAULT_SETTINGS>>);
     expect(fixed.combat.placementCps).toBe(60);
     expect(fixed.combat.autoHealDelay).toBe(DEFAULT_SETTINGS.combat.autoHealDelay);
@@ -1369,7 +1369,7 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(Array.isArray(fixed.misc.autoChatMessages)).toBe(true);
     expect(fixed.misc.autoChatMessages.length).toBe(4);
     expect(fixed.misc.maxPps).toBe(60);
-    expect(fixed.visuals.hudPos).toEqual({ x: 14, y: 14 });
+    expect(fixed.hud.status).toEqual({ scale: 1, pos: null });
     // Valid settings are left untouched
     const ok = sanitizeSettings(cloneSettings(DEFAULT_SETTINGS));
     expect(ok).toEqual(DEFAULT_SETTINGS);

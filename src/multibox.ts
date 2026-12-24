@@ -1,5 +1,5 @@
 import type { SploopProtocolAdapter, ThalorState } from "./protocol.js";
-import type { ThalorSettings } from "./settings.js";
+import type { ThalorSettings } from "./settings/index.js";
 
 export type MultiboxRole = "master" | "slave";
 

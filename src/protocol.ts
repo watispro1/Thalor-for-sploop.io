@@ -12,7 +12,7 @@ import {
   SERVER_PACKET_NAMES,
   UPGRADE_PATHS,
 } from "./constants.js";
-import type { ThalorSettings } from "./settings.js";
+import type { ThalorSettings } from "./settings/index.js";
 import type { UpdateCheckResult } from "./updater.js";
 
 export interface TrackedEntity {
