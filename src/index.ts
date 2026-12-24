@@ -228,48 +228,60 @@ function bootstrap(): void {
   multibox.syncChannel();
 
   // 8. Unified Keyboard, Mouse & Wheel Input Dispatch
-  const triggerBindDown = (code: string, isRepeat: boolean) => {
+  const triggerBindDown = (code: string, isRepeat: boolean): boolean => {
     state.flags.lastInputTime = Date.now();
     const kb = settings.keybinds;
     if (code === kb.toggleMenu && !isRepeat) {
       ui.toggleMenu();
-      return;
+      return true;
     }
-    if (state.menuOpen || isTyping()) return;
+    if (state.menuOpen || isTyping()) return false;
 
     if (code === kb.primary) {
       state.mainWeapon = ItemType.PRIMARY;
-      return;
+      protocol.selectSlot(ItemType.PRIMARY, true);
+      return true;
     }
     if (code === kb.secondary && hasSecondaryWeapon(state)) {
       state.mainWeapon = ItemType.SECONDARY;
-      return;
+      protocol.selectSlot(ItemType.SECONDARY, true);
+      return true;
     }
 
-    if (code === kb.spike) combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval());
-    if (code === kb.trap) combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval());
-    if (code === kb.windmill) combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval());
-    if (code === kb.wall) combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval());
-    if (code === kb.platform) combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80);
-    if (code === kb.turret) combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120);
-    if (code === kb.spawn) combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150);
-    if (code === kb.heal) combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 80);
+    let handled = false;
+    if (code === kb.spike) { combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval()); handled = true; }
+    if (code === kb.trap) { combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval()); handled = true; }
+    if (code === kb.windmill) { combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval()); handled = true; }
+    if (code === kb.wall) { combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval()); handled = true; }
+    if (code === kb.platform) { combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80); handled = true; }
+    if (code === kb.turret) { combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120); handled = true; }
+    if (code === kb.spawn) { combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150); handled = true; }
+    if (code === kb.heal) { combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 75); handled = true; }
+    if (handled) return true;
 
-    if (isRepeat) return;
+    if (isRepeat) return false;
 
     if (code === kb.fastBreak && !state.flags.fastBreaking) {
       state.flags.fastBreaking = true;
       protocol.equipHat(Hats.DEMOLIST, true);
-      protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY);
+      protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
       protocol.attack(state.mouse.angle);
+      return true;
     }
 
-    if (code === kb.spikeInsta) combat.executeSpikeInsta();
-    if (code === kb.spikeCircle) combat.executeSpikeCircle();
+    if (code === kb.spikeInsta) {
+      combat.executeSpikeInsta();
+      return true;
+    }
+    if (code === kb.spikeCircle) {
+      combat.executeSpikeCircle();
+      return true;
+    }
 
     if (code === kb.autoAttack) {
       state.flags.autoAttackOn = !state.flags.autoAttackOn;
       protocol.autoAttack(state.flags.autoAttackOn);
+      return true;
     }
 
     const hatMap: Array<[string | undefined, number]> = [
@@ -289,9 +301,10 @@ function bootstrap(): void {
     for (const [bind, hatId] of hatMap) {
       if (bind && code === bind) {
         protocol.equipHat(hatId, true);
-        break;
+        return true;
       }
     }
+    return false;
   };
 
   const triggerBindUp = (code: string) => {
@@ -337,6 +350,7 @@ function bootstrap(): void {
       state.keysDown = { w: false, a: false, s: false, d: false, lmb: false, rmb: false };
     });
 
+    // Capture phase so Sploop.io's native listeners never fight or drop Thalor's bound keys
     window.addEventListener("keydown", (e) => {
       if (e.code === "KeyW") state.keysDown.w = true;
       if (e.code === "KeyA") state.keysDown.a = true;
@@ -355,8 +369,10 @@ function bootstrap(): void {
         ui.rebindingButton = null;
         return;
       }
-      triggerBindDown(e.code, e.repeat);
-    });
+      if (triggerBindDown(e.code, e.repeat)) {
+        e.stopImmediatePropagation();
+      }
+    }, true);
 
     window.addEventListener("keyup", (e) => {
       if (e.code === "KeyW") state.keysDown.w = false;
@@ -364,7 +380,7 @@ function bootstrap(): void {
       if (e.code === "KeyS") state.keysDown.s = false;
       if (e.code === "KeyD") state.keysDown.d = false;
       triggerBindUp(e.code);
-    });
+    }, true);
 
     window.addEventListener("mousedown", (e) => {
       if (e.button === 0) state.keysDown.lmb = true;

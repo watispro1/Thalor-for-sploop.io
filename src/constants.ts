@@ -1,4 +1,4 @@
-export const VERSION = "2.3.0";
+export const VERSION = "2.3.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.1",
+    date: "2026-12-24",
+    changes: [
+      "Fixed AutoHeal: switched to a dedicated Dsync-style heal loop (45ms/60ms/110ms/160ms) with clean FOOD placement ([0, 2] -> ATTACK -> STOP_ATTACK -> weapon restore)",
+      "Fixed AutoHats & Hat Hotkeys: equipHat now sends buy+equip ([5, id] x2) when not yet wearing the hat and tracks actual server-confirmed hat state so Auto Scuba, Auto Jungle, Auto Boost, and Auto Break Demolist always equip reliably",
+      "Fixed AutoUpgrade: added full age-by-age upgrade paths (Food, Spike, Trap/Boost, Powermill, Platform, Bed/Turret + Weapons) plus single-choice auto-skip so it upgrades smoothly all the way to max age",
+      "Fixed Keybinds: attached keydown/keyup in capture phase so Sploop.io's native handlers never fight or drop Thalor's macros, hats, or combat keys",
+    ],
+  },
   {
     version: "2.3.0",
     date: "2026-12-24",
@@ -212,11 +222,13 @@ export const WEAPON_NAMES: Record<number, string> = {
   57: "Scythe",
 };
 
+// Full age-by-age Sploop.io upgrade paths (weapons + utility/buildings so every age upgrades smoothly)
+// Common utility IDs: 6=Boost, 8=Platform, 9=Trap, 14=Windmill, 16=Cosy Bed, 19=Powermill, 48=Roof
 export const UPGRADE_PATHS: Record<string, number[]> = {
   none: [],
-  katana_musket: [1, 17, 26, 27, 4],
-  naginata_musket: [2, 28, 26, 27, 4],
-  stick_shield: [3, 13, 11],
+  katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
+  naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
+  stick_shield: [3, 13, 11, 6, 19, 8, 16],
 };
 
 export const RawEntityType = {

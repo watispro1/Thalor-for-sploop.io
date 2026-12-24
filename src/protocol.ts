@@ -591,15 +591,19 @@ export class SploopProtocolAdapter {
   }
 
   equipHat(hatId: number, force = false): boolean {
-    if (!force && this.state.player.currentHat === hatId) return false;
+    if (!force && this.state.player.hat === hatId) return false;
     if (!force && !this.hatReady()) return false;
-    if (this.state.player.currentHat !== hatId) {
-      this.state.player.previousHat = this.state.player.currentHat;
+    if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
+      this.state.player.previousHat = this.state.player.hat;
     }
-    if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA) {
+    if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
       this.state.player.savedHat = hatId;
     }
+    // Sploop.io requires [5, id] once to buy an unowned hat and a second [5, id] to equip it
     this.sendRawBytes([ClientPacket.HAT, hatId]);
+    if (hatId !== Hats.UNEQUIP) {
+      this.sendRawBytes([ClientPacket.HAT, hatId]);
+    }
     this.state.player.currentHat = hatId;
     this.state.player.lastHatEquipTime = performance.now();
     this.multiboxHooks.onHat?.(hatId);
@@ -645,10 +649,9 @@ export class SploopProtocolAdapter {
     };
 
     if (settings.combat.legitMode && settings.combat.placeAssist) {
-      this.restoreWeapon(true);
       this.selectSlot(itemType, true);
       const jitter = (Math.random() - 0.5) * 0.06;
-      const delay = Math.floor(35 + Math.random() * 45);
+      const delay = Math.floor(30 + Math.random() * 40);
       setTimeout(() => {
         this.hit(dir + jitter);
         this.restoreWeapon(true);
@@ -657,9 +660,8 @@ export class SploopProtocolAdapter {
       return;
     }
 
-    // Exact Sploop.io insta-place sequence (matches Dsync Client):
-    // weapon -> SELECT_ITEM(slot) -> ATTACK(angle) -> STOP_ATTACK -> force weapon restore
-    this.restoreWeapon(true);
+    // Clean Sploop.io insta-place sequence:
+    // SELECT_ITEM(slot) -> ATTACK(angle) -> STOP_ATTACK -> force weapon restore
     this.selectSlot(itemType, true);
     this.hit(dir);
     if (
@@ -750,18 +752,20 @@ export class SploopProtocolAdapter {
       }
 
       case ServerPacket.UPGRADE: {
-        // Auto Upgrade Path: if server offers upgrade choices matching user's preferred build, select it
-        const pathIds = UPGRADE_PATHS[settings.misc.autoUpgradePath] || [];
-        if (pathIds.length > 0 && !settings.combat.legitMode) {
+        // Auto Upgrade Path: pick preferred item from offered list, auto-skip single-item bars,
+        // and fallback to offered[0] so the upgrade bar never stalls at early ages
+        const pathKey = settings.misc.autoUpgradePath;
+        if (pathKey !== "none" && !settings.combat.legitMode) {
+          const pathIds = UPGRADE_PATHS[pathKey] || [];
           const offered: number[] = [];
           if (isString && Array.isArray(jsonArr![1])) {
             for (const x of jsonArr![1] as number[]) offered.push(Number(x));
           } else if (bytes) {
             for (let i = 1; i < bytes.length; i++) offered.push(bytes[i]!);
           }
-          const match = offered.find((id) => pathIds.includes(id));
-          if (match !== undefined) {
-            setTimeout(() => this.upgradeItem(match), 120);
+          if (offered.length > 0) {
+            const match = offered.find((id) => pathIds.includes(id)) ?? offered[0]!;
+            setTimeout(() => this.upgradeItem(match), 90);
           }
         }
         break;

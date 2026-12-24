@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSploopAPI } from "sploop.io-api";
 import { ClientPacket, Hats, ItemType, RawEntityType, ServerPacket } from "../src/constants.js";
-import { predictTargetPosition } from "../src/combat.js";
+import { CombatEngine, predictTargetPosition } from "../src/combat.js";
 import {
   createInitialState,
   decodeAngle8,
@@ -98,15 +98,34 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.selectSlot(ItemType.SECONDARY);
     expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
 
-    // Placing a spike must send weapon -> SELECT_ITEM(4) -> ATTACK -> STOP_ATTACK -> force weapon restore
+    // Placing a spike must send SELECT_ITEM(4) -> ATTACK -> STOP_ATTACK -> force weapon restore
     sent.length = 0;
     state.player.weapon = 17;
     adapter.place(ItemType.SPIKE, 0);
-    expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
-    expect(Array.from(sent[1]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.SPIKE]);
-    expect(sent[2]![0]).toBe(ClientPacket.ATTACK);
-    expect(Array.from(sent[3]!)).toEqual([ClientPacket.STOP_ATTACK]);
-    expect(Array.from(sent[4]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+    expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.SPIKE]);
+    expect(sent[1]![0]).toBe(ClientPacket.ATTACK);
+    expect(Array.from(sent[2]!)).toEqual([ClientPacket.STOP_ATTACK]);
+    expect(Array.from(sent[3]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+
+    // equipHat sends buy+equip ([5, id] x2)
+    sent.length = 0;
+    adapter.equipHat(Hats.BERSERKER, true);
+    expect(Array.from(sent[0]!)).toEqual([ClientPacket.HAT, Hats.BERSERKER]);
+    expect(Array.from(sent[1]!)).toEqual([ClientPacket.HAT, Hats.BERSERKER]);
+
+    // AutoHeal loop fires FOOD immediately when HP drops below 100
+    sent.length = 0;
+    state.player.alive = true;
+    state.player.health = 60;
+    const combat = new CombatEngine({
+      state,
+      getSettings: () => settings,
+      protocol: adapter,
+      notify: () => {},
+    });
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
+    state.player.health = 100; // stop loop cleanly
 
     // Insta-placing works on balanced and rage presets too
     for (const preset of ["balanced", "rage"] as const) {

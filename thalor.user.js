@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.3.0
+// @version      2.3.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,20 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.3.0";
+  var VERSION = "2.3.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.3.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed AutoHeal: switched to a dedicated Dsync-style heal loop (45ms/60ms/110ms/160ms) with clean FOOD placement ([0, 2] -> ATTACK -> STOP_ATTACK -> weapon restore)",
+        "Fixed AutoHats & Hat Hotkeys: equipHat now sends buy+equip ([5, id] x2) when not yet wearing the hat and tracks actual server-confirmed hat state so Auto Scuba, Auto Jungle, Auto Boost, and Auto Break Demolist always equip reliably",
+        "Fixed AutoUpgrade: added full age-by-age upgrade paths (Food, Spike, Trap/Boost, Powermill, Platform, Bed/Turret + Weapons) plus single-choice auto-skip so it upgrades smoothly all the way to max age",
+        "Fixed Keybinds: attached keydown/keyup in capture phase so Sploop.io's native handlers never fight or drop Thalor's macros, hats, or combat keys"
+      ]
+    },
     {
       version: "2.3.0",
       date: "2026-12-24",
@@ -3662,9 +3672,9 @@
   };
   var UPGRADE_PATHS = {
     none: [],
-    katana_musket: [1, 17, 26, 27, 4],
-    naginata_musket: [2, 28, 26, 27, 4],
-    stick_shield: [3, 13, 11]
+    katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
+    naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
+    stick_shield: [3, 13, 11, 6, 19, 8, 16]
   };
   var RawEntityType = {
     PLAYER: 0,
@@ -4068,15 +4078,18 @@
       return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
     }
     equipHat(hatId, force = false) {
-      if (!force && this.state.player.currentHat === hatId) return false;
+      if (!force && this.state.player.hat === hatId) return false;
       if (!force && !this.hatReady()) return false;
-      if (this.state.player.currentHat !== hatId) {
-        this.state.player.previousHat = this.state.player.currentHat;
+      if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
+        this.state.player.previousHat = this.state.player.hat;
       }
-      if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA) {
+      if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
         this.state.player.savedHat = hatId;
       }
       this.sendRawBytes([ClientPacket.HAT, hatId]);
+      if (hatId !== Hats.UNEQUIP) {
+        this.sendRawBytes([ClientPacket.HAT, hatId]);
+      }
       this.state.player.currentHat = hatId;
       this.state.player.lastHatEquipTime = performance.now();
       this.multiboxHooks.onHat?.(hatId);
@@ -4108,10 +4121,9 @@
         this.state.stats.cps = pruneTimestamps(this.state.stats.cpsTimestamps);
       };
       if (settings.combat.legitMode && settings.combat.placeAssist) {
-        this.restoreWeapon(true);
         this.selectSlot(itemType, true);
         const jitter = (Math.random() - 0.5) * 0.06;
-        const delay = Math.floor(35 + Math.random() * 45);
+        const delay = Math.floor(30 + Math.random() * 40);
         setTimeout(() => {
           this.hit(dir + jitter);
           this.restoreWeapon(true);
@@ -4119,7 +4131,6 @@
         }, delay);
         return;
       }
-      this.restoreWeapon(true);
       this.selectSlot(itemType, true);
       this.hit(dir);
       if (!settings.combat.legitMode && settings.combat.placementMode === "double" && (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)) {
@@ -4197,17 +4208,18 @@
           break;
         }
         case ServerPacket.UPGRADE: {
-          const pathIds = UPGRADE_PATHS[settings.misc.autoUpgradePath] || [];
-          if (pathIds.length > 0 && !settings.combat.legitMode) {
+          const pathKey = settings.misc.autoUpgradePath;
+          if (pathKey !== "none" && !settings.combat.legitMode) {
+            const pathIds = UPGRADE_PATHS[pathKey] || [];
             const offered = [];
             if (isString && Array.isArray(jsonArr[1])) {
               for (const x of jsonArr[1]) offered.push(Number(x));
             } else if (bytes) {
               for (let i = 1; i < bytes.length; i++) offered.push(bytes[i]);
             }
-            const match = offered.find((id) => pathIds.includes(id));
-            if (match !== void 0) {
-              setTimeout(() => this.upgradeItem(match), 120);
+            if (offered.length > 0) {
+              const match = offered.find((id) => pathIds.includes(id)) ?? offered[0];
+              setTimeout(() => this.upgradeItem(match), 90);
             }
           }
           break;
@@ -4474,11 +4486,43 @@
     protocol;
     notify;
     activeMacros = /* @__PURE__ */ new Map();
+    healLoopActive = false;
     constructor(opts) {
       this.state = opts.state;
       this.getSettings = opts.getSettings;
       this.protocol = opts.protocol;
       this.notify = opts.notify;
+    }
+    startHealLoop() {
+      if (this.healLoopActive) return;
+      this.healLoopActive = true;
+      const step = () => {
+        const settings = this.getSettings();
+        const hp = this.state.player.health;
+        if (!this.state.player.alive) {
+          this.healLoopActive = false;
+          return;
+        }
+        const isLegit = settings.combat.legitMode;
+        const shouldHeal = isLegit ? settings.combat.legitAutoHeal && hp < 65 : settings.combat.autoHeal && hp < 100;
+        if (!shouldHeal) {
+          this.healLoopActive = false;
+          return;
+        }
+        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+        let delay = 160;
+        if (isLegit) {
+          delay = Math.floor(85 + Math.random() * 80);
+        } else if (hp < 36) {
+          delay = 45;
+        } else if (hp < 74) {
+          delay = 65;
+        } else if (hp < 90) {
+          delay = 115;
+        }
+        setTimeout(step, delay);
+      };
+      step();
     }
     tick() {
       if (!this.state.player.alive) return;
@@ -4490,30 +4534,13 @@
       const hp = this.state.player.health;
       const isLegit = settings.combat.legitMode;
       if (isLegit) {
-        if (settings.combat.legitAutoHeal && hp < 58 && !this.state.flags.healCooldown) {
-          this.state.flags.healCooldown = true;
-          const delay = Math.floor(65 + Math.random() * 80);
-          setTimeout(() => {
-            this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-            setTimeout(() => {
-              this.state.flags.healCooldown = false;
-            }, 125);
-          }, delay);
+        if (settings.combat.legitAutoHeal && hp < 65) {
+          this.startHealLoop();
         }
       } else {
-        if (settings.combat.autoHeal && hp < 100 && !this.state.flags.healCooldown) {
-          this.state.flags.healCooldown = true;
-          const dmg = 100 - hp;
-          let delay = 105;
-          if (dmg >= 70) delay = Math.max(15, 100 - dmg);
-          else if (dmg >= 40) delay = 70;
-          setTimeout(() => {
-            this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-            setTimeout(() => {
-              this.state.flags.healCooldown = false;
-            }, 60);
-          }, delay);
-        } else if (hp === 100) {
+        if (settings.combat.autoHeal && hp < 100) {
+          this.startHealLoop();
+        } else if (hp >= 100) {
           this.state.flags.healthWarned = false;
         } else if (hp < 100 && !settings.combat.autoHeal && !this.state.flags.healthWarned) {
           this.state.flags.healthWarned = true;
@@ -4522,8 +4549,10 @@
       }
       if (settings.combat.autoScuba && !this.state.flags.breakingTrap && !this.state.flags.fastBreaking) {
         const inRiver = isInRiver(this.state.player.y);
-        if (inRiver && !this.state.flags.inRiverScuba && this.state.player.currentHat !== Hats.SCUBA) {
-          this.state.flags.preScubaHat = this.state.player.currentHat || this.state.player.savedHat || Hats.CRYSTAL;
+        if (inRiver && this.state.player.hat !== Hats.SCUBA) {
+          if (!this.state.flags.inRiverScuba) {
+            this.state.flags.preScubaHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
+          }
           if (this.protocol.equipHat(Hats.SCUBA)) {
             this.state.flags.inRiverScuba = true;
           }
@@ -4534,8 +4563,10 @@
         }
       }
       if (settings.combat.autoJungle && !this.state.flags.breakingTrap && !this.state.flags.fastBreaking && !this.state.flags.inRiverScuba) {
-        if (hp <= 60 && !this.state.flags.inJungleRegen && this.state.player.currentHat !== Hats.JUNGLE) {
-          this.state.flags.preJungleHat = this.state.player.currentHat || this.state.player.savedHat || Hats.CRYSTAL;
+        if (hp <= 65 && this.state.player.hat !== Hats.JUNGLE) {
+          if (!this.state.flags.inJungleRegen) {
+            this.state.flags.preJungleHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
+          }
           if (this.protocol.equipHat(Hats.JUNGLE)) {
             this.state.flags.inJungleRegen = true;
           }
@@ -4547,7 +4578,7 @@
       }
       if (isLegit) return;
       if (settings.combat.autoBoostChase && enemy && !this.state.flags.breakingTrap && !this.state.flags.fastBreaking && !this.state.flags.inRiverScuba && !this.state.flags.inJungleRegen) {
-        if (nearDist > 220 && nearDist < 620 && !this.state.flags.inBoostChase) {
+        if (nearDist > 220 && nearDist < 650 && this.state.player.hat !== Hats.BOOST) {
           if (this.protocol.equipHat(Hats.BOOST)) {
             this.state.flags.inBoostChase = true;
           }
@@ -7243,37 +7274,73 @@
       const kb = settings.keybinds;
       if (code === kb.toggleMenu && !isRepeat) {
         ui.toggleMenu();
-        return;
+        return true;
       }
-      if (state.menuOpen || isTyping()) return;
+      if (state.menuOpen || isTyping()) return false;
       if (code === kb.primary) {
         state.mainWeapon = ItemType.PRIMARY;
-        return;
+        protocol.selectSlot(ItemType.PRIMARY, true);
+        return true;
       }
       if (code === kb.secondary && hasSecondaryWeapon(state)) {
         state.mainWeapon = ItemType.SECONDARY;
-        return;
+        protocol.selectSlot(ItemType.SECONDARY, true);
+        return true;
       }
-      if (code === kb.spike) combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval());
-      if (code === kb.trap) combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval());
-      if (code === kb.windmill) combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval());
-      if (code === kb.wall) combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval());
-      if (code === kb.platform) combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80);
-      if (code === kb.turret) combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120);
-      if (code === kb.spawn) combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150);
-      if (code === kb.heal) combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 80);
-      if (isRepeat) return;
+      let handled = false;
+      if (code === kb.spike) {
+        combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval());
+        handled = true;
+      }
+      if (code === kb.trap) {
+        combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval());
+        handled = true;
+      }
+      if (code === kb.windmill) {
+        combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval());
+        handled = true;
+      }
+      if (code === kb.wall) {
+        combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval());
+        handled = true;
+      }
+      if (code === kb.platform) {
+        combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80);
+        handled = true;
+      }
+      if (code === kb.turret) {
+        combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120);
+        handled = true;
+      }
+      if (code === kb.spawn) {
+        combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150);
+        handled = true;
+      }
+      if (code === kb.heal) {
+        combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 75);
+        handled = true;
+      }
+      if (handled) return true;
+      if (isRepeat) return false;
       if (code === kb.fastBreak && !state.flags.fastBreaking) {
         state.flags.fastBreaking = true;
         protocol.equipHat(Hats.DEMOLIST, true);
-        protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY);
+        protocol.selectSlot(hasSecondaryWeapon(state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
         protocol.attack(state.mouse.angle);
+        return true;
       }
-      if (code === kb.spikeInsta) combat.executeSpikeInsta();
-      if (code === kb.spikeCircle) combat.executeSpikeCircle();
+      if (code === kb.spikeInsta) {
+        combat.executeSpikeInsta();
+        return true;
+      }
+      if (code === kb.spikeCircle) {
+        combat.executeSpikeCircle();
+        return true;
+      }
       if (code === kb.autoAttack) {
         state.flags.autoAttackOn = !state.flags.autoAttackOn;
         protocol.autoAttack(state.flags.autoAttackOn);
+        return true;
       }
       const hatMap = [
         [kb.hatUnequip, Hats.UNEQUIP],
@@ -7292,9 +7359,10 @@
       for (const [bind, hatId] of hatMap) {
         if (bind && code === bind) {
           protocol.equipHat(hatId, true);
-          break;
+          return true;
         }
       }
+      return false;
     };
     const triggerBindUp = (code) => {
       const kb = settings.keybinds;
@@ -7351,15 +7419,17 @@
           ui.rebindingButton = null;
           return;
         }
-        triggerBindDown(e.code, e.repeat);
-      });
+        if (triggerBindDown(e.code, e.repeat)) {
+          e.stopImmediatePropagation();
+        }
+      }, true);
       window.addEventListener("keyup", (e) => {
         if (e.code === "KeyW") state.keysDown.w = false;
         if (e.code === "KeyA") state.keysDown.a = false;
         if (e.code === "KeyS") state.keysDown.s = false;
         if (e.code === "KeyD") state.keysDown.d = false;
         triggerBindUp(e.code);
-      });
+      }, true);
       window.addEventListener("mousedown", (e) => {
         if (e.button === 0) state.keysDown.lmb = true;
         if (e.button === 2) state.keysDown.rmb = true;

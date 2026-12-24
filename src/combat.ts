@@ -47,6 +47,7 @@ export class CombatEngine {
   private readonly protocol: SploopProtocolAdapter;
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
   private readonly activeMacros = new Map<string, ReturnType<typeof setInterval>>();
+  private healLoopActive = false;
 
   constructor(opts: {
     state: ThalorState;
@@ -60,6 +61,43 @@ export class CombatEngine {
     this.notify = opts.notify;
   }
 
+  private startHealLoop(): void {
+    if (this.healLoopActive) return;
+    this.healLoopActive = true;
+    const step = () => {
+      const settings = this.getSettings();
+      const hp = this.state.player.health;
+      if (!this.state.player.alive) {
+        this.healLoopActive = false;
+        return;
+      }
+      const isLegit = settings.combat.legitMode;
+      const shouldHeal = isLegit
+        ? settings.combat.legitAutoHeal && hp < 65
+        : settings.combat.autoHeal && hp < 100;
+
+      if (!shouldHeal) {
+        this.healLoopActive = false;
+        return;
+      }
+
+      this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+
+      let delay = 160;
+      if (isLegit) {
+        delay = Math.floor(85 + Math.random() * 80);
+      } else if (hp < 36) {
+        delay = 45;
+      } else if (hp < 74) {
+        delay = 65;
+      } else if (hp < 90) {
+        delay = 115;
+      }
+      setTimeout(step, delay);
+    };
+    step();
+  }
+
   tick(): void {
     if (!this.state.player.alive) return;
 
@@ -71,32 +109,15 @@ export class CombatEngine {
     const hp = this.state.player.health;
     const isLegit = settings.combat.legitMode;
 
-    // 1. Auto Heal (Rage & Humanized Legit)
+    // 1. Auto Heal (Dedicated continuous Dsync-style loop)
     if (isLegit) {
-      if (settings.combat.legitAutoHeal && hp < 58 && !this.state.flags.healCooldown) {
-        this.state.flags.healCooldown = true;
-        const delay = Math.floor(65 + Math.random() * 80);
-        setTimeout(() => {
-          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-          setTimeout(() => {
-            this.state.flags.healCooldown = false;
-          }, 125);
-        }, delay);
+      if (settings.combat.legitAutoHeal && hp < 65) {
+        this.startHealLoop();
       }
     } else {
-      if (settings.combat.autoHeal && hp < 100 && !this.state.flags.healCooldown) {
-        this.state.flags.healCooldown = true;
-        const dmg = 100 - hp;
-        let delay = 105;
-        if (dmg >= 70) delay = Math.max(15, 100 - dmg);
-        else if (dmg >= 40) delay = 70;
-        setTimeout(() => {
-          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-          setTimeout(() => {
-            this.state.flags.healCooldown = false;
-          }, 60);
-        }, delay);
-      } else if (hp === 100) {
+      if (settings.combat.autoHeal && hp < 100) {
+        this.startHealLoop();
+      } else if (hp >= 100) {
         this.state.flags.healthWarned = false;
       } else if (hp < 100 && !settings.combat.autoHeal && !this.state.flags.healthWarned) {
         this.state.flags.healthWarned = true;
@@ -104,11 +125,13 @@ export class CombatEngine {
       }
     }
 
-    // 2. Auto Scuba (River Detection)
+    // 2. Auto Scuba (River Detection — uses server-confirmed player.hat)
     if (settings.combat.autoScuba && !this.state.flags.breakingTrap && !this.state.flags.fastBreaking) {
       const inRiver = isInRiver(this.state.player.y);
-      if (inRiver && !this.state.flags.inRiverScuba && this.state.player.currentHat !== Hats.SCUBA) {
-        this.state.flags.preScubaHat = this.state.player.currentHat || this.state.player.savedHat || Hats.CRYSTAL;
+      if (inRiver && this.state.player.hat !== Hats.SCUBA) {
+        if (!this.state.flags.inRiverScuba) {
+          this.state.flags.preScubaHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
+        }
         if (this.protocol.equipHat(Hats.SCUBA)) {
           this.state.flags.inRiverScuba = true;
         }
@@ -119,15 +142,17 @@ export class CombatEngine {
       }
     }
 
-    // 3. Auto Jungle on Low HP (passive regen when out of immediate trap break)
+    // 3. Auto Jungle on Low HP (uses server-confirmed player.hat)
     if (
       settings.combat.autoJungle &&
       !this.state.flags.breakingTrap &&
       !this.state.flags.fastBreaking &&
       !this.state.flags.inRiverScuba
     ) {
-      if (hp <= 60 && !this.state.flags.inJungleRegen && this.state.player.currentHat !== Hats.JUNGLE) {
-        this.state.flags.preJungleHat = this.state.player.currentHat || this.state.player.savedHat || Hats.CRYSTAL;
+      if (hp <= 65 && this.state.player.hat !== Hats.JUNGLE) {
+        if (!this.state.flags.inJungleRegen) {
+          this.state.flags.preJungleHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
+        }
         if (this.protocol.equipHat(Hats.JUNGLE)) {
           this.state.flags.inJungleRegen = true;
         }
@@ -140,7 +165,7 @@ export class CombatEngine {
 
     if (isLegit) return;
 
-    // 4. Auto Boost Chase (Boost at mid-range, Crystal/Berserker up close)
+    // 4. Auto Boost Chase (uses server-confirmed player.hat)
     if (
       settings.combat.autoBoostChase &&
       enemy &&
@@ -149,7 +174,7 @@ export class CombatEngine {
       !this.state.flags.inRiverScuba &&
       !this.state.flags.inJungleRegen
     ) {
-      if (nearDist > 220 && nearDist < 620 && !this.state.flags.inBoostChase) {
+      if (nearDist > 220 && nearDist < 650 && this.state.player.hat !== Hats.BOOST) {
         if (this.protocol.equipHat(Hats.BOOST)) {
           this.state.flags.inBoostChase = true;
         }

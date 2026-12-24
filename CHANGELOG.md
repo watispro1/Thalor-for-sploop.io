@@ -4,6 +4,16 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1] - 2026-12-24
+
+### Fixed
+- **AutoHeal**: Replaced the reactive cooldown timer with a dedicated Dsync-style heal loop (`45ms` / `65ms` / `115ms` / `160ms`) sending clean `[0, 2] -> ATTACK -> STOP_ATTACK -> weapon restore` sequences.
+- **AutoHats & Hat Hotkeys**: `equipHat()` now sends buy+equip (`[5, id]` twice) for unowned hats and compares against server-confirmed `player.hat` so Auto Scuba, Auto Jungle, Auto Boost Chase, Auto Break Demolist, and all manual hat hotkeys work reliably.
+- **AutoUpgrade**: Expanded `UPGRADE_PATHS` with full age-by-age building/utility IDs plus `offered[0]` fallback so the upgrade bar never stalls at early ages before reaching Katana / Naginata / Musket.
+- **Keybinds**: Moved `keydown`/`keyup` listeners to capture phase with `stopImmediatePropagation()` on bound action/hat/macro keys so Sploop.io's native listeners never fight or drop Thalor keybinds.
+
+---
+
 ## [2.3.0] - 2026-12-24
 
 ### Fixed
