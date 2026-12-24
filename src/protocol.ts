@@ -292,6 +292,10 @@ export class SploopProtocolAdapter {
   private readonly onCombatTick: () => void;
   private readonly encoder = new TextEncoder();
   private multiboxHooks: MultiboxBroadcastHooks = {};
+  private gameWs: WebSocket | null = null;
+  private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
+  private readonly attachedSockets = new WeakSet<WebSocket>();
+  private wsHooked = false;
 
   constructor(opts: {
     api: SploopAPI;
@@ -311,7 +315,107 @@ export class SploopProtocolAdapter {
     this.multiboxHooks = hooks;
   }
 
+  isConnected(): boolean {
+    if (this.gameWs && this.gameWs.readyState === 1) return true;
+    return this.api.socket.isConnected();
+  }
+
+  private hookPrototypeSend(): void {
+    if (this.wsHooked || typeof WebSocket === "undefined") return;
+    this.wsHooked = true;
+    const adapter = this;
+    const origSend = WebSocket.prototype.send;
+    this.nativeSend = origSend;
+
+    WebSocket.prototype.send = function (
+      this: WebSocket,
+      data: string | ArrayBufferLike | Blob | ArrayBufferView,
+    ): void {
+      if (this.readyState === 1) {
+        const isSploopUrl = !this.url || /sploop\.io|ws|wss/i.test(this.url);
+        if (isSploopUrl && !adapter.attachedSockets.has(this)) {
+          adapter.attachedSockets.add(this);
+          this.addEventListener("message", (ev: MessageEvent) => {
+            try {
+              const raw = ev.data;
+              if (raw instanceof ArrayBuffer) {
+                adapter.handleIncomingRaw(new Uint8Array(raw));
+              } else if (typeof raw === "string") {
+                adapter.handleIncomingRaw(raw);
+              } else if (typeof Blob !== "undefined" && raw instanceof Blob) {
+                void raw.arrayBuffer().then((ab) => adapter.handleIncomingRaw(new Uint8Array(ab)));
+              }
+            } catch (err) {
+              console.warn("[Thalor] WS message handler error:", err);
+            }
+          });
+          this.addEventListener("close", () => {
+            if (adapter.gameWs === this) {
+              adapter.gameWs = null;
+              adapter.state.entities.clear();
+              adapter.state.nearestEnemy = null;
+              adapter.state.enemiesList = [];
+              adapter.state.teammatesList = [];
+              adapter.state.player.alive = false;
+              adapter.api.world.reset();
+            }
+          });
+        }
+        // Only promote to active gameWs when sending actual Sploop gameplay frames
+        if (isSploopUrl && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data) || typeof data === "string")) {
+          if (!adapter.gameWs || adapter.gameWs.readyState !== 1) {
+            adapter.gameWs = this;
+          } else if (this !== adapter.gameWs && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
+            adapter.gameWs = this;
+          }
+          adapter.observeOutgoingRaw(data);
+        }
+      }
+      return origSend.call(this, data);
+    };
+  }
+
+  private observeOutgoingRaw(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
+    try {
+      let bytes: Uint8Array | null = null;
+      if (data instanceof Uint8Array) bytes = data;
+      else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+      else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      if (!bytes || bytes.length < 1) return;
+
+      const op = bytes[0]!;
+      this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, bytes.length, bytes);
+      this.api.events.emit("packet:out", { type: "UNKNOWN", opcode: op, direction: "out", payload: bytes, raw: bytes });
+
+      if (bytes.length >= 2) {
+        const val = bytes[1]!;
+        if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
+          recordOwnedWeapon(this.state, val);
+          if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
+          else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
+        } else if (op === ClientPacket.SELECT_ITEM) {
+          if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
+            this.state.mainWeapon = val;
+          }
+        } else if (op === ClientPacket.MOVE) {
+          this.multiboxHooks.onMove?.(val);
+        } else if (op === ClientPacket.HAT) {
+          this.multiboxHooks.onHat?.(val);
+        } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
+          this.multiboxHooks.onAim?.(decodeAngle16(bytes[1]!, bytes[2]!));
+        } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
+          this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1]!, bytes[2]!), true);
+        }
+      } else if (op === ClientPacket.STOP_ATTACK) {
+        this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
+      }
+    } catch {
+      // Never block outgoing game packets
+    }
+  }
+
   install(): void {
+    this.hookPrototypeSend();
     this.api.packets.override({
       SELECT_ITEM: ClientPacket.SELECT_ITEM,
       MOVE: ClientPacket.MOVE,
@@ -361,56 +465,6 @@ export class SploopProtocolAdapter {
       const bytes = this.encoder.encode(msg);
       return new Uint8Array([opcode, ...bytes]);
     });
-
-    this.api.socket.addOutgoingInterceptor((decoded) => {
-      const raw = decoded.raw;
-      if (raw instanceof Uint8Array && raw.length >= 1) {
-        const op = raw[0]!;
-        this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, raw.length, raw);
-
-        if (raw.length >= 2) {
-          const val = raw[1]!;
-          if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
-            recordOwnedWeapon(this.state, val);
-            if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
-            else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
-          } else if (op === ClientPacket.SELECT_ITEM) {
-            if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
-              this.state.mainWeapon = val;
-            }
-          } else if (op === ClientPacket.MOVE) {
-            this.multiboxHooks.onMove?.(val);
-          } else if (op === ClientPacket.HAT) {
-            this.multiboxHooks.onHat?.(val);
-          } else if (op === ClientPacket.ANGLE && raw.length >= 3) {
-            this.multiboxHooks.onAim?.(decodeAngle16(raw[1]!, raw[2]!));
-          } else if (op === ClientPacket.ATTACK && raw.length >= 3) {
-            this.multiboxHooks.onAttack?.(decodeAngle16(raw[1]!, raw[2]!), true);
-          }
-        } else if (op === ClientPacket.STOP_ATTACK) {
-          this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
-        }
-      }
-      return decoded;
-    });
-
-    this.api.socket.addIncomingInterceptor((decoded) => {
-      try {
-        this.handleIncomingRaw(decoded.raw);
-      } catch (err) {
-        console.warn("[Thalor] Incoming packet handler error:", err);
-      }
-      return decoded;
-    });
-
-    this.api.events.on("socket:close", () => {
-      this.state.entities.clear();
-      this.state.nearestEnemy = null;
-      this.state.enemiesList = [];
-      this.state.teammatesList = [];
-      this.state.player.alive = false;
-      this.api.world.reset();
-    });
   }
 
   private pushLog(direction: "in" | "out", opcode: number, name: string, size: number, raw: Uint8Array | string): void {
@@ -432,7 +486,10 @@ export class SploopProtocolAdapter {
   }
 
   sendRawBytes(bytes: number[]): boolean {
-    if (!this.api.socket.isConnected()) return false;
+    const hasDirect = Boolean(this.gameWs && this.gameWs.readyState === 1 && this.nativeSend);
+    const hasApi = !hasDirect && this.api.socket.isConnected();
+    if (!hasDirect && !hasApi) return false;
+
     const settings = this.getSettings();
     const currentPps = pruneTimestamps(this.state.stats.ppsTimestamps);
     if (settings.misc.ppsGuard && currentPps >= settings.misc.maxPps) {
@@ -445,10 +502,23 @@ export class SploopProtocolAdapter {
       }
       return false;
     }
-    const ok = this.api.socket.sendRaw(new Uint8Array(bytes));
+    const payload = new Uint8Array(bytes);
+    let ok = false;
+    if (hasDirect) {
+      try {
+        this.nativeSend!.call(this.gameWs!, payload);
+        ok = true;
+      } catch {
+        ok = false;
+      }
+    } else {
+      ok = this.api.socket.sendRaw(payload);
+    }
     if (ok) {
       this.state.stats.ppsTimestamps.push(performance.now());
       this.state.stats.pps = this.state.stats.ppsTimestamps.length;
+      const op = payload[0]!;
+      this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, payload.length, payload);
     }
     return ok;
   }
@@ -472,29 +542,29 @@ export class SploopProtocolAdapter {
     recordOwnedWeapon(this.state, itemId);
   }
 
-  selectSlot(slotType: number): void {
+  selectSlot(slotType: number, force = false): void {
     if (slotType === ItemType.SECONDARY && !hasSecondaryWeapon(this.state)) {
       slotType = ItemType.PRIMARY;
     }
     if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
-      if (this.state.player.weapon === this.state.itemBar.primary) return;
+      if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
       this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
       return;
     }
     if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
-      if (this.state.player.weapon === this.state.itemBar.secondary) return;
+      if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
       this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
       return;
     }
     this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
   }
 
-  restoreWeapon(): void {
+  restoreWeapon(force = true): void {
     const slot =
       this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state)
         ? ItemType.SECONDARY
         : ItemType.PRIMARY;
-    this.selectSlot(slot);
+    this.selectSlot(slot, force);
   }
 
   attack(angleRad: number): void {
@@ -574,29 +644,33 @@ export class SploopProtocolAdapter {
       this.state.stats.cps = pruneTimestamps(this.state.stats.cpsTimestamps);
     };
 
-    if (settings.combat.legitMode) {
-      if (!settings.combat.placeAssist && itemType !== ItemType.FOOD) return;
-      this.selectSlot(itemType);
-      const jitter = (Math.random() - 0.5) * 0.08;
-      const delay = Math.floor(45 + Math.random() * 65);
+    if (settings.combat.legitMode && settings.combat.placeAssist) {
+      this.restoreWeapon(true);
+      this.selectSlot(itemType, true);
+      const jitter = (Math.random() - 0.5) * 0.06;
+      const delay = Math.floor(35 + Math.random() * 45);
       setTimeout(() => {
         this.hit(dir + jitter);
-        this.restoreWeapon();
+        this.restoreWeapon(true);
         recordClick();
       }, delay);
       return;
     }
 
-    this.selectSlot(itemType);
+    // Exact Sploop.io insta-place sequence (matches Dsync Client):
+    // weapon -> SELECT_ITEM(slot) -> ATTACK(angle) -> STOP_ATTACK -> force weapon restore
+    this.restoreWeapon(true);
+    this.selectSlot(itemType, true);
     this.hit(dir);
     if (
+      !settings.combat.legitMode &&
       settings.combat.placementMode === "double" &&
       (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)
     ) {
       this.hit(dir + 0.52);
       this.hit(dir - 0.52);
     }
-    this.restoreWeapon();
+    this.restoreWeapon(true);
     recordClick();
     this.multiboxHooks.onPlace?.(itemType, dir);
   }
@@ -762,9 +836,6 @@ export class SploopProtocolAdapter {
           this.state.player.kills++;
         }
         this.api.stats.recordKill();
-        if (settings.misc.soundAlerts) {
-          this.api.sound.play("kill");
-        }
         if (settings.misc.killChat && !settings.combat.legitMode) {
           const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
           const msg = (settings.misc.killMessage || "{KILL} down!")
@@ -901,9 +972,6 @@ export class SploopProtocolAdapter {
       if (id === this.state.player.id) {
         if (health < prevPlayerHp - 3) {
           this.state.flags.damageFlashUntil = performance.now() + 260;
-          if (health <= 40 && settings.misc.soundAlerts) {
-            this.api.sound.play("lowHealth");
-          }
         }
         this.state.player.x = x;
         this.state.player.y = y;

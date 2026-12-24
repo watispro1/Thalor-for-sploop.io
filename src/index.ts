@@ -24,18 +24,16 @@ import { checkForUpdates } from "./updater.js";
 
 function isTyping(): boolean {
   const el = document.activeElement;
-  if (el) {
-    if (el.id === "thalor-shadow-host") {
-      const shadowActive = el.shadowRoot?.activeElement;
-      if (shadowActive && (shadowActive.tagName === "INPUT" || shadowActive.tagName === "TEXTAREA")) {
-        return true;
-      }
+  if (!el) return false;
+  if (el.id === "thalor-shadow-host") {
+    const shadowActive = el.shadowRoot?.activeElement;
+    if (shadowActive && (shadowActive.tagName === "INPUT" || shadowActive.tagName === "TEXTAREA")) {
+      return true;
     }
-    const tag = el.tagName;
-    if (tag === "INPUT" || tag === "TEXTAREA" || (el as HTMLElement).isContentEditable) return true;
+    return false;
   }
-  const chatWrap = document.getElementById("chat-wrapper");
-  return Boolean(chatWrap && chatWrap.style.display === "block");
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "TEXTAREA" || (el as HTMLElement).isContentEditable;
 }
 
 function bootstrap(): void {
@@ -51,9 +49,7 @@ function bootstrap(): void {
   const getSettings = () => settings;
   const persist = () => saveSettings(api.storage, settings);
 
-  // Sync sploop.io-api v2 SoundManager & PacketDebugger with user settings
-  api.sound.setVolume(settings.misc.soundVolume);
-  api.sound.setMuted(!settings.misc.soundAlerts);
+  // Sync sploop.io-api v2 PacketDebugger with user settings
   if (settings.debug.logPackets) {
     api.debugger.start();
   }

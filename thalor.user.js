@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.2.0
+// @version      2.3.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,22 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.2.0";
+  var VERSION = "2.3.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.3.0",
+      date: "2026-12-24",
+      changes: [
+        "Fixed critical WebSocket capture bug: hooked WebSocket.prototype.send directly so closing auxiliary/ping sockets never disconnects Thalor from the live Sploop.io game socket",
+        "Fixed insta-placing objects (V Spike, F Trap, E Wall, N Windmill, Q Heal, H Platform, R Turret, P Bed) across ALL presets (Balanced, Rage, and Legit)",
+        "Fixed placement packet sequence to match Sploop.io exactly (weapon -> SELECT_ITEM -> ATTACK -> STOP_ATTACK -> force weapon restore) so your weapon never gets stuck on a placed item",
+        "Fixed isTyping() false-positives that could block hotkeys when chat was closed",
+        "Removed the Sound / SFX system completely as requested",
+        "Added live WebSocket connection badge (CONNECTED / WAITING) in the menu header"
+      ]
+    },
     {
       version: "2.2.0",
       date: "2026-12-24",
@@ -3802,6 +3814,10 @@
     onCombatTick;
     encoder = new TextEncoder();
     multiboxHooks = {};
+    gameWs = null;
+    nativeSend = null;
+    attachedSockets = /* @__PURE__ */ new WeakSet();
+    wsHooked = false;
     constructor(opts) {
       this.api = opts.api;
       this.state = opts.state;
@@ -3812,7 +3828,96 @@
     setMultiboxHooks(hooks) {
       this.multiboxHooks = hooks;
     }
+    isConnected() {
+      if (this.gameWs && this.gameWs.readyState === 1) return true;
+      return this.api.socket.isConnected();
+    }
+    hookPrototypeSend() {
+      if (this.wsHooked || typeof WebSocket === "undefined") return;
+      this.wsHooked = true;
+      const adapter = this;
+      const origSend = WebSocket.prototype.send;
+      this.nativeSend = origSend;
+      WebSocket.prototype.send = function(data) {
+        if (this.readyState === 1) {
+          const isSploopUrl = !this.url || /sploop\.io|ws|wss/i.test(this.url);
+          if (isSploopUrl && !adapter.attachedSockets.has(this)) {
+            adapter.attachedSockets.add(this);
+            this.addEventListener("message", (ev) => {
+              try {
+                const raw = ev.data;
+                if (raw instanceof ArrayBuffer) {
+                  adapter.handleIncomingRaw(new Uint8Array(raw));
+                } else if (typeof raw === "string") {
+                  adapter.handleIncomingRaw(raw);
+                } else if (typeof Blob !== "undefined" && raw instanceof Blob) {
+                  void raw.arrayBuffer().then((ab) => adapter.handleIncomingRaw(new Uint8Array(ab)));
+                }
+              } catch (err) {
+                console.warn("[Thalor] WS message handler error:", err);
+              }
+            });
+            this.addEventListener("close", () => {
+              if (adapter.gameWs === this) {
+                adapter.gameWs = null;
+                adapter.state.entities.clear();
+                adapter.state.nearestEnemy = null;
+                adapter.state.enemiesList = [];
+                adapter.state.teammatesList = [];
+                adapter.state.player.alive = false;
+                adapter.api.world.reset();
+              }
+            });
+          }
+          if (isSploopUrl && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data) || typeof data === "string")) {
+            if (!adapter.gameWs || adapter.gameWs.readyState !== 1) {
+              adapter.gameWs = this;
+            } else if (this !== adapter.gameWs && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
+              adapter.gameWs = this;
+            }
+            adapter.observeOutgoingRaw(data);
+          }
+        }
+        return origSend.call(this, data);
+      };
+    }
+    observeOutgoingRaw(data) {
+      try {
+        let bytes = null;
+        if (data instanceof Uint8Array) bytes = data;
+        else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+        else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+        if (!bytes || bytes.length < 1) return;
+        const op = bytes[0];
+        this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, bytes.length, bytes);
+        this.api.events.emit("packet:out", { type: "UNKNOWN", opcode: op, direction: "out", payload: bytes, raw: bytes });
+        if (bytes.length >= 2) {
+          const val = bytes[1];
+          if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
+            recordOwnedWeapon(this.state, val);
+            if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
+            else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
+          } else if (op === ClientPacket.SELECT_ITEM) {
+            if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
+              this.state.mainWeapon = val;
+            }
+          } else if (op === ClientPacket.MOVE) {
+            this.multiboxHooks.onMove?.(val);
+          } else if (op === ClientPacket.HAT) {
+            this.multiboxHooks.onHat?.(val);
+          } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
+            this.multiboxHooks.onAim?.(decodeAngle16(bytes[1], bytes[2]));
+          } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
+            this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1], bytes[2]), true);
+          }
+        } else if (op === ClientPacket.STOP_ATTACK) {
+          this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
+        }
+      } catch {
+      }
+    }
     install() {
+      this.hookPrototypeSend();
       this.api.packets.override({
         SELECT_ITEM: ClientPacket.SELECT_ITEM,
         MOVE: ClientPacket.MOVE,
@@ -3856,52 +3961,6 @@
         const bytes = this.encoder.encode(msg);
         return new Uint8Array([opcode, ...bytes]);
       });
-      this.api.socket.addOutgoingInterceptor((decoded) => {
-        const raw = decoded.raw;
-        if (raw instanceof Uint8Array && raw.length >= 1) {
-          const op = raw[0];
-          this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, raw.length, raw);
-          if (raw.length >= 2) {
-            const val = raw[1];
-            if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
-              recordOwnedWeapon(this.state, val);
-              if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
-              else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
-            } else if (op === ClientPacket.SELECT_ITEM) {
-              if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
-                this.state.mainWeapon = val;
-              }
-            } else if (op === ClientPacket.MOVE) {
-              this.multiboxHooks.onMove?.(val);
-            } else if (op === ClientPacket.HAT) {
-              this.multiboxHooks.onHat?.(val);
-            } else if (op === ClientPacket.ANGLE && raw.length >= 3) {
-              this.multiboxHooks.onAim?.(decodeAngle16(raw[1], raw[2]));
-            } else if (op === ClientPacket.ATTACK && raw.length >= 3) {
-              this.multiboxHooks.onAttack?.(decodeAngle16(raw[1], raw[2]), true);
-            }
-          } else if (op === ClientPacket.STOP_ATTACK) {
-            this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
-          }
-        }
-        return decoded;
-      });
-      this.api.socket.addIncomingInterceptor((decoded) => {
-        try {
-          this.handleIncomingRaw(decoded.raw);
-        } catch (err) {
-          console.warn("[Thalor] Incoming packet handler error:", err);
-        }
-        return decoded;
-      });
-      this.api.events.on("socket:close", () => {
-        this.state.entities.clear();
-        this.state.nearestEnemy = null;
-        this.state.enemiesList = [];
-        this.state.teammatesList = [];
-        this.state.player.alive = false;
-        this.api.world.reset();
-      });
     }
     pushLog(direction, opcode, name, size, raw) {
       const settings = this.getSettings();
@@ -3920,7 +3979,9 @@
       }
     }
     sendRawBytes(bytes) {
-      if (!this.api.socket.isConnected()) return false;
+      const hasDirect = Boolean(this.gameWs && this.gameWs.readyState === 1 && this.nativeSend);
+      const hasApi = !hasDirect && this.api.socket.isConnected();
+      if (!hasDirect && !hasApi) return false;
       const settings = this.getSettings();
       const currentPps = pruneTimestamps(this.state.stats.ppsTimestamps);
       if (settings.misc.ppsGuard && currentPps >= settings.misc.maxPps) {
@@ -3933,10 +3994,23 @@
         }
         return false;
       }
-      const ok = this.api.socket.sendRaw(new Uint8Array(bytes));
+      const payload = new Uint8Array(bytes);
+      let ok = false;
+      if (hasDirect) {
+        try {
+          this.nativeSend.call(this.gameWs, payload);
+          ok = true;
+        } catch {
+          ok = false;
+        }
+      } else {
+        ok = this.api.socket.sendRaw(payload);
+      }
       if (ok) {
         this.state.stats.ppsTimestamps.push(performance.now());
         this.state.stats.pps = this.state.stats.ppsTimestamps.length;
+        const op = payload[0];
+        this.pushLog("out", op, CLIENT_PACKET_NAMES[op] || `OP_${op}`, payload.length, payload);
       }
       return ok;
     }
@@ -3955,25 +4029,25 @@
       this.sendRawBytes([ClientPacket.UPGRADE, itemId & 255]);
       recordOwnedWeapon(this.state, itemId);
     }
-    selectSlot(slotType) {
+    selectSlot(slotType, force = false) {
       if (slotType === ItemType.SECONDARY && !hasSecondaryWeapon(this.state)) {
         slotType = ItemType.PRIMARY;
       }
       if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
-        if (this.state.player.weapon === this.state.itemBar.primary) return;
+        if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
         return;
       }
       if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
-        if (this.state.player.weapon === this.state.itemBar.secondary) return;
+        if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
         return;
       }
       this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
     }
-    restoreWeapon() {
+    restoreWeapon(force = true) {
       const slot = this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY;
-      this.selectSlot(slot);
+      this.selectSlot(slot, force);
     }
     attack(angleRad) {
       const [lo, hi] = encodeAngle16(angleRad);
@@ -4033,25 +4107,26 @@
         this.state.stats.cpsTimestamps.push(performance.now());
         this.state.stats.cps = pruneTimestamps(this.state.stats.cpsTimestamps);
       };
-      if (settings.combat.legitMode) {
-        if (!settings.combat.placeAssist && itemType !== ItemType.FOOD) return;
-        this.selectSlot(itemType);
-        const jitter = (Math.random() - 0.5) * 0.08;
-        const delay = Math.floor(45 + Math.random() * 65);
+      if (settings.combat.legitMode && settings.combat.placeAssist) {
+        this.restoreWeapon(true);
+        this.selectSlot(itemType, true);
+        const jitter = (Math.random() - 0.5) * 0.06;
+        const delay = Math.floor(35 + Math.random() * 45);
         setTimeout(() => {
           this.hit(dir + jitter);
-          this.restoreWeapon();
+          this.restoreWeapon(true);
           recordClick();
         }, delay);
         return;
       }
-      this.selectSlot(itemType);
+      this.restoreWeapon(true);
+      this.selectSlot(itemType, true);
       this.hit(dir);
-      if (settings.combat.placementMode === "double" && (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)) {
+      if (!settings.combat.legitMode && settings.combat.placementMode === "double" && (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)) {
         this.hit(dir + 0.52);
         this.hit(dir - 0.52);
       }
-      this.restoreWeapon();
+      this.restoreWeapon(true);
       recordClick();
       this.multiboxHooks.onPlace?.(itemType, dir);
     }
@@ -4198,9 +4273,6 @@
             this.state.player.kills++;
           }
           this.api.stats.recordKill();
-          if (settings.misc.soundAlerts) {
-            this.api.sound.play("kill");
-          }
           if (settings.misc.killChat && !settings.combat.legitMode) {
             const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
             const msg = (settings.misc.killMessage || "{KILL} down!").replace(/\{KILL\}/g, String(this.state.player.kills)).replace(/\{NAME\}/g, victimName);
@@ -4316,9 +4388,6 @@
         if (id === this.state.player.id) {
           if (health < prevPlayerHp - 3) {
             this.state.flags.damageFlashUntil = performance.now() + 260;
-            if (health <= 40 && settings.misc.soundAlerts) {
-              this.api.sound.play("lowHealth");
-            }
           }
           this.state.player.x = x;
           this.state.player.y = y;
@@ -5273,9 +5342,7 @@
       hideGameChat: false,
       ppsGuard: true,
       maxPps: 500,
-      notifications: true,
-      soundAlerts: true,
-      soundVolume: 0.45
+      notifications: true
     }
   };
   function cloneSettings(obj) {
@@ -5488,7 +5555,8 @@
         ksD: this.$("#th-ks-d"),
         ksLmb: this.$("#th-ks-lmb"),
         ksRmb: this.$("#th-ks-rmb"),
-        headerKd: this.$("#th-hdr-kd")
+        headerKd: this.$("#th-hdr-kd"),
+        headerWs: this.$("#th-hdr-ws")
       };
     }
     createShadowHost() {
@@ -5535,7 +5603,6 @@
           miscTxt.textContent = `v${res.remoteVersion} available!`;
           miscTxt.style.color = "#4ade80";
         }
-        if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
         this.notify("info", `Update Available: v${res.remoteVersion}`, "Open Thalor menu and click Install Update.", 5e3);
       } else if (res.error) {
         if (miscTxt) {
@@ -5556,9 +5623,6 @@
       this.menuRoot.classList.toggle("open", this.state.menuOpen);
       this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
       this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
-      if (this.getSettings().misc.soundAlerts) {
-        this.api.sound.play("toggle");
-      }
     }
     makeDraggable(el, onSave) {
       let dragging = false;
@@ -6010,6 +6074,7 @@
             </div>
             <span class="th-brand-name">THALOR</span>
             <span class="th-brand-pill">v${VERSION} &bull; api v2</span>
+            <span class="th-hdr-stat" id="th-hdr-ws">WS: WAITING</span>
             <span class="th-hdr-stat" id="th-hdr-kd">K/D 0.0 &bull; Streak 0</span>
           </div>
           <div class="th-search-wrap">
@@ -6034,9 +6099,8 @@
             <div class="th-nav-footer">
               <div class="th-quick-row">
                 <button class="th-pill-toggle" id="th-quick-legit" title="Toggle Legit Mode">LEGIT</button>
-                <button class="th-pill-toggle" id="th-quick-sound" title="Toggle Sound Alerts">SFX</button>
+                <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF</button>
               </div>
-              <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF MODE</button>
             </div>
           </nav>
           <div class="th-content">
@@ -6333,22 +6397,14 @@
       return `
       <div class="th-page" data-page="misc">
         <h2>Misc</h2>
-        <div class="th-page-sub">Auto Updater, Web Audio SFX (SoundManager), Auto Upgrade Path, lowercase // commands, and backup.</div>
+        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, lowercase // commands, and settings backup.</div>
         <div class="th-section">
-          <div class="th-section-title">Auto Updater &amp; Audio (SoundManager)</div>
+          <div class="th-section-title">Auto Updater</div>
           <div class="th-grid">
             ${sw("Auto Check Updates on Start", "misc.autoCheckUpdates")}
             <div class="th-row">
               <span class="th-label" id="th-update-status-txt" style="color:var(--th-muted);">Current: v${VERSION}</span>
               <button class="th-btn" id="th-check-update-btn">Check Now</button>
-            </div>
-            ${sw("Sound Alerts (Kill / Low HP)", "misc.soundAlerts")}
-            <div class="th-row" data-search="sound volume sfx">
-              <span class="th-label">SFX Volume</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="0" max="1" step="0.05" data-range="misc.soundVolume">
-                <span class="th-range-val" data-range-val="misc.soundVolume"></span>
-              </div>
             </div>
           </div>
         </div>
@@ -6498,11 +6554,11 @@
       const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
       const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
       const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
-      const apiV2Ok = Boolean(this.api.stats && this.api.sound && this.api.debugger && this.api.theme);
+      const apiV2Ok = Boolean(this.api.stats && this.api.debugger && this.api.theme);
       const results = [
         `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
         `ShadowDOM: ${shadowOk ? "PASS" : "FAIL"}`,
-        `API v2: ${apiV2Ok ? "PASS" : "FAIL"}`,
+        `WS: ${this.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
         `ItemBar: ${this.state.itemBar.primary}/${this.state.itemBar.secondary}`
       ];
       this.notify(angleOk && shadowOk && apiV2Ok ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
@@ -6552,13 +6608,6 @@
         this.persistSettings();
         this.syncAllUi();
       });
-      root.querySelector("#th-quick-sound")?.addEventListener("click", () => {
-        const s = this.getSettings();
-        s.misc.soundAlerts = !s.misc.soundAlerts;
-        this.api.sound.setMuted(!s.misc.soundAlerts);
-        this.persistSettings();
-        this.syncAllUi();
-      });
       root.querySelector("#th-quick-perf")?.addEventListener("click", () => {
         const s = this.getSettings();
         s.visuals.performanceMode = !s.visuals.performanceMode;
@@ -6575,7 +6624,6 @@
           applyPreset(this.getSettings(), preset);
           this.persistSettings();
           this.syncAllUi();
-          if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
           this.notify("info", "Preset Applied", `Switched to ${btn.textContent} preset.`, 2200);
         });
       });
@@ -6597,7 +6645,6 @@
           setByPath(this.getSettings(), path, input.checked);
           this.persistSettings();
           if (path.startsWith("multibox.")) this.multibox.syncChannel();
-          if (path === "misc.soundAlerts") this.api.sound.setMuted(!input.checked);
           if (path === "debug.logPackets") {
             if (input.checked) this.api.debugger.start();
             else this.api.debugger.stop();
@@ -6620,7 +6667,6 @@
           setByPath(this.getSettings(), path, val);
           const lbl = root.querySelector(`[data-range-val="${path}"]`);
           if (lbl) lbl.textContent = String(val);
-          if (path === "misc.soundVolume") this.api.sound.setVolume(val);
           this.persistSettings();
         });
       });
@@ -6749,7 +6795,6 @@
       this.host?.classList.toggle("perf-mode", !!settings.visuals.performanceMode);
       root.querySelector("#thalor-menu")?.classList.toggle("transparent", !!settings.visuals.menuTransparency);
       root.querySelector("#th-quick-legit")?.classList.toggle("on", !!settings.combat.legitMode);
-      root.querySelector("#th-quick-sound")?.classList.toggle("on", !!settings.misc.soundAlerts);
       root.querySelector("#th-quick-perf")?.classList.toggle("on", !!settings.visuals.performanceMode);
       root.querySelectorAll("input[data-setting]").forEach((input) => {
         input.checked = Boolean(getByPath(settings, input.dataset.setting));
@@ -6887,6 +6932,11 @@
         }
       }
       if (this.state.menuOpen) {
+        if (refs.headerWs) {
+          const connected = this.protocol.isConnected();
+          refs.headerWs.textContent = connected ? "WS: CONNECTED" : "WS: WAITING";
+          refs.headerWs.style.color = connected ? "#4ade80" : "#f59e0b";
+        }
         const snap = this.api.stats.getSnapshot();
         if (refs.headerKd) {
           refs.headerKd.textContent = `K/D ${snap.kdRatio} \u2022 Streak ${snap.currentStreak}`;
@@ -7014,18 +7064,16 @@
   // src/index.ts
   function isTyping() {
     const el = document.activeElement;
-    if (el) {
-      if (el.id === "thalor-shadow-host") {
-        const shadowActive = el.shadowRoot?.activeElement;
-        if (shadowActive && (shadowActive.tagName === "INPUT" || shadowActive.tagName === "TEXTAREA")) {
-          return true;
-        }
+    if (!el) return false;
+    if (el.id === "thalor-shadow-host") {
+      const shadowActive = el.shadowRoot?.activeElement;
+      if (shadowActive && (shadowActive.tagName === "INPUT" || shadowActive.tagName === "TEXTAREA")) {
+        return true;
       }
-      const tag = el.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return true;
+      return false;
     }
-    const chatWrap = document.getElementById("chat-wrapper");
-    return Boolean(chatWrap && chatWrap.style.display === "block");
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable;
   }
   function bootstrap() {
     const api = createSploopAPI({
@@ -7038,8 +7086,6 @@
     let settings = loadSettings(api.storage);
     const getSettings = () => settings;
     const persist = () => saveSettings(api.storage, settings);
-    api.sound.setVolume(settings.misc.soundVolume);
-    api.sound.setMuted(!settings.misc.soundAlerts);
     if (settings.debug.logPackets) {
       api.debugger.start();
     }

@@ -1,4 +1,4 @@
-export const VERSION = "2.2.0";
+export const VERSION = "2.3.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.0",
+    date: "2026-12-24",
+    changes: [
+      "Fixed critical WebSocket capture bug: hooked WebSocket.prototype.send directly so closing auxiliary/ping sockets never disconnects Thalor from the live Sploop.io game socket",
+      "Fixed insta-placing objects (V Spike, F Trap, E Wall, N Windmill, Q Heal, H Platform, R Turret, P Bed) across ALL presets (Balanced, Rage, and Legit)",
+      "Fixed placement packet sequence to match Sploop.io exactly (weapon -> SELECT_ITEM -> ATTACK -> STOP_ATTACK -> force weapon restore) so your weapon never gets stuck on a placed item",
+      "Fixed isTyping() false-positives that could block hotkeys when chat was closed",
+      "Removed the Sound / SFX system completely as requested",
+      "Added live WebSocket connection badge (CONNECTED / WAITING) in the menu header",
+    ],
+  },
   {
     version: "2.2.0",
     date: "2026-12-24",

@@ -89,6 +89,7 @@ interface CachedHudRefs {
   ksLmb: HTMLElement | null;
   ksRmb: HTMLElement | null;
   headerKd: HTMLElement | null;
+  headerWs: HTMLElement | null;
 }
 
 export class ThalorUI {
@@ -192,6 +193,7 @@ export class ThalorUI {
       ksLmb: this.$("#th-ks-lmb"),
       ksRmb: this.$("#th-ks-rmb"),
       headerKd: this.$("#th-hdr-kd"),
+      headerWs: this.$("#th-hdr-ws"),
     };
   }
 
@@ -244,7 +246,6 @@ export class ThalorUI {
         miscTxt.textContent = `v${res.remoteVersion} available!`;
         miscTxt.style.color = "#4ade80";
       }
-      if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
       this.notify("info", `Update Available: v${res.remoteVersion}`, "Open Thalor menu and click Install Update.", 5000);
     } else if (res.error) {
       if (miscTxt) {
@@ -266,9 +267,6 @@ export class ThalorUI {
     this.menuRoot.classList.toggle("open", this.state.menuOpen);
     this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
     this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
-    if (this.getSettings().misc.soundAlerts) {
-      this.api.sound.play("toggle");
-    }
   }
 
   private makeDraggable(el: HTMLElement, onSave: (x: number, y: number) => void): void {
@@ -730,6 +728,7 @@ export class ThalorUI {
             </div>
             <span class="th-brand-name">THALOR</span>
             <span class="th-brand-pill">v${VERSION} &bull; api v2</span>
+            <span class="th-hdr-stat" id="th-hdr-ws">WS: WAITING</span>
             <span class="th-hdr-stat" id="th-hdr-kd">K/D 0.0 &bull; Streak 0</span>
           </div>
           <div class="th-search-wrap">
@@ -754,9 +753,8 @@ export class ThalorUI {
             <div class="th-nav-footer">
               <div class="th-quick-row">
                 <button class="th-pill-toggle" id="th-quick-legit" title="Toggle Legit Mode">LEGIT</button>
-                <button class="th-pill-toggle" id="th-quick-sound" title="Toggle Sound Alerts">SFX</button>
+                <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF</button>
               </div>
-              <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF MODE</button>
             </div>
           </nav>
           <div class="th-content">
@@ -1071,22 +1069,14 @@ export class ThalorUI {
     return `
       <div class="th-page" data-page="misc">
         <h2>Misc</h2>
-        <div class="th-page-sub">Auto Updater, Web Audio SFX (SoundManager), Auto Upgrade Path, lowercase // commands, and backup.</div>
+        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, lowercase // commands, and settings backup.</div>
         <div class="th-section">
-          <div class="th-section-title">Auto Updater &amp; Audio (SoundManager)</div>
+          <div class="th-section-title">Auto Updater</div>
           <div class="th-grid">
             ${sw("Auto Check Updates on Start", "misc.autoCheckUpdates")}
             <div class="th-row">
               <span class="th-label" id="th-update-status-txt" style="color:var(--th-muted);">Current: v${VERSION}</span>
               <button class="th-btn" id="th-check-update-btn">Check Now</button>
-            </div>
-            ${sw("Sound Alerts (Kill / Low HP)", "misc.soundAlerts")}
-            <div class="th-row" data-search="sound volume sfx">
-              <span class="th-label">SFX Volume</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="0" max="1" step="0.05" data-range="misc.soundVolume">
-                <span class="th-range-val" data-range-val="misc.soundVolume"></span>
-              </div>
             </div>
           </div>
         </div>
@@ -1243,11 +1233,11 @@ export class ThalorUI {
     const decoded = (((hi << 8) | lo) / 65535) * Math.PI * 2 - Math.PI;
     const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
     const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
-    const apiV2Ok = Boolean(this.api.stats && this.api.sound && this.api.debugger && this.api.theme);
+    const apiV2Ok = Boolean(this.api.stats && this.api.debugger && this.api.theme);
     const results = [
       `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
       `ShadowDOM: ${shadowOk ? "PASS" : "FAIL"}`,
-      `API v2: ${apiV2Ok ? "PASS" : "FAIL"}`,
+      `WS: ${this.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
       `ItemBar: ${this.state.itemBar.primary}/${this.state.itemBar.secondary}`,
     ];
     this.notify(angleOk && shadowOk && apiV2Ok ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
@@ -1304,13 +1294,6 @@ export class ThalorUI {
       this.persistSettings();
       this.syncAllUi();
     });
-    root.querySelector("#th-quick-sound")?.addEventListener("click", () => {
-      const s = this.getSettings();
-      s.misc.soundAlerts = !s.misc.soundAlerts;
-      this.api.sound.setMuted(!s.misc.soundAlerts);
-      this.persistSettings();
-      this.syncAllUi();
-    });
     root.querySelector("#th-quick-perf")?.addEventListener("click", () => {
       const s = this.getSettings();
       s.visuals.performanceMode = !s.visuals.performanceMode;
@@ -1329,7 +1312,6 @@ export class ThalorUI {
         applyPreset(this.getSettings(), preset);
         this.persistSettings();
         this.syncAllUi();
-        if (this.getSettings().misc.soundAlerts) this.api.sound.play("success");
         this.notify("info", "Preset Applied", `Switched to ${btn.textContent} preset.`, 2200);
       });
     });
@@ -1353,7 +1335,6 @@ export class ThalorUI {
         setByPath(this.getSettings(), path, input.checked);
         this.persistSettings();
         if (path.startsWith("multibox.")) this.multibox.syncChannel();
-        if (path === "misc.soundAlerts") this.api.sound.setMuted(!input.checked);
         if (path === "debug.logPackets") {
           if (input.checked) this.api.debugger.start();
           else this.api.debugger.stop();
@@ -1378,7 +1359,6 @@ export class ThalorUI {
         setByPath(this.getSettings(), path, val);
         const lbl = root.querySelector(`[data-range-val="${path}"]`);
         if (lbl) lbl.textContent = String(val);
-        if (path === "misc.soundVolume") this.api.sound.setVolume(val);
         this.persistSettings();
       });
     });
@@ -1524,7 +1504,6 @@ export class ThalorUI {
     root.querySelector("#thalor-menu")?.classList.toggle("transparent", !!settings.visuals.menuTransparency);
 
     root.querySelector("#th-quick-legit")?.classList.toggle("on", !!settings.combat.legitMode);
-    root.querySelector("#th-quick-sound")?.classList.toggle("on", !!settings.misc.soundAlerts);
     root.querySelector("#th-quick-perf")?.classList.toggle("on", !!settings.visuals.performanceMode);
 
     root.querySelectorAll<HTMLInputElement>("input[data-setting]").forEach((input) => {
@@ -1682,6 +1661,11 @@ export class ThalorUI {
 
     // Menu live panels (only computed while menu is open)
     if (this.state.menuOpen) {
+      if (refs.headerWs) {
+        const connected = this.protocol.isConnected();
+        refs.headerWs.textContent = connected ? "WS: CONNECTED" : "WS: WAITING";
+        refs.headerWs.style.color = connected ? "#4ade80" : "#f59e0b";
+      }
       const snap = this.api.stats.getSnapshot();
       if (refs.headerKd) {
         refs.headerKd.textContent = `K/D ${snap.kdRatio} • Streak ${snap.currentStreak}`;

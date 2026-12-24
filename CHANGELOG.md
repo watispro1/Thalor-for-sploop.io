@@ -4,6 +4,21 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-24
+
+### Fixed
+- **Critical WebSocket Capture Fix**: Hooked `WebSocket.prototype.send` directly (with `WeakSet` tracking and auxiliary-socket isolation) so closing secondary/ping sockets never disconnects Thalor from the live Sploop.io game socket, and outgoing packets never loop recursively.
+- **Insta-Place & `V` Spike Fix**: Fixed `place()` to follow Sploop.io's exact packet sequence (`weapon -> SELECT_ITEM -> ATTACK -> STOP_ATTACK -> force weapon restore`) so pressing `V` (Spike), `F` (Trap), `E` (Wall), `N` (Windmill), `Q` (Heal), `H` (Platform), `R` (Turret), or `P` (Bed) always insta-places cleanly across **all presets** (Balanced, Rage, and Legit) without leaving your weapon stuck on the placed item.
+- **`isTyping()` Hotkey Block Fix**: Removed the `#chat-wrapper` false-positive check that could silently block hotkeys when chat was closed.
+
+### Removed
+- **Sound / SFX System**: Completely removed all Web Audio sound alerts, volume slider, and sidebar SFX toggle.
+
+### Added
+- **Live WebSocket Status Badge**: Shows `WS: CONNECTED` (green) or `WS: WAITING` (amber) directly in the Thalor menu header.
+
+---
+
 ## [2.2.0] - 2026-12-24
 
 ### Added

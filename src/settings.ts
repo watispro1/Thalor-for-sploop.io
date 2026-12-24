@@ -100,8 +100,6 @@ export interface ThalorSettings {
     ppsGuard: boolean;
     maxPps: number;
     notifications: boolean;
-    soundAlerts: boolean;
-    soundVolume: number;
   };
 }
 
@@ -227,8 +225,6 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     ppsGuard: true,
     maxPps: 500,
     notifications: true,
-    soundAlerts: true,
-    soundVolume: 0.45,
   },
 };
 

@@ -98,11 +98,24 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.selectSlot(ItemType.SECONDARY);
     expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
 
-    // Placing a spike must send SELECT_ITEM (0, 4), NOT SELECT_BY_ID (2, 4)
+    // Placing a spike must send weapon -> SELECT_ITEM(4) -> ATTACK -> STOP_ATTACK -> force weapon restore
     sent.length = 0;
     state.player.weapon = 17;
     adapter.place(ItemType.SPIKE, 0);
-    expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.SPIKE]);
+    expect(Array.from(sent[0]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+    expect(Array.from(sent[1]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.SPIKE]);
+    expect(sent[2]![0]).toBe(ClientPacket.ATTACK);
+    expect(Array.from(sent[3]!)).toEqual([ClientPacket.STOP_ATTACK]);
+    expect(Array.from(sent[4]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+
+    // Insta-placing works on balanced and rage presets too
+    for (const preset of ["balanced", "rage"] as const) {
+      applyPreset(settings, preset);
+      sent.length = 0;
+      adapter.place(ItemType.SPIKE, 0);
+      expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
+      expect(sent.some((p) => p[0] === ClientPacket.ATTACK)).toBe(true);
+    }
 
     // Upgrading to Musket (4) unlocks secondary
     recordOwnedWeapon(state, 4);
@@ -257,7 +270,7 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(equipSpy).toHaveBeenCalledWith(Hats.BERSERKER, true);
   });
 
-  it("integrates sploop.io-api v2 StatsTracker, SoundManager, and PacketDebugger", () => {
+  it("integrates sploop.io-api v2 StatsTracker and PacketDebugger", () => {
     const api = createSploopAPI({ autoMountUi: false });
     const state = createInitialState();
     const settings = cloneSettings(DEFAULT_SETTINGS);
@@ -282,8 +295,6 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(snap.bestStreak).toBe(2);
     expect(snap.kdRatio).toBe(2);
 
-    api.sound.setVolume(0.6);
-    expect(api.sound.getVolume()).toBe(0.6);
     expect(typeof api.debugger.exportJSON()).toBe("string");
   });
 });
