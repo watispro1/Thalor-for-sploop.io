@@ -303,6 +303,7 @@ export class SploopProtocolAdapter {
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
   private readonly onCombatTick: () => void;
   private readonly encoder = new TextEncoder();
+  private readonly ownedHats = new Set<number>();
   private multiboxHooks: MultiboxBroadcastHooks = {};
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
@@ -620,9 +621,10 @@ export class SploopProtocolAdapter {
    *                 Temporary/situational hats (Berserker sync, Boost chase, Demolist...) pass false.
    */
   equipHat(hatId: number, force = false, remember = true): boolean {
-    if (!force && this.state.player.hat === hatId) return false;
+    // Never waste a packet or reset the 1.5s cooldown for a hat we are already wearing
+    if (this.state.player.hat === hatId) return false;
     if (!force && !this.hatReady()) return false;
-    if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
+    if (this.state.player.hat !== 0) {
       this.state.player.previousHat = this.state.player.hat;
     }
     if (
@@ -634,10 +636,11 @@ export class SploopProtocolAdapter {
     ) {
       this.state.player.savedHat = hatId;
     }
-    // Sploop.io requires [5, id] once to buy an unowned hat and a second [5, id] to equip it
+    // Sploop.io requires [5, id] once to buy an unowned hat and a second [5, id] to equip it.
+    // Once confirmed owned by MOVE_UPDATE, send it once for snappier swaps.
     const sent1 = this.sendRawBytes([ClientPacket.HAT, hatId]);
     let sent2 = false;
-    if (hatId !== Hats.UNEQUIP) {
+    if (hatId !== Hats.UNEQUIP && !this.ownedHats.has(hatId)) {
       sent2 = this.sendRawBytes([ClientPacket.HAT, hatId]);
     }
     if (!sent1 && !sent2) return false;
@@ -1052,6 +1055,7 @@ export class SploopProtocolAdapter {
         recordOwnedWeapon(this.state, weapon);
         this.state.player.hat = hat;
         this.state.player.currentHat = hat;
+        if (hat > 0) this.ownedHats.add(hat);
         this.state.player.team = team;
         this.state.player.health = health;
         this.state.player.sid = sid;

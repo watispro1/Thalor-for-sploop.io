@@ -1,4 +1,4 @@
-export const VERSION = "2.4.4";
+export const VERSION = "2.4.5";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.5",
+    date: "2026-12-24",
+    changes: [
+      "Fixed slow hat swaps in PvP: equipHat() no longer resends packets or resets the 1.5s cooldown for a hat you are already wearing",
+      "Added ownedHats tracking from MOVE_UPDATE: already-owned hats now send a single [5, id] packet instead of double-sending",
+      "Tightened manual hat lock from 2.5s to 1.6s, and allowed trap Demolist to override it so you never get stuck without Demolist inside a trap",
+      "Smarter cooldown conservation: Auto Boost Chase only swaps outside 290px (HP >= 80) and Auto Jungle only swaps when nearDist > 165px so low-value hats don't lock out Demolist/Berserker in melee fights",
+    ],
+  },
   {
     version: "2.4.4",
     date: "2026-12-24",

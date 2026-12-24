@@ -835,4 +835,62 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
 
     vi.useRealTimers();
   });
+
+  it("v2.4.5: skips no-op hat swaps, sends 1 packet for owned hats, and overrides manual lock for traps", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.autoBreakTrap = true;
+    settings.combat.antiTrapRing = false;
+    settings.combat.antiSync = false;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.player.lastHatEquipTime = -10000;
+
+    // 1) Already wearing CRYSTAL -> equipHat returns false and sends nothing
+    state.player.hat = Hats.CRYSTAL;
+    expect(adapter.equipHat(Hats.CRYSTAL, true)).toBe(false);
+    expect(sent.length).toBe(0);
+
+    // 2) MOVE_UPDATE confirms DEMOLIST is owned -> next equip sends only 1 packet
+    adapter.handleIncomingRaw(buildMoveUpdatePacket([
+      { type: RawEntityType.PLAYER, sid: 7, id: 42, x: 1000, y: 5000, hat: Hats.DEMOLIST },
+    ]));
+    state.player.hat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    sent.length = 0;
+    expect(adapter.equipHat(Hats.DEMOLIST, true, false)).toBe(true);
+    expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(1);
+
+    // 3) Trapped DEMOLIST overrides manual hat lock
+    state.player.hat = Hats.BERSERKER;
+    state.player.lastHatEquipTime = -10000;
+    combat.notifyManualHatEquip(1600);
+    state.entities.set(990, {
+      id: 990, sid: 99, type: RawEntityType.TRAP, x: 1005, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    sent.length = 0;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.DEMOLIST)).toBe(true);
+  });
 });

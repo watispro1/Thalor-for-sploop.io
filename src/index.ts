@@ -309,7 +309,7 @@ function bootstrap(): void {
     ];
     for (const [bind, hatId] of hatMap) {
       if (bind && code === bind) {
-        combat.notifyManualHatEquip(2500);
+        combat.notifyManualHatEquip(1600);
         protocol.equipHat(hatId, true);
         return true;
       }

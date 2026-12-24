@@ -92,7 +92,7 @@ export class CombatEngine {
   }
 
   /** Call when user manually equips a hat so AutoHats don't immediately overwrite it. */
-  notifyManualHatEquip(lockMs = 2500): void {
+  notifyManualHatEquip(lockMs = 1600): void {
     this.manualHatLockUntil = performance.now() + lockMs;
     this.activeAutoHatSource = "none";
   }
@@ -235,28 +235,34 @@ export class CombatEngine {
     hp: number,
     trapped: boolean,
   ): void {
-    if (this.state.flags.fastBreaking || now < this.manualHatLockUntil) return;
+    if (this.state.flags.fastBreaking) return;
+
+    const trapNeedsDemolist = trapped && settings.combat.autoBreakTrap && !settings.combat.legitMode;
+    // Only trap DEMOLIST overrides a manual hat lock so you don't die in a trap after tapping a hat key
+    if (!trapNeedsDemolist && now < this.manualHatLockUntil) return;
 
     let desiredSource: "none" | "trap" | "scuba" | "jungle" | "boost" = "none";
     let desiredHat: number | null = null;
 
-    if (trapped && settings.combat.autoBreakTrap && !settings.combat.legitMode) {
+    if (trapNeedsDemolist) {
       desiredSource = "trap";
       desiredHat = Hats.DEMOLIST;
     } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
       desiredSource = "scuba";
       desiredHat = Hats.SCUBA;
-    } else if (settings.combat.autoJungle && hp <= 60) {
+    } else if (settings.combat.autoJungle && hp <= 60 && nearDist > 165) {
+      // Don't burn the 1.5s hat cooldown on Jungle while in melee range against another player
       desiredSource = "jungle";
       desiredHat = Hats.JUNGLE;
     } else if (
       !settings.combat.legitMode &&
       settings.combat.autoBoostChase &&
       enemy &&
-      nearDist > 230 &&
+      nearDist > 290 &&
       nearDist < 650 &&
-      hp >= 75
+      hp >= 80
     ) {
+      // Only Boost outside combat range so your hat cooldown is ready when the fight starts
       desiredSource = "boost";
       desiredHat = Hats.BOOST;
     }
@@ -264,8 +270,6 @@ export class CombatEngine {
     if (desiredHat !== null) {
       this.autoHatRestoreSince = 0;
       if (this.state.player.hat !== desiredHat) {
-        // Respect the real 1.5s server cooldown: forced swaps inside it are silently ignored
-        // by the server, which used to leave the client spamming hat packets every tick.
         if (this.protocol.hatReady()) {
           this.protocol.equipHat(desiredHat, true, false);
         }
@@ -283,7 +287,7 @@ export class CombatEngine {
         return;
       }
       if (!this.autoHatRestoreSince) this.autoHatRestoreSince = now;
-      if (now - this.autoHatRestoreSince > 6000) {
+      if (now - this.autoHatRestoreSince > 4000) {
         // Hat not owned / not enough gold — give up instead of retrying forever
         this.activeAutoHatSource = "none";
         this.autoHatRestoreSince = 0;

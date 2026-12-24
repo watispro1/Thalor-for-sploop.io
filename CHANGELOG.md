@@ -4,6 +4,16 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.5] - 2026-12-24
+
+### Fixed
+- **Slow hat swaps in PvP**: `equipHat()` now exits immediately if you're already wearing that hat, so forced calls never resend packets or reset the `1.5s` cooldown timer.
+- **Owned-hat tracking**: Records hats confirmed via `MOVE_UPDATE` and sends a single `[5, id]` packet for owned hats instead of always double-sending.
+- **Manual hat lock & trap priority**: Reduced manual hat lock from `2.5s` to `1.6s` (matching the real `1.5s` cooldown) and allowed trap **Demolist** to override it so you never get stuck without Demolist after pressing a hat key.
+- **Cooldown conservation**: **Auto Boost Chase** now only equips outside `290px` (`HP >= 80`) and **Auto Jungle** only equips when `nearDist > 165px` so they stop burning your hat cooldown mid-fight. Lowered restore give-up timeout from `6s` to `4s`.
+
+---
+
 ## [2.4.4] - 2026-12-24
 
 ### Fixed

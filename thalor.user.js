@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.4
+// @version      2.4.5
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,20 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.4";
+  var VERSION = "2.4.5";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.5",
+      date: "2026-12-24",
+      changes: [
+        "Fixed slow hat swaps in PvP: equipHat() no longer resends packets or resets the 1.5s cooldown for a hat you are already wearing",
+        "Added ownedHats tracking from MOVE_UPDATE: already-owned hats now send a single [5, id] packet instead of double-sending",
+        "Tightened manual hat lock from 2.5s to 1.6s, and allowed trap Demolist to override it so you never get stuck without Demolist inside a trap",
+        "Smarter cooldown conservation: Auto Boost Chase only swaps outside 290px (HP >= 80) and Auto Jungle only swaps when nearDist > 165px so low-value hats don't lock out Demolist/Berserker in melee fights"
+      ]
+    },
     {
       version: "2.4.4",
       date: "2026-12-24",
@@ -3929,6 +3939,7 @@
     notify;
     onCombatTick;
     encoder = new TextEncoder();
+    ownedHats = /* @__PURE__ */ new Set();
     multiboxHooks = {};
     gameWs = null;
     nativeSend = null;
@@ -4199,9 +4210,9 @@
      *                 Temporary/situational hats (Berserker sync, Boost chase, Demolist...) pass false.
      */
     equipHat(hatId, force = false, remember = true) {
-      if (!force && this.state.player.hat === hatId) return false;
+      if (this.state.player.hat === hatId) return false;
       if (!force && !this.hatReady()) return false;
-      if (this.state.player.hat !== hatId && this.state.player.hat !== 0) {
+      if (this.state.player.hat !== 0) {
         this.state.player.previousHat = this.state.player.hat;
       }
       if (remember && hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA && hatId !== Hats.JUNGLE) {
@@ -4209,7 +4220,7 @@
       }
       const sent1 = this.sendRawBytes([ClientPacket.HAT, hatId]);
       let sent2 = false;
-      if (hatId !== Hats.UNEQUIP) {
+      if (hatId !== Hats.UNEQUIP && !this.ownedHats.has(hatId)) {
         sent2 = this.sendRawBytes([ClientPacket.HAT, hatId]);
       }
       if (!sent1 && !sent2) return false;
@@ -4548,6 +4559,7 @@
           recordOwnedWeapon(this.state, weapon);
           this.state.player.hat = hat;
           this.state.player.currentHat = hat;
+          if (hat > 0) this.ownedHats.add(hat);
           this.state.player.team = team;
           this.state.player.health = health;
           this.state.player.sid = sid;
@@ -4656,7 +4668,7 @@
       this.notify = opts.notify;
     }
     /** Call when user manually equips a hat so AutoHats don't immediately overwrite it. */
-    notifyManualHatEquip(lockMs = 2500) {
+    notifyManualHatEquip(lockMs = 1600) {
       this.manualHatLockUntil = performance.now() + lockMs;
       this.activeAutoHatSource = "none";
     }
@@ -4766,19 +4778,21 @@
      * Trap-Break Demolist, Auto Scuba, Auto Jungle, Auto Boost, and manual hotkeys never fight.
      */
     evaluateAutoHat(now, settings, enemy, nearDist, hp, trapped) {
-      if (this.state.flags.fastBreaking || now < this.manualHatLockUntil) return;
+      if (this.state.flags.fastBreaking) return;
+      const trapNeedsDemolist = trapped && settings.combat.autoBreakTrap && !settings.combat.legitMode;
+      if (!trapNeedsDemolist && now < this.manualHatLockUntil) return;
       let desiredSource = "none";
       let desiredHat = null;
-      if (trapped && settings.combat.autoBreakTrap && !settings.combat.legitMode) {
+      if (trapNeedsDemolist) {
         desiredSource = "trap";
         desiredHat = Hats.DEMOLIST;
       } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
         desiredSource = "scuba";
         desiredHat = Hats.SCUBA;
-      } else if (settings.combat.autoJungle && hp <= 60) {
+      } else if (settings.combat.autoJungle && hp <= 60 && nearDist > 165) {
         desiredSource = "jungle";
         desiredHat = Hats.JUNGLE;
-      } else if (!settings.combat.legitMode && settings.combat.autoBoostChase && enemy && nearDist > 230 && nearDist < 650 && hp >= 75) {
+      } else if (!settings.combat.legitMode && settings.combat.autoBoostChase && enemy && nearDist > 290 && nearDist < 650 && hp >= 80) {
         desiredSource = "boost";
         desiredHat = Hats.BOOST;
       }
@@ -4800,7 +4814,7 @@
           return;
         }
         if (!this.autoHatRestoreSince) this.autoHatRestoreSince = now;
-        if (now - this.autoHatRestoreSince > 6e3) {
+        if (now - this.autoHatRestoreSince > 4e3) {
           this.activeAutoHatSource = "none";
           this.autoHatRestoreSince = 0;
           return;
@@ -7964,7 +7978,7 @@ _(truncated)_` : rawBody;
       ];
       for (const [bind, hatId] of hatMap) {
         if (bind && code === bind) {
-          combat.notifyManualHatEquip(2500);
+          combat.notifyManualHatEquip(1600);
           protocol.equipHat(hatId, true);
           return true;
         }
