@@ -316,4 +316,62 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
 
     expect(typeof api.debugger.exportJSON()).toBe("string");
   });
+
+  it("enforces strict single-action-per-tick priority mutex and yields to manual input", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    const sent: Uint8Array[] = [];
+
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+
+    const adapter = new SploopProtocolAdapter({
+      api,
+      state,
+      getSettings: () => settings,
+      notify: () => {},
+      onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({
+      state,
+      getSettings: () => settings,
+      protocol: adapter,
+      notify: () => {},
+    });
+
+    state.player.alive = true;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 50; // triggers Anti-Sync
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: 0, x: 1120, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 17, hat: Hats.BERSERKER, team: 0, health: 40, alive: true,
+    };
+
+    combat.tick();
+    // Anti-Sync MUST win exclusively — no TRAP (7), SPIKE (4), or TURRET (10) placed on the same tick
+    const placedSlots = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM).map((p) => p[1]);
+    expect(placedSlots.every((s) => s === ItemType.FOOD)).toBe(true);
+
+    // Yield to manual LMB: with full HP and LMB held, Auto Placer / Turret must not hijack weapon
+    sent.length = 0;
+    state.player.health = 100;
+    state.keysDown.lmb = true;
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM).length).toBe(0);
+
+    // Manual hat lock prevents AutoHats from immediately overwriting user's chosen hat
+    sent.length = 0;
+    state.keysDown.lmb = false;
+    state.player.y = 8500; // in river
+    state.player.hat = Hats.BERSERKER;
+    combat.notifyManualHatEquip(2500);
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(0);
+  });
 });

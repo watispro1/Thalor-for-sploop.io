@@ -1,4 +1,4 @@
-export const VERSION = "2.3.1";
+export const VERSION = "2.3.2";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.2",
+    date: "2026-12-24",
+    changes: [
+      "Added Combat Priority Arbiter & Action Mutex: at most ONE combat action executes per tick with strict priority (Survival > Anti-Fireball > Auto Break Trap > Finishers > Offensive Placement > Passive), eliminating conflicting weapon/item swaps",
+      "Added Unified Hat Priority Arbiter: Trap-Break Demolist > Auto Scuba > Auto Jungle > Auto Boost Chase > Restore, plus a 2.5s manual-hat lock so AutoHats never overwrite hats you equip manually",
+      "Yielded passive & offensive automations (Auto Placer, Auto Turret, Auto Mill, Syncs) while holding LMB, Fast Break, or any manual placement macro",
+      "Scoped Auto Mill & Auto Break My Obj strictly to out-of-combat safe state (no enemy within 360px & HP >= 85)",
+    ],
+  },
   {
     version: "2.3.1",
     date: "2026-12-24",

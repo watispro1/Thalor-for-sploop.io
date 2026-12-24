@@ -47,7 +47,13 @@ export class CombatEngine {
   private readonly protocol: SploopProtocolAdapter;
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
   private readonly activeMacros = new Map<string, ReturnType<typeof setInterval>>();
+
+  // Priority & mutual-exclusion timers (prevents multiple combat modules fighting on the same tick)
   private healLoopActive = false;
+  private actionBusyUntil = 0;
+  private manualHatLockUntil = 0;
+  private lastTrapSwingAt = 0;
+  private activeAutoHatSource: "none" | "trap" | "scuba" | "jungle" | "boost" = "none";
 
   constructor(opts: {
     state: ThalorState;
@@ -61,9 +67,28 @@ export class CombatEngine {
     this.notify = opts.notify;
   }
 
+  /** Call when user manually equips a hat so AutoHats don't immediately overwrite it. */
+  notifyManualHatEquip(lockMs = 2500): void {
+    this.manualHatLockUntil = performance.now() + lockMs;
+    this.activeAutoHatSource = "none";
+  }
+
+  private isActionLocked(now: number): boolean {
+    return now < this.actionBusyUntil;
+  }
+
+  private lockAction(ms: number): void {
+    this.actionBusyUntil = Math.max(this.actionBusyUntil, performance.now() + ms);
+  }
+
+  private isUserBusy(): boolean {
+    return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
+  }
+
   private startHealLoop(): void {
     if (this.healLoopActive) return;
     this.healLoopActive = true;
+
     const step = () => {
       const settings = this.getSettings();
       const hp = this.state.player.health;
@@ -81,6 +106,8 @@ export class CombatEngine {
         return;
       }
 
+      // Lock other non-survival combat actions briefly while eating food
+      this.lockAction(70);
       this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
 
       let delay = 160;
@@ -98,9 +125,73 @@ export class CombatEngine {
     step();
   }
 
+  /**
+   * Single Hat Priority Arbiter — chooses at most ONE hat per tick so
+   * Trap-Break Demolist, Auto Scuba, Auto Jungle, Auto Boost, and manual hotkeys never fight.
+   */
+  private evaluateAutoHat(
+    now: number,
+    settings: ThalorSettings,
+    enemy: TrackedEntity | null,
+    nearDist: number,
+    hp: number,
+    trapped: boolean,
+  ): void {
+    if (this.state.flags.fastBreaking || now < this.manualHatLockUntil) return;
+
+    let desiredSource: "none" | "trap" | "scuba" | "jungle" | "boost" = "none";
+    let desiredHat: number | null = null;
+
+    if (trapped && settings.combat.autoBreakTrap && !settings.combat.legitMode) {
+      desiredSource = "trap";
+      desiredHat = Hats.DEMOLIST;
+    } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
+      desiredSource = "scuba";
+      desiredHat = Hats.SCUBA;
+    } else if (settings.combat.autoJungle && hp <= 60) {
+      desiredSource = "jungle";
+      desiredHat = Hats.JUNGLE;
+    } else if (
+      !settings.combat.legitMode &&
+      settings.combat.autoBoostChase &&
+      enemy &&
+      nearDist > 230 &&
+      nearDist < 650 &&
+      hp >= 75
+    ) {
+      desiredSource = "boost";
+      desiredHat = Hats.BOOST;
+    }
+
+    if (desiredHat !== null) {
+      if (this.state.player.hat !== desiredHat) {
+        const force = desiredSource === "trap";
+        if (this.protocol.equipHat(desiredHat, force)) {
+          this.activeAutoHatSource = desiredSource;
+        }
+      } else {
+        this.activeAutoHatSource = desiredSource;
+      }
+      return;
+    }
+
+    // Condition ended — restore previous combat hat once
+    if (this.activeAutoHatSource !== "none") {
+      const restoreHat = this.state.player.savedHat || Hats.CRYSTAL;
+      if (this.state.player.hat !== restoreHat) {
+        if (this.protocol.equipHat(restoreHat, this.activeAutoHatSource === "trap")) {
+          this.activeAutoHatSource = "none";
+        }
+      } else {
+        this.activeAutoHatSource = "none";
+      }
+    }
+  }
+
   tick(): void {
     if (!this.state.player.alive) return;
 
+    const now = performance.now();
     const settings = this.getSettings();
     const enemy = this.state.nearestEnemy;
     const origin = new Vec2(this.state.player.x, this.state.player.y);
@@ -109,116 +200,10 @@ export class CombatEngine {
     const hp = this.state.player.health;
     const isLegit = settings.combat.legitMode;
 
-    // 1. Auto Heal (Dedicated continuous Dsync-style loop)
-    if (isLegit) {
-      if (settings.combat.legitAutoHeal && hp < 65) {
-        this.startHealLoop();
-      }
-    } else {
-      if (settings.combat.autoHeal && hp < 100) {
-        this.startHealLoop();
-      } else if (hp >= 100) {
-        this.state.flags.healthWarned = false;
-      } else if (hp < 100 && !settings.combat.autoHeal && !this.state.flags.healthWarned) {
-        this.state.flags.healthWarned = true;
-        this.notify("warning", "Auto Heal Off", "Auto Heal is currently disabled.", 3200);
-      }
-    }
-
-    // 2. Auto Scuba (River Detection — uses server-confirmed player.hat)
-    if (settings.combat.autoScuba && !this.state.flags.breakingTrap && !this.state.flags.fastBreaking) {
-      const inRiver = isInRiver(this.state.player.y);
-      if (inRiver && this.state.player.hat !== Hats.SCUBA) {
-        if (!this.state.flags.inRiverScuba) {
-          this.state.flags.preScubaHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
-        }
-        if (this.protocol.equipHat(Hats.SCUBA)) {
-          this.state.flags.inRiverScuba = true;
-        }
-      } else if (!inRiver && this.state.flags.inRiverScuba) {
-        if (this.protocol.equipHat(this.state.flags.preScubaHat || Hats.CRYSTAL)) {
-          this.state.flags.inRiverScuba = false;
-        }
-      }
-    }
-
-    // 3. Auto Jungle on Low HP (uses server-confirmed player.hat)
-    if (
-      settings.combat.autoJungle &&
-      !this.state.flags.breakingTrap &&
-      !this.state.flags.fastBreaking &&
-      !this.state.flags.inRiverScuba
-    ) {
-      if (hp <= 65 && this.state.player.hat !== Hats.JUNGLE) {
-        if (!this.state.flags.inJungleRegen) {
-          this.state.flags.preJungleHat = this.state.player.hat || this.state.player.savedHat || Hats.CRYSTAL;
-        }
-        if (this.protocol.equipHat(Hats.JUNGLE)) {
-          this.state.flags.inJungleRegen = true;
-        }
-      } else if (hp >= 95 && this.state.flags.inJungleRegen) {
-        if (this.protocol.equipHat(this.state.flags.preJungleHat || Hats.CRYSTAL)) {
-          this.state.flags.inJungleRegen = false;
-        }
-      }
-    }
-
-    if (isLegit) return;
-
-    // 4. Auto Boost Chase (uses server-confirmed player.hat)
-    if (
-      settings.combat.autoBoostChase &&
-      enemy &&
-      !this.state.flags.breakingTrap &&
-      !this.state.flags.fastBreaking &&
-      !this.state.flags.inRiverScuba &&
-      !this.state.flags.inJungleRegen
-    ) {
-      if (nearDist > 220 && nearDist < 650 && this.state.player.hat !== Hats.BOOST) {
-        if (this.protocol.equipHat(Hats.BOOST)) {
-          this.state.flags.inBoostChase = true;
-        }
-      } else if (nearDist <= 185 && this.state.flags.inBoostChase) {
-        if (this.protocol.equipHat(Hats.CRYSTAL)) {
-          this.state.flags.inBoostChase = false;
-        }
-      }
-    }
-
-    // 5. Anti-Sync / Anti-Insta
-    if (settings.combat.antiSync && enemy && nearDist <= 185 && !this.state.flags.antiSyncCooldown) {
-      if (hp <= 55) {
-        this.state.flags.antiSyncCooldown = true;
-        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-        if (hp <= 45) {
-          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-        }
-        this.notify("warning", "Anti-Sync", "Blocked potential insta-kill burst!", 1800);
-        setTimeout(() => {
-          this.state.flags.antiSyncCooldown = false;
-        }, 240);
-      }
-    }
-
-    // 6. Anti-Fireball (places platform toward incoming fireball)
-    if (settings.combat.antiFireball && !this.state.flags.antiFireballCooldown) {
-      for (const ent of this.state.entities.values()) {
-        if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
-          this.state.flags.antiFireballCooldown = true;
-          this.protocol.place(ItemType.PLATFORM, origin.angleTo(ent));
-          setTimeout(() => {
-            this.state.flags.antiFireballCooldown = false;
-          }, 400);
-          break;
-        }
-      }
-    }
-
-    // 7. Auto Break Trap + Anti-Trap Defense Ring
-    if (settings.combat.autoBreakTrap) {
-      let enemyTrap: TrackedEntity | null = null;
-      let lethalSpike: TrackedEntity | null = null;
-
+    // Detect if trapped in an enemy trap (needed by both Hat Arbiter and Auto Break)
+    let enemyTrap: TrackedEntity | null = null;
+    let lethalSpike: TrackedEntity | null = null;
+    if (!isLegit && settings.combat.autoBreakTrap) {
       for (const ent of this.state.entities.values()) {
         if (isAlly(this.state, ent)) continue;
         const d = origin.distanceTo(ent);
@@ -233,7 +218,68 @@ export class CombatEngine {
           lethalSpike = ent;
         }
       }
+    }
 
+    // Run unified Hat Priority Arbiter (never fights itself)
+    this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap));
+
+    // =========================================================================
+    // PRIORITY 1: SURVIVAL (Anti-Sync & AutoHeal) — always takes precedence
+    // =========================================================================
+    if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
+      this.state.flags.antiSyncCooldown = true;
+      this.lockAction(95);
+      this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+      if (hp <= 40) {
+        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+      }
+      this.notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
+      setTimeout(() => {
+        this.state.flags.antiSyncCooldown = false;
+      }, 240);
+      return; // Exclusive: do not run any other combat action on this tick
+    }
+
+    if (isLegit) {
+      if (settings.combat.legitAutoHeal && hp < 65) {
+        this.startHealLoop();
+      }
+      return;
+    }
+
+    if (settings.combat.autoHeal && hp < 100) {
+      this.startHealLoop();
+    } else if (hp >= 100) {
+      this.state.flags.healthWarned = false;
+    } else if (hp < 100 && !settings.combat.autoHeal && !this.state.flags.healthWarned) {
+      this.state.flags.healthWarned = true;
+      this.notify("warning", "Auto Heal Off", "Auto Heal is currently disabled.", 3200);
+    }
+
+    // If an action lock is active (e.g. mid-heal or mid-combo), stop here
+    if (this.isActionLocked(now)) return;
+
+    // =========================================================================
+    // PRIORITY 2: ANTI-FIREBALL
+    // =========================================================================
+    if (settings.combat.antiFireball && !this.state.flags.antiFireballCooldown) {
+      for (const ent of this.state.entities.values()) {
+        if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
+          this.state.flags.antiFireballCooldown = true;
+          this.lockAction(120);
+          this.protocol.place(ItemType.PLATFORM, origin.angleTo(ent));
+          setTimeout(() => {
+            this.state.flags.antiFireballCooldown = false;
+          }, 420);
+          return;
+        }
+      }
+    }
+
+    // =========================================================================
+    // PRIORITY 3: AUTO BREAK TRAP (exclusively owns weapon while trapped)
+    // =========================================================================
+    if (settings.combat.autoBreakTrap) {
       if (enemyTrap) {
         const targetObj = lethalSpike || enemyTrap;
         const breakAngle = origin.angleTo(targetObj);
@@ -241,99 +287,111 @@ export class CombatEngine {
 
         if (!this.state.flags.breakingTrap) {
           this.state.flags.breakingTrap = true;
-          this.protocol.equipHat(Hats.DEMOLIST, true);
           this.notify(
             lethalSpike ? "warning" : "info",
             "Auto Break",
             lethalSpike ? "Breaking enemy spike first, then trap!" : "Breaking enemy trap...",
-            1800,
+            1600,
           );
         }
 
-        if (settings.combat.antiTrapRing && enemy && nearDist < 220 && !this.state.flags.antiTrapRingCooldown) {
+        // Place defensive cover at a controlled cadence, OR swing at the trap (never both on same tick)
+        if (
+          settings.combat.antiTrapRing &&
+          enemy &&
+          nearDist < 220 &&
+          !this.state.flags.antiTrapRingCooldown
+        ) {
           this.state.flags.antiTrapRingCooldown = true;
+          this.lockAction(110);
           this.protocol.place(ItemType.TRAP, nearAngle);
-          this.protocol.place(ItemType.SPIKE, nearAngle + 0.55);
           setTimeout(() => {
             this.state.flags.antiTrapRingCooldown = false;
-          }, 160);
+          }, 360);
+          return;
         }
 
-        const breakSlot =
-          !settings.combat.musketSync && hasSecondaryWeapon(this.state)
-            ? ItemType.SECONDARY
-            : ItemType.PRIMARY;
-        this.protocol.selectSlot(breakSlot);
-        this.protocol.hit(breakAngle);
-        this.protocol.restoreWeapon();
+        if (now - this.lastTrapSwingAt >= 210) {
+          this.lastTrapSwingAt = now;
+          this.lockAction(120);
+          const breakSlot =
+            !settings.combat.musketSync && hasSecondaryWeapon(this.state)
+              ? ItemType.SECONDARY
+              : ItemType.PRIMARY;
+          this.protocol.selectSlot(breakSlot, true);
+          this.protocol.hit(breakAngle);
+          this.protocol.restoreWeapon(true);
+        }
+        return; // Exclusive while trapped
       } else if (this.state.flags.breakingTrap) {
         this.state.flags.breakingTrap = false;
         this.state.flags.trapId = null;
-        this.protocol.equipHat(Hats.CRYSTAL, true);
       }
     }
 
-    // 8. Naginata / Melee Sync
+    // Yield all lower-priority automations while user is manually swinging, fast-breaking, or holding a macro
+    if (this.isUserBusy()) return;
+
+    // =========================================================================
+    // PRIORITY 4: FINISHERS (Naginata Sync / Musket Sync) — at most ONE per tick
+    // =========================================================================
     if (
       settings.combat.naginataSync &&
       enemy &&
+      hp >= 55 &&
       enemy.health <= 65 &&
       nearDist <= 165 &&
       !this.state.flags.hitSyncCooldown
     ) {
       this.state.flags.hitSyncCooldown = true;
-      this.protocol.selectSlot(ItemType.PRIMARY);
+      this.lockAction(180);
+      this.protocol.selectSlot(ItemType.PRIMARY, true);
       this.protocol.equipHat(Hats.BERSERKER, true);
       this.protocol.hit(nearAngle);
-      setTimeout(() => this.protocol.equipHat(Hats.CRYSTAL, true), 350);
+      setTimeout(() => {
+        if (!this.state.flags.breakingTrap && performance.now() >= this.manualHatLockUntil) {
+          this.protocol.equipHat(this.state.player.savedHat || Hats.CRYSTAL, true);
+        }
+      }, 360);
       setTimeout(() => {
         this.state.flags.hitSyncCooldown = false;
-      }, 700);
+      }, 750);
+      return;
     }
 
-    // 9. Musket Sync (with GameMath velocity prediction)
     if (
       settings.combat.musketSync &&
       hasSecondaryWeapon(this.state) &&
       enemy &&
+      hp >= 55 &&
       enemy.health <= 49 &&
       nearDist <= 950 &&
       !this.state.flags.shotSyncCooldown
     ) {
       this.state.flags.shotSyncCooldown = true;
+      this.lockAction(160);
       const aimDir = computeAimAngle(this.state, settings, enemy, 28);
-      this.protocol.selectSlot(ItemType.SECONDARY);
+      this.protocol.selectSlot(ItemType.SECONDARY, true);
       this.protocol.hit(aimDir);
-      this.protocol.restoreWeapon();
+      this.protocol.restoreWeapon(true);
       setTimeout(() => {
         this.state.flags.shotSyncCooldown = false;
       }, 1400);
+      return;
     }
 
-    // 10. Auto Turret
-    if (
-      settings.combat.autoTurret &&
-      enemy &&
-      nearDist <= 300 &&
-      !this.state.flags.breakingTrap &&
-      !this.state.flags.autoTurretCooldown
-    ) {
-      this.state.flags.autoTurretCooldown = true;
-      this.protocol.place(ItemType.TURRET, nearAngle);
-      setTimeout(() => {
-        this.state.flags.autoTurretCooldown = false;
-      }, 1600);
-    }
-
-    // 11. Auto Placer
+    // =========================================================================
+    // PRIORITY 5: OFFENSIVE PLACEMENT (Auto Placer OR Auto Turret, never both)
+    // =========================================================================
     if (
       settings.combat.autoPlacer &&
       enemy &&
+      hp >= 65 &&
       nearDist <= 200 &&
-      !this.state.flags.breakingTrap &&
       !this.state.flags.autoPlacerCooldown
     ) {
       this.state.flags.autoPlacerCooldown = true;
+      this.lockAction(130);
       let enemyInMyTrap = false;
       for (const ent of this.state.entities.values()) {
         if (ent.type === RawEntityType.TRAP && isAlly(this.state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 60) {
@@ -342,36 +400,37 @@ export class CombatEngine {
         }
       }
       if (enemyInMyTrap) {
-        this.protocol.place(ItemType.SPIKE, nearAngle + (Math.random() - 0.5) * 0.9);
-        this.protocol.place(ItemType.TRAP, nearAngle);
+        this.protocol.place(ItemType.SPIKE, nearAngle + (Math.random() - 0.5) * 0.7);
       } else {
         this.protocol.place(ItemType.TRAP, nearAngle);
       }
       setTimeout(() => {
         this.state.flags.autoPlacerCooldown = false;
-      }, Math.max(40, 1000 / settings.combat.placementCps));
+      }, Math.max(90, 1000 / settings.combat.placementCps));
+      return;
     }
 
-    // 12. Auto Break My Obj
-    if (settings.combat.autoBreakMyObj && nearDist >= 480 && !this.state.flags.breakingTrap) {
-      for (const ent of this.state.entities.values()) {
-        if (!isAlly(this.state, ent)) continue;
-        const isTrapOrSpike =
-          ent.type === RawEntityType.TRAP ||
-          ent.type === RawEntityType.SPIKE ||
-          ent.type === RawEntityType.HARD_SPIKE ||
-          ent.type === RawEntityType.WOOD_SPIKE;
-        if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
-          this.protocol.selectSlot(hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY);
-          this.protocol.hit(origin.angleTo(ent));
-          this.protocol.restoreWeapon();
-          break;
-        }
-      }
+    if (
+      settings.combat.autoTurret &&
+      enemy &&
+      hp >= 70 &&
+      nearDist <= 300 &&
+      !this.state.flags.autoTurretCooldown
+    ) {
+      this.state.flags.autoTurretCooldown = true;
+      this.lockAction(150);
+      this.protocol.place(ItemType.TURRET, nearAngle);
+      setTimeout(() => {
+        this.state.flags.autoTurretCooldown = false;
+      }, 1800);
+      return;
     }
 
-    // 13. Auto Mill
-    if (settings.combat.autoMill && !this.state.flags.autoMillCooldown) {
+    // =========================================================================
+    // PRIORITY 6: PASSIVE / OUT-OF-COMBAT (Auto Mill, Auto Break My Obj)
+    // =========================================================================
+    const isSafe = nearDist >= 360 && hp >= 85;
+    if (isSafe && settings.combat.autoMill && !this.state.flags.autoMillCooldown) {
       if (this.state.flags.lastMoveX < 0 || this.state.flags.lastMoveY < 0) {
         this.state.flags.lastMoveX = this.state.player.x;
         this.state.flags.lastMoveY = this.state.player.y;
@@ -380,8 +439,9 @@ export class CombatEngine {
           this.state.player.x - this.state.flags.lastMoveX,
           this.state.player.y - this.state.flags.lastMoveY,
         );
-        if (moved > 85) {
+        if (moved > 95) {
           this.state.flags.autoMillCooldown = true;
+          this.lockAction(140);
           const backAngle = Math.atan2(
             this.state.flags.lastMoveY - this.state.player.y,
             this.state.flags.lastMoveX - this.state.player.x,
@@ -391,12 +451,31 @@ export class CombatEngine {
           this.protocol.place(ItemType.WINDMILL, backAngle);
           setTimeout(() => {
             this.state.flags.autoMillCooldown = false;
-          }, 350);
+          }, 450);
+          return;
         }
       }
     }
 
-    // 14. Auto Chat
+    if (isSafe && settings.combat.autoBreakMyObj && nearDist >= 480) {
+      for (const ent of this.state.entities.values()) {
+        if (!isAlly(this.state, ent)) continue;
+        const isTrapOrSpike =
+          ent.type === RawEntityType.TRAP ||
+          ent.type === RawEntityType.SPIKE ||
+          ent.type === RawEntityType.HARD_SPIKE ||
+          ent.type === RawEntityType.WOOD_SPIKE;
+        if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
+          this.lockAction(200);
+          this.protocol.selectSlot(hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
+          this.protocol.hit(origin.angleTo(ent));
+          this.protocol.restoreWeapon(true);
+          return;
+        }
+      }
+    }
+
+    // Passive Auto Chat (doesn't touch weapon/hat slots)
     if (settings.misc.autoChat && !this.state.flags.autoChatCooldown) {
       const msgs = settings.misc.autoChatMessages.filter((m) => m && m.trim().length > 0);
       if (msgs.length > 0) {
@@ -405,7 +484,7 @@ export class CombatEngine {
         this.state.flags.autoChatIndex++;
         setTimeout(() => {
           this.state.flags.autoChatCooldown = false;
-        }, 2200);
+        }, 2400);
       }
     }
   }
@@ -413,19 +492,22 @@ export class CombatEngine {
   executeSpikeInsta(): void {
     const settings = this.getSettings();
     if (settings.combat.legitMode || !this.state.player.alive) return;
+    this.lockAction(220);
+    this.notifyManualHatEquip(600);
     const dir = computeAimAngle(this.state, settings, this.state.nearestEnemy, 35);
     this.protocol.equipHat(Hats.BERSERKER, true);
-    this.protocol.selectSlot(ItemType.PRIMARY);
+    this.protocol.selectSlot(ItemType.PRIMARY, true);
     this.protocol.hit(dir);
     setTimeout(() => {
       this.protocol.place(ItemType.SPIKE, dir);
-      this.protocol.equipHat(Hats.CRYSTAL, true);
+      this.protocol.equipHat(this.state.player.savedHat || Hats.CRYSTAL, true);
     }, 55);
   }
 
   executeSpikeCircle(): void {
     const settings = this.getSettings();
     if (settings.combat.legitMode || !this.state.player.alive) return;
+    this.lockAction(220);
     const base = this.state.nearestEnemy
       ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x)
       : this.state.mouse.angle;
@@ -433,7 +515,7 @@ export class CombatEngine {
     offsets.forEach((off, idx) => {
       setTimeout(() => {
         this.protocol.place(ItemType.SPIKE, base + off);
-      }, idx * 28);
+      }, idx * 32);
     });
   }
 

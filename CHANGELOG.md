@@ -4,6 +4,16 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.2] - 2026-12-24
+
+### Fixed
+- **Combat Priority Arbiter & Action Mutex**: Enforced strict single-action-per-tick execution (`Survival > Anti-Fireball > Auto Break Trap > Finishers > Offensive Placement > Passive`) with `actionBusyUntil` locking so combat modules never fight over your weapon or place multiple objects simultaneously.
+- **Unified Hat Priority Arbiter**: Consolidated all AutoHats into a single priority evaluator (`Trap-Break Demolist > Auto Scuba > Auto Jungle > Auto Boost Chase > Restore`) with a `2.5s` manual-hat lock so AutoHats never overwrite hats you equip manually.
+- **Manual Input Yielding**: Auto Placer, Auto Turret, Auto Mill, Auto Break My Obj, and Syncs now yield automatically whenever you hold `LMB`, Fast Break, or a placement macro.
+- **Out-of-Combat Guard**: Scoped Auto Mill and Auto Break My Obj strictly to safe states (no enemy within `360px` and `HP >= 85`).
+
+---
+
 ## [2.3.1] - 2026-12-24
 
 ### Fixed
