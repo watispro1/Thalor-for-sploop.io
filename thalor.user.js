@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      1.0.0
+// @version      1.1.0
 // @description  Thalor — Advanced Sploop.io utility & combat client inspired by Dsync Client and Lovey Mod
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 /*
- * Thalor [Sploop.io]
+ * Thalor [Sploop.io] v1.1.0
  * Repository: https://github.com/watispro1/Thalor-for-sploop.io
  * License: MIT
  *
@@ -26,8 +26,54 @@
 (function () {
     "use strict";
 
-    const VERSION = "1.0.0";
+    const VERSION = "1.1.0";
     const STORAGE_KEY = "Thalor_Sploop_Settings_v1";
+    const HAT_COOLDOWN_MS = 1500;
+
+    // =========================================================================
+    // In-Game Changelog Data
+    // =========================================================================
+
+    const CHANGELOG = [
+        {
+            version: "1.1.0",
+            date: "2026-12-23",
+            changes: [
+                "Added enemy velocity tracking & predictive aim lead for Musket Sync and Spike Insta",
+                "Added Hat Cooldown Tracker (1.5s) with live HUD progress bar and smart hat-swap gating",
+                "Added Auto Scuba (river detection), Equip Last Hat on Spawn, Auto Bed, and Auto Accept Clan",
+                "Added Placement Modes (Standard, Double-Offset, Enemy-Aimed) for macros",
+                "Added live Corner Radar / Minimap showing enemies, teammates, traps, and spikes",
+                "Added Mouse Button keybind support (Mouse3 / Mouse4 / Mouse5 / Right-Click)",
+                "Added Draggable Status HUD & Target HUD (positions saved automatically) + live FPS counter",
+                "Added 5 Accent Theme Presets (Obsidian Violet, Crimson, Cyber Cyan, Emerald, Solar Gold)",
+                "Added Instant Menu Search bar and One-Click Playstyle Presets (Balanced, Rage, Legit)",
+                "Added Tracer distance/HP badges, predicted lead dot, and dedicated Changelog tab",
+            ],
+        },
+        {
+            version: "1.0.0",
+            date: "2026-12-23",
+            changes: [
+                "Initial release of Thalor [Sploop.io] combining Dsync Client & Lovey Mod features",
+                "Tab-based menu UI with Keybinds, Combat, Visuals, Misc, and Credits",
+                "Auto Heal, Anti-Sync, Auto Break Trap, Auto Placer, Auto Replacer, Musket/Naginata Sync, Auto Mill, Fast Break, Spike Insta, Legit Mode",
+                "Status HUD, ArrayList, Target HUD, Tracers, Spinning Spikes, Night Mode, PPS Guard, JSON Export/Import",
+            ],
+        },
+    ];
+
+    // =========================================================================
+    // Theme Presets
+    // =========================================================================
+
+    const THEMES = {
+        violet: { name: "Obsidian Violet", accent: "#8b5cf6", hi: "#c4b5fd", border: "rgba(167, 139, 250, 0.28)" },
+        crimson: { name: "Crimson Blood", accent: "#ef4444", hi: "#fca5a5", border: "rgba(248, 113, 113, 0.28)" },
+        cyan: { name: "Cyber Cyan", accent: "#06b6d4", hi: "#67e8f9", border: "rgba(34, 211, 238, 0.28)" },
+        emerald: { name: "Emerald Matrix", accent: "#10b981", hi: "#6ee7b7", border: "rgba(52, 211, 153, 0.28)" },
+        gold: { name: "Solar Gold", accent: "#f59e0b", hi: "#fcd34d", border: "rgba(251, 191, 36, 0.28)" },
+    };
 
     // =========================================================================
     // Protocol Constants (Sploop.io WebSocket Packet IDs, Hats, Items)
@@ -144,12 +190,10 @@
             platform: "KeyH",
             turret: "KeyR",
             spawn: "KeyP",
-            // Combat actions
             fastBreak: "KeyK",
             spikeInsta: "KeyO",
             autoAttack: "",
             toggleMenu: "Escape",
-            // Hats
             hatUnequip: "KeyX",
             hatBush: "",
             hatBerserker: "KeyB",
@@ -167,33 +211,45 @@
             autoHeal: true,
             antiSync: true,
             autoBreakTrap: false,
+            antiTrapRing: true,
             autoPlacer: false,
             autoReplacer: false,
             autoBreakMyObj: false,
             musketSync: false,
             naginataSync: false,
+            predictiveAim: true,
             autoMill: false,
+            autoBed: false,
+            autoScuba: false,
+            equipLastHat: true,
             placementCps: 25,
+            placementMode: "standard", // standard | double | enemy
             legitMode: false,
             legitAutoHeal: false,
             placeAssist: false,
         },
         visuals: {
+            theme: "violet",
             statusHud: true,
             arrayList: true,
             targetHud: true,
+            radar: true,
             enemyTracers: false,
             teammateTracers: false,
+            tracerInfo: true,
             enemyColor: "#ff4d6d",
             teammateColor: "#4ade80",
             rainbowTracers: false,
             visualAim: false,
+            leadIndicator: true,
             customCrosshair: false,
             spinningSpikes: true,
             spikeSpinSpeed: 2,
             nightMode: false,
             cleanUi: true,
             menuTransparency: false,
+            hudPos: { x: 16, y: 16 },
+            targetPos: { x: null, y: null },
         },
         misc: {
             killChat: false,
@@ -201,6 +257,7 @@
             autoChat: false,
             autoChatMessages: ["Thalor Client", "GG", "", ""],
             autoSpawn: false,
+            autoAcceptClan: false,
             ppsGuard: true,
             maxPps: 500,
             notifications: true,
@@ -276,6 +333,23 @@
         angleXY(x1, y1, x2, y2) {
             return Math.atan2(y2 - y1, x2 - x1);
         },
+        predictPosition(target, projectileSpeed = 26) {
+            if (!target) return null;
+            const vx = target.vx || 0;
+            const vy = target.vy || 0;
+            const d = this.dist(State.player, target);
+            const t = Math.min(18, d / Math.max(1, projectileSpeed));
+            return {
+                x: target.x + vx * t,
+                y: target.y + vy * t,
+            };
+        },
+        predictedAngle(target, projectileSpeed = 26) {
+            if (!target) return State.mouse.angle;
+            if (!Settings.combat.predictiveAim) return this.angle(State.player, target);
+            const pred = this.predictPosition(target, projectileSpeed);
+            return this.angleXY(State.player.x, State.player.y, pred.x, pred.y);
+        },
         encodeAngle(rad) {
             const norm = ((rad + Math.PI) * 65535) / (Math.PI * 2);
             const val = Math.round(norm) & 65535;
@@ -289,6 +363,11 @@
         },
         formatKey(code) {
             if (!code) return "NONE";
+            if (code.startsWith("Mouse")) {
+                const idx = code.slice(5);
+                const map = { 0: "LMB", 1: "MMB", 2: "RMB", 3: "MB4", 4: "MB5" };
+                return map[idx] || `M${idx}`;
+            }
             return code
                 .replace(/^Key/, "")
                 .replace(/^Digit/, "")
@@ -311,6 +390,10 @@
             const chatWrap = document.getElementById("chat-wrapper");
             if (chatWrap && chatWrap.style.display === "block") return true;
             return false;
+        },
+        isInRiver(y) {
+            // Sploop.io river sits across the horizontal center of the 10000x10000 map (~4600..5400)
+            return y >= 4550 && y <= 5450;
         },
     };
 
@@ -344,6 +427,8 @@
             age: 0,
             currentHat: 0,
             previousHat: 0,
+            savedHat: 0,
+            lastHatEquipTime: 0,
         },
         mouse: {
             x: window.innerWidth / 2,
@@ -354,14 +439,19 @@
             cps: 0,
             pps: 0,
             ping: 0,
+            fps: 60,
             cpsTimestamps: [],
             ppsTimestamps: [],
+            frameTimestamps: [],
         },
         flags: {
             breakingTrap: false,
             trapId: null,
             fastBreaking: false,
             autoAttackOn: false,
+            inRiverScuba: false,
+            preScubaHat: 0,
+            bedPlacedThisLife: false,
             hitSyncCooldown: false,
             shotSyncCooldown: false,
             healCooldown: false,
@@ -374,6 +464,7 @@
             ppsWarned: false,
             lastMoveX: 0,
             lastMoveY: 0,
+            lastTickTime: performance.now(),
         },
         menuOpen: false,
         hslHue: 0,
@@ -430,13 +521,30 @@
             this.stopAttack();
         },
 
-        equipHat(hatId) {
-            if (hatId === undefined || hatId === null) return;
+        hatReady() {
+            return performance.now() - State.player.lastHatEquipTime >= HAT_COOLDOWN_MS;
+        },
+
+        hatCooldownProgress() {
+            const elapsed = performance.now() - State.player.lastHatEquipTime;
+            return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
+        },
+
+        equipHat(hatId, force = false) {
+            if (hatId === undefined || hatId === null) return false;
+            if (!force && State.player.currentHat === hatId) return false;
+            if (!force && !this.hatReady()) return false;
+
             if (State.player.currentHat !== hatId) {
                 State.player.previousHat = State.player.currentHat;
             }
+            if (hatId !== Hats.UNEQUIP && hatId !== Hats.DEMOLIST && hatId !== Hats.SCUBA) {
+                State.player.savedHat = hatId;
+            }
             this.send([ClientPacket.HAT, hatId]);
             State.player.currentHat = hatId;
+            State.player.lastHatEquipTime = performance.now();
+            return true;
         },
 
         chat(text) {
@@ -449,8 +557,23 @@
             this.send([ClientPacket.AUTO_ATTACK, enable ? 1 : 0]);
         },
 
+        acceptClanRequest(accept = 1) {
+            this.send([ClientPacket.ACCEPT_DECLINE, accept ? 1 : 0]);
+        },
+
         place(itemType, angleRad) {
-            const dir = typeof angleRad === "number" ? angleRad : State.mouse.angle;
+            let dir = typeof angleRad === "number" ? angleRad : State.mouse.angle;
+            if (
+                typeof angleRad !== "number" &&
+                Settings.combat.placementMode === "enemy" &&
+                !Settings.combat.legitMode &&
+                State.nearestEnemy &&
+                itemType !== ItemType.FOOD &&
+                itemType !== ItemType.WINDMILL
+            ) {
+                dir = Utils.angle(State.player, State.nearestEnemy);
+            }
+
             const recordClick = () => {
                 State.stats.cpsTimestamps.push(performance.now());
                 State.stats.cps = pruneTimestamps(State.stats.cpsTimestamps);
@@ -470,6 +593,13 @@
 
             this.selectItem(itemType);
             this.hit(dir);
+            if (
+                Settings.combat.placementMode === "double" &&
+                (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)
+            ) {
+                this.hit(dir + 0.52);
+                this.hit(dir - 0.52);
+            }
             this.selectItem(State.mainWeapon);
             recordClick();
         },
@@ -497,6 +627,8 @@
                 State.ws = null;
                 State.entities.clear();
                 State.nearestEnemy = null;
+                State.enemiesList = [];
+                State.teammatesList = [];
                 State.player.alive = false;
             }
         });
@@ -543,6 +675,30 @@
                 State.flags.breakingTrap = false;
                 State.flags.trapId = null;
                 State.flags.healthWarned = false;
+                State.flags.inRiverScuba = false;
+                State.flags.bedPlacedThisLife = false;
+
+                if (Settings.combat.equipLastHat && State.player.savedHat) {
+                    setTimeout(() => {
+                        if (State.player.alive) PacketManager.equipHat(State.player.savedHat, true);
+                    }, 300);
+                }
+                if (Settings.combat.autoBed && !Settings.combat.legitMode) {
+                    setTimeout(() => {
+                        if (State.player.alive && !State.flags.bedPlacedThisLife) {
+                            State.flags.bedPlacedThisLife = true;
+                            PacketManager.place(ItemType.SPAWN, State.mouse.angle + Math.PI);
+                        }
+                    }, 600);
+                }
+                break;
+            }
+
+            case ServerPacket.REQUEST_RECEIVED: {
+                if (Settings.misc.autoAcceptClan) {
+                    PacketManager.acceptClanRequest(1);
+                    UI.notify("info", "Clan", "Auto-accepted incoming clan request.", 2000);
+                }
                 break;
             }
 
@@ -566,6 +722,7 @@
                 State.player.kills = 0;
                 State.player.age = 0;
                 State.flags.breakingTrap = false;
+                State.flags.inRiverScuba = false;
                 if (Settings.misc.autoSpawn) {
                     setTimeout(() => {
                         const playBtn = document.getElementById("play");
@@ -611,6 +768,10 @@
     }
 
     function processEntityUpdate(bytes) {
+        const now = performance.now();
+        const dtTicks = Math.max(0.5, (now - State.flags.lastTickTime) / 100);
+        State.flags.lastTickTime = now;
+
         State.nearestEnemy = null;
         State.enemiesList = [];
         State.teammatesList = [];
@@ -631,7 +792,6 @@
             const health = (bytes[i + 13] / 255) * 100;
 
             if (flags & 2) {
-                // Entity removed / destroyed
                 const oldEntity = State.entities.get(id);
                 if (
                     Settings.combat.autoReplacer &&
@@ -645,7 +805,7 @@
                     PacketManager.place(ItemType.TRAP, replaceAngle);
                 }
                 if (id === State.flags.trapId) {
-                    PacketManager.equipHat(Hats.CRYSTAL);
+                    PacketManager.equipHat(Hats.CRYSTAL, true);
                     State.flags.trapId = null;
                     State.flags.breakingTrap = false;
                 }
@@ -654,12 +814,22 @@
             }
 
             const existing = State.entities.get(id) || {};
+            const prevX = typeof existing.x === "number" ? existing.x : x;
+            const prevY = typeof existing.y === "number" ? existing.y : y;
+            // Smoothed velocity (EMA) for aim lead prediction
+            const rawVx = (x - prevX) / dtTicks;
+            const rawVy = (y - prevY) / dtTicks;
+            const vx = typeof existing.vx === "number" ? existing.vx * 0.6 + rawVx * 0.4 : rawVx;
+            const vy = typeof existing.vy === "number" ? existing.vy * 0.6 + rawVy * 0.4 : rawVy;
+
             const updated = Object.assign(existing, {
                 type: entityType,
                 sid,
                 id,
                 x,
                 y,
+                vx,
+                vy,
                 dir,
                 weapon,
                 hat,
@@ -738,10 +908,25 @@
             }
         }
 
+        // 2. Auto Scuba (works in both modes)
+        if (Settings.combat.autoScuba && !State.flags.breakingTrap && !State.flags.fastBreaking) {
+            const inRiver = Utils.isInRiver(State.player.y);
+            if (inRiver && !State.flags.inRiverScuba && State.player.currentHat !== Hats.SCUBA) {
+                State.flags.preScubaHat = State.player.currentHat || State.player.savedHat || Hats.CRYSTAL;
+                if (PacketManager.equipHat(Hats.SCUBA)) {
+                    State.flags.inRiverScuba = true;
+                }
+            } else if (!inRiver && State.flags.inRiverScuba) {
+                if (PacketManager.equipHat(State.flags.preScubaHat || Hats.CRYSTAL)) {
+                    State.flags.inRiverScuba = false;
+                }
+            }
+        }
+
         if (isLegit) return;
 
-        // 2. Anti-Sync / Anti-Insta
-        if (Settings.combat.antiSync && enemy && nearDist <= 180 && !State.flags.antiSyncCooldown) {
+        // 3. Anti-Sync / Anti-Insta
+        if (Settings.combat.antiSync && enemy && nearDist <= 185 && !State.flags.antiSyncCooldown) {
             if (hp <= 55) {
                 State.flags.antiSyncCooldown = true;
                 PacketManager.place(ItemType.FOOD, State.mouse.angle);
@@ -749,11 +934,11 @@
                     PacketManager.place(ItemType.FOOD, State.mouse.angle);
                 }
                 UI.notify("warning", "Anti-Sync", "Blocked potential insta-kill burst!", 1800);
-                setTimeout(() => { State.flags.antiSyncCooldown = false; }, 250);
+                setTimeout(() => { State.flags.antiSyncCooldown = false; }, 240);
             }
         }
 
-        // 3. Auto Break Trap
+        // 4. Auto Break Trap + Anti-Trap Ring
         if (Settings.combat.autoBreakTrap) {
             let enemyTrap = null;
             let lethalSpike = null;
@@ -780,7 +965,7 @@
 
                 if (!State.flags.breakingTrap) {
                     State.flags.breakingTrap = true;
-                    PacketManager.equipHat(Hats.DEMOLIST);
+                    PacketManager.equipHat(Hats.DEMOLIST, true);
                     UI.notify(
                         lethalSpike ? "warning" : "info",
                         "Auto Break",
@@ -789,8 +974,9 @@
                     );
                 }
 
-                if (enemy && nearDist < 200) {
+                if (Settings.combat.antiTrapRing && enemy && nearDist < 220) {
                     PacketManager.place(ItemType.TRAP, nearAngle);
+                    PacketManager.place(ItemType.SPIKE, nearAngle + 0.55);
                 }
 
                 const breakWeapon = Settings.combat.musketSync ? ItemType.PRIMARY : ItemType.SECONDARY;
@@ -800,11 +986,11 @@
             } else if (State.flags.breakingTrap) {
                 State.flags.breakingTrap = false;
                 State.flags.trapId = null;
-                PacketManager.equipHat(Hats.CRYSTAL);
+                PacketManager.equipHat(Hats.CRYSTAL, true);
             }
         }
 
-        // 4. Naginata / Melee Sync
+        // 5. Naginata / Melee Sync
         if (
             Settings.combat.naginataSync &&
             enemy &&
@@ -814,13 +1000,13 @@
         ) {
             State.flags.hitSyncCooldown = true;
             PacketManager.selectItem(ItemType.PRIMARY);
-            PacketManager.equipHat(Hats.BERSERKER);
+            PacketManager.equipHat(Hats.BERSERKER, true);
             PacketManager.hit(nearAngle);
-            setTimeout(() => { PacketManager.equipHat(Hats.CRYSTAL); }, 350);
+            setTimeout(() => { PacketManager.equipHat(Hats.CRYSTAL, true); }, 350);
             setTimeout(() => { State.flags.hitSyncCooldown = false; }, 700);
         }
 
-        // 5. Musket Sync
+        // 6. Musket Sync (with predictive aim lead)
         if (
             Settings.combat.musketSync &&
             enemy &&
@@ -829,13 +1015,14 @@
             !State.flags.shotSyncCooldown
         ) {
             State.flags.shotSyncCooldown = true;
+            const aimDir = Utils.predictedAngle(enemy, 28);
             PacketManager.selectItem(ItemType.SECONDARY);
-            PacketManager.hit(nearAngle);
+            PacketManager.hit(aimDir);
             PacketManager.selectItem(State.mainWeapon);
             setTimeout(() => { State.flags.shotSyncCooldown = false; }, 1400);
         }
 
-        // 6. Auto Placer
+        // 7. Auto Placer
         if (
             Settings.combat.autoPlacer &&
             enemy &&
@@ -860,7 +1047,7 @@
             setTimeout(() => { State.flags.autoPlacerCooldown = false; }, Math.max(40, 1000 / Settings.combat.placementCps));
         }
 
-        // 7. Auto Break My Obj (when safe)
+        // 8. Auto Break My Obj (when safe)
         if (Settings.combat.autoBreakMyObj && nearDist >= 480 && !State.flags.breakingTrap) {
             for (const ent of State.entities.values()) {
                 if (!isAlly(ent)) continue;
@@ -879,7 +1066,7 @@
             }
         }
 
-        // 8. Auto Mill (places windmill behind player while moving)
+        // 9. Auto Mill (places windmill behind player while moving)
         if (Settings.combat.autoMill && !State.flags.autoMillCooldown) {
             const moved = Utils.distXY(State.player.x, State.player.y, State.flags.lastMoveX, State.flags.lastMoveY);
             if (moved > 85) {
@@ -892,7 +1079,7 @@
             }
         }
 
-        // 9. Auto Chat
+        // 10. Auto Chat
         if (Settings.misc.autoChat && !State.flags.autoChatCooldown) {
             const msgs = Settings.misc.autoChatMessages.filter((m) => m && m.trim().length > 0);
             if (msgs.length > 0) {
@@ -907,18 +1094,18 @@
     function executeSpikeInsta() {
         if (Settings.combat.legitMode || !State.player.alive) return;
         const target = State.nearestEnemy;
-        const dir = target ? Utils.angle(State.player, target) : State.mouse.angle;
-        PacketManager.equipHat(Hats.BERSERKER);
+        const dir = target ? Utils.predictedAngle(target, 35) : State.mouse.angle;
+        PacketManager.equipHat(Hats.BERSERKER, true);
         PacketManager.selectItem(ItemType.PRIMARY);
         PacketManager.hit(dir);
         setTimeout(() => {
             PacketManager.place(ItemType.SPIKE, dir);
-            PacketManager.equipHat(Hats.CRYSTAL);
+            PacketManager.equipHat(Hats.CRYSTAL, true);
         }, 55);
     }
 
     // =========================================================================
-    // Dynamic Macro Repeater System (Live Keybind Support)
+    // Dynamic Macro Repeater System
     // =========================================================================
 
     const ActiveMacros = new Map();
@@ -995,7 +1182,7 @@
     };
 
     // =========================================================================
-    // Visuals Overlay Renderer (Tracers, Aim Line, Crosshair)
+    // Visuals Overlay Renderer (Tracers, Aim Line, Lead Dot, Crosshair, Radar)
     // =========================================================================
 
     let overlayCanvas = null;
@@ -1017,6 +1204,8 @@
         window.addEventListener("resize", resize);
 
         const renderLoop = () => {
+            State.stats.frameTimestamps.push(performance.now());
+            State.stats.fps = pruneTimestamps(State.stats.frameTimestamps);
             renderOverlay();
             requestAnimationFrame(renderLoop);
         };
@@ -1035,24 +1224,57 @@
         const cy = h / 2;
         State.hslHue = (State.hslHue + 1.5) % 360;
         const rainbowColor = `hsl(${State.hslHue}, 90%, 62%)`;
+        const theme = THEMES[Settings.visuals.theme] || THEMES.violet;
 
-        // Enemy Tracers
+        // Enemy Tracers + Distance/HP Badges + Lead Dot
         if (Settings.visuals.enemyTracers && State.enemiesList.length > 0) {
             overlayCtx.save();
             overlayCtx.lineWidth = 2;
-            overlayCtx.strokeStyle = Settings.visuals.rainbowTracers
-                ? rainbowColor
-                : Settings.visuals.enemyColor;
+            const color = Settings.visuals.rainbowTracers ? rainbowColor : Settings.visuals.enemyColor;
+            overlayCtx.strokeStyle = color;
+            overlayCtx.font = "700 11px Inter, Segoe UI, sans-serif";
+            overlayCtx.textAlign = "center";
+
             for (const enemy of State.enemiesList) {
                 const dx = enemy.x - State.player.x;
                 const dy = enemy.y - State.player.y;
                 const sx = cx + dx;
                 const sy = cy + dy;
+
                 overlayCtx.beginPath();
                 overlayCtx.moveTo(cx, cy);
                 overlayCtx.lineTo(sx, sy);
                 overlayCtx.stroke();
+
+                if (Settings.visuals.tracerInfo) {
+                    const dist = Math.round(Math.hypot(dx, dy));
+                    const hp = Math.round(enemy.health || 0);
+                    const mx = cx + dx * 0.5;
+                    const my = cy + dy * 0.5;
+                    overlayCtx.fillStyle = "rgba(15,15,24,0.78)";
+                    overlayCtx.fillRect(mx - 36, my - 10, 72, 16);
+                    overlayCtx.fillStyle = color;
+                    overlayCtx.fillText(`${dist}px | ${hp}HP`, mx, my + 2);
+                }
             }
+            overlayCtx.restore();
+        }
+
+        // Predictive Lead Dot on nearest enemy
+        if (Settings.visuals.leadIndicator && State.nearestEnemy) {
+            const pred = Utils.predictPosition(State.nearestEnemy, 28);
+            const px = cx + (pred.x - State.player.x);
+            const py = cy + (pred.y - State.player.y);
+            overlayCtx.save();
+            overlayCtx.strokeStyle = theme.hi;
+            overlayCtx.fillStyle = theme.accent;
+            overlayCtx.lineWidth = 2;
+            overlayCtx.beginPath();
+            overlayCtx.arc(px, py, 6, 0, Math.PI * 2);
+            overlayCtx.stroke();
+            overlayCtx.beginPath();
+            overlayCtx.arc(px, py, 2.5, 0, Math.PI * 2);
+            overlayCtx.fill();
             overlayCtx.restore();
         }
 
@@ -1078,7 +1300,8 @@
         // Visual Aim Line
         if (Settings.visuals.visualAim) {
             overlayCtx.save();
-            overlayCtx.strokeStyle = "rgba(167, 139, 250, 0.65)";
+            overlayCtx.strokeStyle = theme.hi;
+            overlayCtx.globalAlpha = 0.6;
             overlayCtx.lineWidth = 1.5;
             overlayCtx.setLineDash([5, 5]);
             overlayCtx.beginPath();
@@ -1093,7 +1316,7 @@
             const mx = State.mouse.x;
             const my = State.mouse.y;
             overlayCtx.save();
-            overlayCtx.strokeStyle = Settings.visuals.rainbowTracers ? rainbowColor : "#a78bfa";
+            overlayCtx.strokeStyle = Settings.visuals.rainbowTracers ? rainbowColor : theme.hi;
             overlayCtx.lineWidth = 2;
             overlayCtx.beginPath();
             overlayCtx.arc(mx, my, 9, 0, Math.PI * 2);
@@ -1108,10 +1331,90 @@
             overlayCtx.stroke();
             overlayCtx.restore();
         }
+
+        // Corner Radar / Minimap
+        if (Settings.visuals.radar) {
+            renderRadar(overlayCtx, w, h, theme);
+        }
+    }
+
+    function renderRadar(ctx, screenW, screenH, theme) {
+        const size = 136;
+        const pad = 18;
+        const rx = screenW - size - pad;
+        const ry = screenH - size - pad - 150;
+        const centerX = rx + size / 2;
+        const centerY = ry + size / 2;
+        const radius = size / 2;
+        const range = 1100;
+
+        ctx.save();
+        // Background circle
+        ctx.fillStyle = "rgba(15, 15, 24, 0.78)";
+        ctx.strokeStyle = theme.accent;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crosshair rings
+        ctx.strokeStyle = "rgba(255,255,255,0.08)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, radius * 0.5, 0, Math.PI * 2);
+        ctx.moveTo(rx + 6, centerY);
+        ctx.lineTo(rx + size - 6, centerY);
+        ctx.moveTo(centerX, ry + 6);
+        ctx.lineTo(centerX, ry + size - 6);
+        ctx.stroke();
+
+        // Entities
+        for (const ent of State.entities.values()) {
+            if (ent.id === State.player.id) continue;
+            const dx = ent.x - State.player.x;
+            const dy = ent.y - State.player.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > range) continue;
+
+            const px = centerX + (dx / range) * (radius - 6);
+            const py = centerY + (dy / range) * (radius - 6);
+
+            if (ent.type === EntityType.PLAYER) {
+                ctx.fillStyle = isAlly(ent) ? "#4ade80" : "#ff4d6d";
+                ctx.beginPath();
+                ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+                ctx.fill();
+            } else if (ent.type === EntityType.TRAP) {
+                ctx.fillStyle = isAlly(ent) ? "#38bdf8" : "#f59e0b";
+                ctx.fillRect(px - 2, py - 2, 4, 4);
+            } else if (
+                ent.type === EntityType.SPIKE ||
+                ent.type === EntityType.HARD_SPIKE ||
+                ent.type === EntityType.WOOD_SPIKE
+            ) {
+                ctx.fillStyle = isAlly(ent) ? "rgba(74,222,128,0.55)" : "rgba(248,113,113,0.55)";
+                ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
+            }
+        }
+
+        // Self dot + look direction
+        ctx.strokeStyle = theme.hi;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(centerX, centerY);
+        ctx.lineTo(centerX + Math.cos(State.mouse.angle) * 14, centerY + Math.sin(State.mouse.angle) * 14);
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(centerX, centerY, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
     }
 
     // =========================================================================
-    // UI Manager (Dsync-inspired Tabbed Menu + Lovey HUD / Target HUD / Night)
+    // UI Manager (Tabbed Menu + Search + Themes + Draggable HUDs + Changelog)
     // =========================================================================
 
     const UI = {
@@ -1124,6 +1427,7 @@
 
         init() {
             this.injectStyles();
+            this.applyTheme();
             this.createNotificationContainer();
             this.createNightModeLayer();
             this.createStatusHud();
@@ -1133,10 +1437,17 @@
             this.applyCleanUi();
             this.syncAllUi();
 
-            setInterval(() => this.updateDynamicHud(), 150);
+            setInterval(() => this.updateDynamicHud(), 120);
             setTimeout(() => {
                 this.notify("info", `Thalor v${VERSION}`, `Press ${Utils.formatKey(Settings.keybinds.toggleMenu)} to open menu.`, 3500);
-            }, 1500);
+            }, 1400);
+        },
+
+        applyTheme() {
+            const t = THEMES[Settings.visuals.theme] || THEMES.violet;
+            document.documentElement.style.setProperty("--th-accent", t.accent);
+            document.documentElement.style.setProperty("--th-accent-hi", t.hi);
+            document.documentElement.style.setProperty("--th-border", t.border);
         },
 
         notify(type, title, desc, duration = 3000) {
@@ -1157,6 +1468,38 @@
             if (!this.menuRoot) return;
             State.menuOpen = !State.menuOpen;
             this.menuRoot.classList.toggle("open", State.menuOpen);
+            if (this.statusHud) this.statusHud.classList.toggle("draggable", State.menuOpen);
+            if (this.targetHud) this.targetHud.classList.toggle("draggable", State.menuOpen);
+        },
+
+        makeDraggable(el, onSave) {
+            let dragging = false;
+            let offsetX = 0;
+            let offsetY = 0;
+            el.addEventListener("mousedown", (e) => {
+                if (!State.menuOpen) return;
+                dragging = true;
+                const rect = el.getBoundingClientRect();
+                offsetX = e.clientX - rect.left;
+                offsetY = e.clientY - rect.top;
+                el.style.bottom = "auto";
+                el.style.transform = "none";
+                e.stopPropagation();
+            });
+            window.addEventListener("mousemove", (e) => {
+                if (!dragging) return;
+                const nx = Math.max(0, Math.min(window.innerWidth - 60, e.clientX - offsetX));
+                const ny = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - offsetY));
+                el.style.left = `${nx}px`;
+                el.style.top = `${ny}px`;
+            });
+            window.addEventListener("mouseup", () => {
+                if (!dragging) return;
+                dragging = false;
+                const rect = el.getBoundingClientRect();
+                onSave(Math.round(rect.left), Math.round(rect.top));
+                Storage.save(Settings);
+            });
         },
 
         injectStyles() {
@@ -1167,9 +1510,9 @@
                     --th-bg: #13131a;
                     --th-panel: #1b1b26;
                     --th-card: #232333;
-                    --th-border: rgba(167, 139, 250, 0.22);
+                    --th-border: rgba(167, 139, 250, 0.28);
                     --th-accent: #8b5cf6;
-                    --th-accent-hi: #a78bfa;
+                    --th-accent-hi: #c4b5fd;
                     --th-text: #f3f4f6;
                     --th-muted: #9ca3af;
                     --th-danger: #ef4444;
@@ -1191,14 +1534,14 @@
                 #thalor-menu-backdrop.open { display: flex; }
 
                 #thalor-menu {
-                    width: 860px;
+                    width: 890px;
                     max-width: 94vw;
-                    height: 580px;
+                    height: 600px;
                     max-height: 88vh;
                     background: var(--th-bg);
                     border: 1px solid var(--th-border);
                     border-radius: 14px;
-                    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+                    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
                     display: flex;
                     flex-direction: column;
                     overflow: hidden;
@@ -1213,28 +1556,31 @@
                     display: flex;
                     align-items: center;
                     justify-content: space-between;
-                    padding: 14px 20px;
+                    gap: 14px;
+                    padding: 12px 18px;
                     background: var(--th-panel);
                     border-bottom: 1px solid var(--th-border);
                 }
-                .th-brand {
-                    display: flex;
-                    align-items: baseline;
-                    gap: 10px;
-                }
+                .th-brand { display: flex; align-items: baseline; gap: 10px; }
                 .th-brand-name {
                     font-size: 20px;
-                    font-weight: 800;
-                    letter-spacing: 0.6px;
-                    background: linear-gradient(90deg, #c4b5fd, #8b5cf6);
-                    -webkit-background-clip: text;
-                    -webkit-text-fill-color: transparent;
+                    font-weight: 900;
+                    letter-spacing: 0.8px;
+                    color: var(--th-accent-hi);
                 }
-                .th-brand-ver {
+                .th-brand-ver { font-size: 12px; color: var(--th-muted); font-weight: 600; }
+                .th-search {
+                    background: #13131d;
+                    border: 1px solid var(--th-border);
+                    border-radius: 8px;
+                    color: #fff;
+                    padding: 6px 12px;
                     font-size: 12px;
-                    color: var(--th-muted);
-                    font-weight: 600;
+                    width: 220px;
+                    outline: none;
+                    margin-left: auto;
                 }
+                .th-search:focus { border-color: var(--th-accent); }
                 .th-close {
                     background: transparent;
                     border: none;
@@ -1247,52 +1593,44 @@
                 }
                 .th-close:hover { background: rgba(255,255,255,0.08); color: #fff; }
 
-                .th-body {
-                    display: flex;
-                    flex: 1;
-                    min-height: 0;
-                }
+                .th-body { display: flex; flex: 1; min-height: 0; }
                 .th-nav {
-                    width: 170px;
+                    width: 168px;
                     background: var(--th-panel);
                     border-right: 1px solid var(--th-border);
                     padding: 12px 10px;
                     display: flex;
                     flex-direction: column;
-                    gap: 6px;
+                    gap: 5px;
                 }
                 .th-nav-btn {
                     background: transparent;
                     border: none;
                     color: var(--th-muted);
-                    font-size: 14px;
+                    font-size: 13px;
                     font-weight: 700;
                     text-align: left;
-                    padding: 10px 14px;
+                    padding: 9px 13px;
                     border-radius: 8px;
                     cursor: pointer;
                     transition: 0.15s;
                 }
-                .th-nav-btn:hover { background: rgba(139, 92, 246, 0.12); color: #fff; }
+                .th-nav-btn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
                 .th-nav-btn.active {
-                    background: rgba(139, 92, 246, 0.24);
+                    background: rgba(255, 255, 255, 0.09);
                     color: var(--th-accent-hi);
                     border-left: 3px solid var(--th-accent);
                 }
                 .th-nav-btn.bottom { margin-top: auto; }
 
-                .th-content {
-                    flex: 1;
-                    overflow-y: auto;
-                    padding: 18px 22px;
-                }
+                .th-content { flex: 1; overflow-y: auto; padding: 18px 22px; }
                 .th-content::-webkit-scrollbar { width: 8px; }
                 .th-content::-webkit-scrollbar-thumb { background: #34344a; border-radius: 6px; }
 
                 .th-page { display: none; }
                 .th-page.active { display: block; }
                 .th-page h2 { font-size: 18px; margin: 0 0 4px 0; color: #fff; }
-                .th-page-sub { font-size: 12px; color: var(--th-muted); margin-bottom: 16px; }
+                .th-page-sub { font-size: 12px; color: var(--th-muted); margin-bottom: 14px; }
 
                 .th-section {
                     background: var(--th-card);
@@ -1302,18 +1640,14 @@
                     margin-bottom: 14px;
                 }
                 .th-section-title {
-                    font-size: 13px;
+                    font-size: 12px;
                     font-weight: 800;
                     text-transform: uppercase;
                     letter-spacing: 0.7px;
                     color: var(--th-accent-hi);
-                    margin-bottom: 12px;
+                    margin-bottom: 11px;
                 }
-                .th-grid {
-                    display: grid;
-                    grid-template-columns: 1fr 1fr;
-                    gap: 10px 22px;
-                }
+                .th-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; }
                 .th-grid.one-col { grid-template-columns: 1fr; }
 
                 .th-row {
@@ -1323,11 +1657,8 @@
                     gap: 10px;
                     min-height: 32px;
                 }
-                .th-label {
-                    font-size: 13px;
-                    font-weight: 600;
-                    color: #e5e7eb;
-                }
+                .th-row.hidden { display: none; }
+                .th-label { font-size: 13px; font-weight: 600; color: #e5e7eb; }
 
                 .th-keybtn {
                     min-width: 86px;
@@ -1344,13 +1675,7 @@
                 .th-keybtn:hover { border-color: var(--th-accent); background: #26223d; }
                 .th-keybtn.listening { background: var(--th-accent); color: #fff; border-color: #fff; }
 
-                .th-switch {
-                    position: relative;
-                    width: 44px;
-                    height: 22px;
-                    display: inline-block;
-                    flex-shrink: 0;
-                }
+                .th-switch { position: relative; width: 44px; height: 22px; display: inline-block; flex-shrink: 0; }
                 .th-switch input { opacity: 0; width: 0; height: 0; }
                 .th-slider {
                     position: absolute;
@@ -1378,7 +1703,7 @@
                 .th-range { accent-color: var(--th-accent); cursor: pointer; width: 130px; }
                 .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; }
 
-                .th-input {
+                .th-input, .th-select {
                     background: #171722;
                     border: 1px solid var(--th-border);
                     border-radius: 7px;
@@ -1386,18 +1711,12 @@
                     padding: 6px 10px;
                     font-size: 12px;
                     outline: none;
-                    width: 210px;
                 }
-                .th-input:focus { border-color: var(--th-accent); }
+                .th-input { width: 210px; }
+                .th-select { cursor: pointer; min-width: 150px; }
+                .th-input:focus, .th-select:focus { border-color: var(--th-accent); }
 
-                .th-color {
-                    width: 30px;
-                    height: 24px;
-                    border: none;
-                    border-radius: 5px;
-                    background: transparent;
-                    cursor: pointer;
-                }
+                .th-color { width: 30px; height: 24px; border: none; border-radius: 5px; background: transparent; cursor: pointer; }
 
                 .th-btn {
                     background: var(--th-accent);
@@ -1414,13 +1733,16 @@
                 .th-btn.danger { background: var(--th-danger); }
                 .th-btn.secondary { background: #313146; color: #e5e7eb; }
 
+                .th-changelog-list { margin: 0; padding-left: 18px; color: #d1d5db; font-size: 12.5px; line-height: 1.65; }
+                .th-changelog-list li { margin-bottom: 4px; }
+
                 /* Status HUD & ArrayList */
                 #thalor-status-hud {
                     position: fixed;
                     top: 16px;
                     left: 16px;
-                    min-width: 195px;
-                    background: rgba(19, 19, 26, 0.78);
+                    min-width: 205px;
+                    background: rgba(19, 19, 26, 0.8);
                     backdrop-filter: blur(8px);
                     border: 1px solid var(--th-border);
                     border-radius: 10px;
@@ -1428,8 +1750,13 @@
                     color: #f3f4f6;
                     font-family: "Inter", "Segoe UI", sans-serif;
                     font-size: 13px;
-                    z-index: 9000;
+                    z-index: 99995;
                     pointer-events: none;
+                }
+                #thalor-status-hud.draggable, #thalor-target-hud.draggable {
+                    pointer-events: auto;
+                    cursor: grab;
+                    box-shadow: 0 0 0 2px var(--th-accent);
                 }
                 .th-hud-title {
                     font-weight: 800;
@@ -1447,18 +1774,12 @@
                     font-size: 12px;
                     color: #d1d5db;
                 }
-                .th-hud-divider {
-                    height: 1px;
-                    background: var(--th-border);
-                    margin: 8px 0;
-                }
-                #thalor-arraylist {
-                    display: flex;
-                    flex-direction: column;
-                    gap: 2px;
-                    font-size: 12px;
-                    font-weight: 700;
-                }
+                .th-hat-cd-wrap { margin-top: 7px; }
+                .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
+                .th-hat-cd-bg { width: 100%; height: 5px; background: #2b2b3d; border-radius: 999px; overflow: hidden; }
+                .th-hat-cd-fill { height: 100%; width: 100%; background: var(--th-accent); transition: width 0.08s linear; }
+                .th-hud-divider { height: 1px; background: var(--th-border); margin: 8px 0; }
+                #thalor-arraylist { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 700; }
                 .th-mod-on { color: #4ade80; }
                 .th-mod-off { color: #6b7280; }
 
@@ -1476,41 +1797,16 @@
                     padding: 10px 14px;
                     color: #fff;
                     font-family: "Inter", "Segoe UI", sans-serif;
-                    z-index: 9000;
+                    z-index: 99995;
                     pointer-events: none;
                     opacity: 0;
                     transition: opacity 0.2s ease;
                 }
-                #thalor-target-hud.visible { opacity: 1; }
-                .th-target-top {
-                    display: flex;
-                    justify-content: space-between;
-                    align-items: center;
-                    font-size: 13px;
-                    font-weight: 800;
-                    margin-bottom: 6px;
-                }
-                .th-target-bar-bg {
-                    width: 100%;
-                    height: 10px;
-                    background: #2b2b3d;
-                    border-radius: 999px;
-                    overflow: hidden;
-                    margin-bottom: 6px;
-                }
-                .th-target-bar-fill {
-                    height: 100%;
-                    background: linear-gradient(90deg, #ef4444, #4ade80);
-                    width: 100%;
-                    transition: width 0.1s linear;
-                }
-                .th-target-meta {
-                    display: flex;
-                    justify-content: space-between;
-                    font-size: 11px;
-                    color: var(--th-muted);
-                    font-weight: 600;
-                }
+                #thalor-target-hud.visible, #thalor-target-hud.draggable { opacity: 1; }
+                .th-target-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 800; margin-bottom: 6px; }
+                .th-target-bar-bg { width: 100%; height: 10px; background: #2b2b3d; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+                .th-target-bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); width: 100%; transition: width 0.1s linear; }
+                .th-target-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--th-muted); font-weight: 600; }
 
                 /* Notifications */
                 #thalor-toast-container {
@@ -1524,10 +1820,10 @@
                     pointer-events: none;
                 }
                 .thalor-toast {
-                    width: 260px;
+                    width: 265px;
                     padding: 10px 14px;
                     border-radius: 10px;
-                    background: rgba(23, 23, 34, 0.92);
+                    background: rgba(23, 23, 34, 0.94);
                     border-left: 4px solid var(--th-accent);
                     color: #fff;
                     font-family: "Inter", "Segoe UI", sans-serif;
@@ -1559,8 +1855,8 @@
                     width: 4px;
                     height: 4px;
                     border-radius: 50%;
-                    background: #c4b5fd;
-                    box-shadow: 0 0 10px #a78bfa, 0 0 20px #8b5cf6;
+                    background: var(--th-accent-hi);
+                    box-shadow: 0 0 10px var(--th-accent-hi), 0 0 20px var(--th-accent);
                     pointer-events: none;
                     z-index: 2;
                     animation: thalorFall 4.5s linear forwards;
@@ -1599,23 +1895,42 @@
         createStatusHud() {
             this.statusHud = document.createElement("div");
             this.statusHud.id = "thalor-status-hud";
+            if (Settings.visuals.hudPos) {
+                this.statusHud.style.left = `${Settings.visuals.hudPos.x}px`;
+                this.statusHud.style.top = `${Settings.visuals.hudPos.y}px`;
+            }
             this.statusHud.innerHTML = `
                 <div class="th-hud-title"><span>THALOR</span><span id="th-hud-mode">RAGE</span></div>
                 <div class="th-hud-metrics">
+                    <span id="th-fps">FPS: 60</span>
+                    <span id="th-ping">Ping: 0ms</span>
                     <span id="th-cps">CPS: 0</span>
                     <span id="th-pps">PPS: 0</span>
-                    <span id="th-ping">Ping: 0ms</span>
                     <span id="th-kills">Kills: 0</span>
+                    <span id="th-hat-cur">Hat: None</span>
+                </div>
+                <div class="th-hat-cd-wrap">
+                    <div class="th-hat-cd-lbl"><span>Hat Cooldown</span><span id="th-hat-cd-txt">READY</span></div>
+                    <div class="th-hat-cd-bg"><div class="th-hat-cd-fill" id="th-hat-cd-bar"></div></div>
                 </div>
                 <div class="th-hud-divider" id="th-arr-div"></div>
                 <div id="thalor-arraylist"></div>
             `;
             document.body.appendChild(this.statusHud);
+            this.makeDraggable(this.statusHud, (x, y) => {
+                Settings.visuals.hudPos = { x, y };
+            });
         },
 
         createTargetHud() {
             this.targetHud = document.createElement("div");
             this.targetHud.id = "thalor-target-hud";
+            if (Settings.visuals.targetPos && Settings.visuals.targetPos.x !== null) {
+                this.targetHud.style.left = `${Settings.visuals.targetPos.x}px`;
+                this.targetHud.style.top = `${Settings.visuals.targetPos.y}px`;
+                this.targetHud.style.bottom = "auto";
+                this.targetHud.style.transform = "none";
+            }
             this.targetHud.innerHTML = `
                 <div class="th-target-top">
                     <span id="th-t-name">Target</span>
@@ -1629,6 +1944,9 @@
                 </div>
             `;
             document.body.appendChild(this.targetHud);
+            this.makeDraggable(this.targetHud, (x, y) => {
+                Settings.visuals.targetPos = { x, y };
+            });
         },
 
         createMenu() {
@@ -1641,6 +1959,7 @@
                             <span class="th-brand-name">THALOR</span>
                             <span class="th-brand-ver">v${VERSION} &bull; Sploop.io</span>
                         </div>
+                        <input type="text" id="th-search-input" class="th-search" placeholder="Search settings or keybinds...">
                         <button class="th-close" id="th-close-btn" title="Close">&times;</button>
                     </div>
                     <div class="th-body">
@@ -1649,6 +1968,7 @@
                             <button class="th-nav-btn" data-tab="combat">Combat</button>
                             <button class="th-nav-btn" data-tab="visuals">Visuals</button>
                             <button class="th-nav-btn" data-tab="misc">Misc</button>
+                            <button class="th-nav-btn" data-tab="changelog">Changelog</button>
                             <button class="th-nav-btn bottom" data-tab="credits">Credits</button>
                         </nav>
                         <div class="th-content">
@@ -1656,6 +1976,7 @@
                             ${this.buildCombatTab()}
                             ${this.buildVisualsTab()}
                             ${this.buildMiscTab()}
+                            ${this.buildChangelogTab()}
                             ${this.buildCreditsTab()}
                         </div>
                     </div>
@@ -1668,12 +1989,12 @@
 
         buildKeybindsTab() {
             const keyRow = (label, key) =>
-                `<div class="th-row"><span class="th-label">${label}</span><button class="th-keybtn" data-keybind="${key}">${Utils.formatKey(Settings.keybinds[key])}</button></div>`;
+                `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><button class="th-keybtn" data-keybind="${key}">${Utils.formatKey(Settings.keybinds[key])}</button></div>`;
 
             return `
                 <div class="th-page active" data-page="keybinds">
                     <h2>Keybinds</h2>
-                    <div class="th-page-sub">Click any button and press a key to bind. Press Backspace to unbind.</div>
+                    <div class="th-page-sub">Click a button and press any keyboard key or mouse button (RMB/MB4/MB5). Press Backspace to unbind.</div>
                     <div class="th-section">
                         <div class="th-section-title">Items &amp; Weapons</div>
                         <div class="th-grid">
@@ -1721,31 +2042,52 @@
 
         buildCombatTab() {
             const sw = (label, path) =>
-                `<div class="th-row"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
+                `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
 
             return `
                 <div class="th-page" data-page="combat">
                     <h2>Combat</h2>
-                    <div class="th-page-sub">Configure healing, placement macros, syncs, and Legit Mode.</div>
+                    <div class="th-page-sub">Configure healing, predictive aim, hat automation, placement modes, and presets.</div>
+                    <div class="th-section">
+                        <div class="th-section-title">Quick Playstyle Presets</div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            <button class="th-btn" data-preset="balanced">Balanced</button>
+                            <button class="th-btn danger" data-preset="rage">Full Rage PvP</button>
+                            <button class="th-btn secondary" data-preset="legit">Legit Mode</button>
+                        </div>
+                    </div>
                     <div class="th-section">
                         <div class="th-section-title">Core Automation</div>
                         <div class="th-grid">
                             ${sw("Auto Heal", "combat.autoHeal")}
                             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
                             ${sw("Auto Break Trap", "combat.autoBreakTrap")}
+                            ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
                             ${sw("Auto Placer", "combat.autoPlacer")}
                             ${sw("Auto Replacer", "combat.autoReplacer")}
                             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
                             ${sw("Musket Sync", "combat.musketSync")}
                             ${sw("Naginata Sync", "combat.naginataSync")}
+                            ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
                             ${sw("Auto Mill", "combat.autoMill")}
+                            ${sw("Auto Bed on Spawn", "combat.autoBed")}
+                            ${sw("Auto Scuba (River)", "combat.autoScuba")}
+                            ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
                         </div>
-                        <div class="th-row" style="margin-top:12px;">
+                        <div class="th-row" style="margin-top:12px;" data-search="placement speed cps">
                             <span class="th-label">Placement Speed (CPS)</span>
                             <div class="th-range-wrap">
                                 <input type="range" class="th-range" min="1" max="60" step="1" data-range="combat.placementCps">
                                 <span class="th-range-val" data-range-val="combat.placementCps"></span>
                             </div>
+                        </div>
+                        <div class="th-row" style="margin-top:8px;" data-search="placement mode">
+                            <span class="th-label">Placement Mode</span>
+                            <select class="th-select" data-select="combat.placementMode">
+                                <option value="standard">Standard (Cursor)</option>
+                                <option value="double">Triple Spread (Fan)</option>
+                                <option value="enemy">Smart Enemy-Aimed</option>
+                            </select>
                         </div>
                     </div>
                     <div class="th-section">
@@ -1762,38 +2104,49 @@
 
         buildVisualsTab() {
             const sw = (label, path) =>
-                `<div class="th-row"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
+                `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
+
+            const themeOpts = Object.entries(THEMES)
+                .map(([id, t]) => `<option value="${id}">${t.name}</option>`)
+                .join("");
 
             return `
                 <div class="th-page" data-page="visuals">
                     <h2>Visuals</h2>
-                    <div class="th-page-sub">HUD panels, tracers, spinning spikes, and Night Mode.</div>
+                    <div class="th-page-sub">HUD panels (drag them while menu is open!), Radar, Tracers, Themes, and Night Mode.</div>
                     <div class="th-section">
-                        <div class="th-section-title">HUD &amp; Overlays</div>
+                        <div class="th-section-title">Theme &amp; HUD</div>
                         <div class="th-grid">
+                            <div class="th-row" data-search="accent theme color">
+                                <span class="th-label">Accent Theme</span>
+                                <select class="th-select" data-select="visuals.theme">${themeOpts}</select>
+                            </div>
+                            ${sw("Menu Transparency", "visuals.menuTransparency")}
                             ${sw("Status HUD", "visuals.statusHud")}
                             ${sw("Active Module ArrayList", "visuals.arrayList")}
                             ${sw("Target HUD", "visuals.targetHud")}
+                            ${sw("Corner Radar / Minimap", "visuals.radar")}
                             ${sw("Visual Aim Line", "visuals.visualAim")}
+                            ${sw("Predictive Lead Dot", "visuals.leadIndicator")}
                             ${sw("Custom Crosshair", "visuals.customCrosshair")}
-                            ${sw("Menu Transparency", "visuals.menuTransparency")}
                         </div>
                     </div>
                     <div class="th-section">
                         <div class="th-section-title">Tracers</div>
                         <div class="th-grid">
                             ${sw("Enemy Tracers", "visuals.enemyTracers")}
-                            <div class="th-row"><span class="th-label">Enemy Color</span><input type="color" class="th-color" data-color="visuals.enemyColor"></div>
+                            <div class="th-row" data-search="enemy color"><span class="th-label">Enemy Color</span><input type="color" class="th-color" data-color="visuals.enemyColor"></div>
                             ${sw("Teammate Tracers", "visuals.teammateTracers")}
-                            <div class="th-row"><span class="th-label">Teammate Color</span><input type="color" class="th-color" data-color="visuals.teammateColor"></div>
+                            <div class="th-row" data-search="teammate color"><span class="th-label">Teammate Color</span><input type="color" class="th-color" data-color="visuals.teammateColor"></div>
+                            ${sw("Tracer Dist & HP Badges", "visuals.tracerInfo")}
                             ${sw("Rainbow Mode", "visuals.rainbowTracers")}
                         </div>
                     </div>
                     <div class="th-section">
-                        <div class="th-section-title">World &amp; Theme</div>
+                        <div class="th-section-title">World &amp; Atmosphere</div>
                         <div class="th-grid">
                             ${sw("Spinning Spikes", "visuals.spinningSpikes")}
-                            <div class="th-row">
+                            <div class="th-row" data-search="spin speed">
                                 <span class="th-label">Spin Speed</span>
                                 <div class="th-range-wrap">
                                     <input type="range" class="th-range" min="0.5" max="8" step="0.5" data-range="visuals.spikeSpinSpeed">
@@ -1810,26 +2163,26 @@
 
         buildMiscTab() {
             const sw = (label, path) =>
-                `<div class="th-row"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
+                `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
 
             return `
                 <div class="th-page" data-page="misc">
                     <h2>Misc</h2>
-                    <div class="th-page-sub">Chat automation, packet safety, and settings backup.</div>
+                    <div class="th-page-sub">Chat automation, clan helpers, packet safety, and settings backup.</div>
                     <div class="th-section">
                         <div class="th-section-title">Chat</div>
                         <div class="th-grid one-col">
                             ${sw("Kill Chat ({KILL}, {NAME})", "misc.killChat")}
-                            <div class="th-row">
+                            <div class="th-row" data-search="kill message">
                                 <span class="th-label">Kill Message</span>
                                 <input type="text" class="th-input" maxlength="35" data-text="misc.killMessage">
                             </div>
                             ${sw("Auto Chat (Rotating)", "misc.autoChat")}
-                            <div class="th-row">
+                            <div class="th-row" data-search="auto chat 1">
                                 <span class="th-label">Auto Chat #1</span>
                                 <input type="text" class="th-input" maxlength="35" data-autochat="0">
                             </div>
-                            <div class="th-row">
+                            <div class="th-row" data-search="auto chat 2">
                                 <span class="th-label">Auto Chat #2</span>
                                 <input type="text" class="th-input" maxlength="35" data-autochat="1">
                             </div>
@@ -1839,6 +2192,7 @@
                         <div class="th-section-title">Utility &amp; Safety</div>
                         <div class="th-grid">
                             ${sw("Auto Spawn", "misc.autoSpawn")}
+                            ${sw("Auto Accept Clan Requests", "misc.autoAcceptClan")}
                             ${sw("PPS Kick Protection", "misc.ppsGuard")}
                             ${sw("Toast Notifications", "misc.notifications")}
                         </div>
@@ -1856,6 +2210,27 @@
             `;
         },
 
+        buildChangelogTab() {
+            const blocks = CHANGELOG.map(
+                (entry) => `
+                    <div class="th-section">
+                        <div class="th-section-title">v${escapeHtml(entry.version)} &mdash; ${escapeHtml(entry.date)}</div>
+                        <ul class="th-changelog-list">
+                            ${entry.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
+                        </ul>
+                    </div>
+                `
+            ).join("");
+
+            return `
+                <div class="th-page" data-page="changelog">
+                    <h2>Changelog</h2>
+                    <div class="th-page-sub">Release history for Thalor [Sploop.io].</div>
+                    ${blocks}
+                </div>
+            `;
+        },
+
         buildCreditsTab() {
             return `
                 <div class="th-page" data-page="credits">
@@ -1863,9 +2238,9 @@
                     <div class="th-page-sub">Thalor for Sploop.io — Open-source MIT userscript.</div>
                     <div class="th-section">
                         <div class="th-section-title">Project</div>
-                        <div class="th-row"><span class="th-label">Mod Name</span><span class="th-label" style="color:#a78bfa;">Thalor [Sploop.io]</span></div>
+                        <div class="th-row"><span class="th-label">Mod Name</span><span class="th-label" style="color:var(--th-accent-hi);">Thalor [Sploop.io]</span></div>
                         <div class="th-row"><span class="th-label">Version</span><span class="th-label">v${VERSION}</span></div>
-                        <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:#a78bfa;font-size:13px;">watispro1/Thalor-for-sploop.io</a></div>
+                        <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:var(--th-accent-hi);font-size:13px;">watispro1/Thalor-for-sploop.io</a></div>
                     </div>
                     <div class="th-section">
                         <div class="th-section-title">Inspirations &amp; Attribution</div>
@@ -1879,7 +2254,6 @@
         bindMenuEvents() {
             const root = this.menuRoot;
 
-            // Close button & backdrop click
             root.querySelector("#th-close-btn").addEventListener("click", () => this.toggleMenu());
             root.addEventListener("click", (e) => {
                 if (e.target === root) this.toggleMenu();
@@ -1896,9 +2270,77 @@
                 });
             });
 
+            // Search filter across active tab
+            const searchInput = root.querySelector("#th-search-input");
+            searchInput.addEventListener("input", () => {
+                const q = searchInput.value.trim().toLowerCase();
+                root.querySelectorAll(".th-row[data-search]").forEach((row) => {
+                    const match = !q || row.dataset.search.includes(q);
+                    row.classList.toggle("hidden", !match);
+                });
+            });
+
+            // Playstyle Presets
+            root.querySelectorAll("button[data-preset]").forEach((btn) => {
+                btn.addEventListener("click", () => {
+                    const p = btn.dataset.preset;
+                    if (p === "balanced") {
+                        Object.assign(Settings.combat, {
+                            legitMode: false,
+                            autoHeal: true,
+                            antiSync: true,
+                            autoBreakTrap: true,
+                            antiTrapRing: true,
+                            autoPlacer: false,
+                            autoReplacer: false,
+                            musketSync: false,
+                            naginataSync: false,
+                            autoScuba: true,
+                            equipLastHat: true,
+                            placementCps: 25,
+                            placementMode: "standard",
+                        });
+                    } else if (p === "rage") {
+                        Object.assign(Settings.combat, {
+                            legitMode: false,
+                            autoHeal: true,
+                            antiSync: true,
+                            autoBreakTrap: true,
+                            antiTrapRing: true,
+                            autoPlacer: true,
+                            autoReplacer: true,
+                            musketSync: true,
+                            naginataSync: true,
+                            predictiveAim: true,
+                            autoScuba: true,
+                            equipLastHat: true,
+                            placementCps: 45,
+                            placementMode: "enemy",
+                        });
+                    } else if (p === "legit") {
+                        Object.assign(Settings.combat, {
+                            legitMode: true,
+                            legitAutoHeal: true,
+                            placeAssist: true,
+                            autoHeal: false,
+                            antiSync: false,
+                            autoBreakTrap: false,
+                            autoPlacer: false,
+                            autoReplacer: false,
+                            musketSync: false,
+                            naginataSync: false,
+                        });
+                    }
+                    Storage.save(Settings);
+                    this.syncAllUi();
+                    this.notify("info", "Preset Applied", `Switched to ${btn.textContent} preset.`, 2200);
+                });
+            });
+
             // Keybind buttons
             root.querySelectorAll(".th-keybtn").forEach((btn) => {
-                btn.addEventListener("click", () => {
+                btn.addEventListener("click", (e) => {
+                    e.stopPropagation();
                     if (this.rebindingButton) {
                         this.rebindingButton.classList.remove("listening");
                         this.rebindingButton.textContent = Utils.formatKey(Settings.keybinds[this.rebindingButton.dataset.keybind]);
@@ -1915,6 +2357,15 @@
                     setByPath(Settings, input.dataset.setting, input.checked);
                     Storage.save(Settings);
                     this.syncAllUi();
+                });
+            });
+
+            // Selects
+            root.querySelectorAll("select[data-select]").forEach((sel) => {
+                sel.addEventListener("change", () => {
+                    setByPath(Settings, sel.dataset.select, sel.value);
+                    if (sel.dataset.select === "visuals.theme") this.applyTheme();
+                    Storage.save(Settings);
                 });
             });
 
@@ -1976,6 +2427,7 @@
                         const imported = JSON.parse(reader.result);
                         Settings = deepMerge(structuredCloneSafe(DEFAULT_SETTINGS), imported);
                         Storage.save(Settings);
+                        this.applyTheme();
                         this.syncAllUi();
                         this.notify("info", "Imported", "Settings profile loaded!", 2500);
                     } catch {
@@ -1988,6 +2440,7 @@
 
             root.querySelector("#th-reset-btn").addEventListener("click", () => {
                 Settings = Storage.reset();
+                this.applyTheme();
                 this.syncAllUi();
                 this.notify("warning", "Settings Reset", "Restored all Thalor defaults.", 2500);
             });
@@ -2001,6 +2454,9 @@
 
             root.querySelectorAll("input[data-setting]").forEach((input) => {
                 input.checked = Boolean(getByPath(Settings, input.dataset.setting));
+            });
+            root.querySelectorAll("select[data-select]").forEach((sel) => {
+                sel.value = getByPath(Settings, sel.dataset.select);
             });
             root.querySelectorAll("input[data-range]").forEach((input) => {
                 const val = getByPath(Settings, input.dataset.range);
@@ -2040,18 +2496,32 @@
             const cps = pruneTimestamps(State.stats.cpsTimestamps);
             const pps = pruneTimestamps(State.stats.ppsTimestamps);
 
+            const fpsEl = document.getElementById("th-fps");
             const cpsEl = document.getElementById("th-cps");
             const ppsEl = document.getElementById("th-pps");
             const pingEl = document.getElementById("th-ping");
             const killsEl = document.getElementById("th-kills");
+            const hatEl = document.getElementById("th-hat-cur");
             const modeEl = document.getElementById("th-hud-mode");
+            if (fpsEl) fpsEl.textContent = `FPS: ${State.stats.fps}`;
             if (cpsEl) cpsEl.textContent = `CPS: ${cps}`;
             if (ppsEl) ppsEl.textContent = `PPS: ${pps}`;
             if (pingEl) pingEl.textContent = `Ping: ${State.stats.ping}ms`;
             if (killsEl) killsEl.textContent = `Kills: ${State.player.kills}`;
+            if (hatEl) hatEl.textContent = `Hat: ${HAT_NAMES[State.player.currentHat] || "None"}`;
             if (modeEl) {
                 modeEl.textContent = Settings.combat.legitMode ? "LEGIT" : "RAGE";
-                modeEl.style.color = Settings.combat.legitMode ? "#4ade80" : "#a78bfa";
+                modeEl.style.color = Settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
+            }
+
+            // Hat Cooldown Bar
+            const prog = PacketManager.hatCooldownProgress();
+            const cdBar = document.getElementById("th-hat-cd-bar");
+            const cdTxt = document.getElementById("th-hat-cd-txt");
+            if (cdBar && cdTxt) {
+                cdBar.style.width = `${Math.round(prog * 100)}%`;
+                cdTxt.textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1000)).toFixed(1)}s`;
+                cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
             }
 
             // ArrayList
@@ -2066,19 +2536,21 @@
                     ["Musket Sync", Settings.combat.musketSync],
                     ["Naginata Sync", Settings.combat.naginataSync],
                     ["Auto Mill", Settings.combat.autoMill],
+                    ["Auto Scuba", Settings.combat.autoScuba],
                     ["Night Mode", Settings.visuals.nightMode],
                 ];
-                arrEl.innerHTML = modules
-                    .filter(([, on]) => on)
-                    .map(([name]) => `<span class="th-mod-on">&bull; ${name}</span>`)
-                    .join("") || `<span class="th-mod-off">No active modules</span>`;
+                arrEl.innerHTML =
+                    modules
+                        .filter(([, on]) => on)
+                        .map(([name]) => `<span class="th-mod-on">&bull; ${name}</span>`)
+                        .join("") || `<span class="th-mod-off">No active modules</span>`;
             }
 
             // Target HUD
             if (this.targetHud) {
                 const enemy = State.nearestEnemy;
                 const dist = enemy ? Utils.dist(State.player, enemy) : Infinity;
-                if (Settings.visuals.targetHud && State.player.alive && enemy && dist <= 380) {
+                if (Settings.visuals.targetHud && State.player.alive && enemy && dist <= 400) {
                     this.targetHud.classList.add("visible");
                     const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
                     document.getElementById("th-t-name").textContent = enemy.name || `Enemy #${enemy.id}`;
@@ -2138,8 +2610,94 @@
     }
 
     // =========================================================================
-    // Input & Keybind Handlers
+    // Input & Keybind Handlers (Keyboard + Mouse Buttons)
     // =========================================================================
+
+    function triggerBindDown(code, isRepeat) {
+        if (code === Settings.keybinds.toggleMenu && !isRepeat) {
+            UI.toggleMenu();
+            return;
+        }
+        if (State.menuOpen || Utils.isTyping()) return;
+
+        const kb = Settings.keybinds;
+
+        if (code === kb.primary) {
+            State.mainWeapon = ItemType.PRIMARY;
+            return;
+        }
+        if (code === kb.secondary) {
+            State.mainWeapon = ItemType.SECONDARY;
+            return;
+        }
+
+        if (code === kb.spike) startMacro("spike", () => PacketManager.place(ItemType.SPIKE), getPlacementInterval);
+        if (code === kb.trap) startMacro("trap", () => PacketManager.place(ItemType.TRAP), getPlacementInterval);
+        if (code === kb.windmill) startMacro("windmill", () => PacketManager.place(ItemType.WINDMILL), getPlacementInterval);
+        if (code === kb.wall) startMacro("wall", () => PacketManager.place(ItemType.WALL), getPlacementInterval);
+        if (code === kb.platform) startMacro("platform", () => PacketManager.place(ItemType.PLATFORM), () => 80);
+        if (code === kb.turret) startMacro("turret", () => PacketManager.place(ItemType.TURRET), () => 120);
+        if (code === kb.spawn) startMacro("spawn", () => PacketManager.place(ItemType.SPAWN), () => 150);
+        if (code === kb.heal) startMacro("heal", () => PacketManager.place(ItemType.FOOD), () => 80);
+
+        if (isRepeat) return;
+
+        if (code === kb.fastBreak && !State.flags.fastBreaking) {
+            State.flags.fastBreaking = true;
+            PacketManager.equipHat(Hats.DEMOLIST, true);
+            PacketManager.selectItem(ItemType.SECONDARY);
+            PacketManager.attack(State.mouse.angle);
+        }
+
+        if (code === kb.spikeInsta) {
+            executeSpikeInsta();
+        }
+
+        if (code === kb.autoAttack) {
+            State.flags.autoAttackOn = !State.flags.autoAttackOn;
+            PacketManager.autoAttack(State.flags.autoAttackOn);
+        }
+
+        const hatMap = [
+            [kb.hatUnequip, Hats.UNEQUIP],
+            [kb.hatBush, Hats.BUSH],
+            [kb.hatBerserker, Hats.BERSERKER],
+            [kb.hatJungle, Hats.JUNGLE],
+            [kb.hatCrystal, Hats.CRYSTAL],
+            [kb.hatSpike, Hats.SPIKE_GEAR],
+            [kb.hatImmunity, Hats.IMMUNITY],
+            [kb.hatBoost, Hats.BOOST],
+            [kb.hatApple, Hats.APPLE],
+            [kb.hatScuba, Hats.SCUBA],
+            [kb.hatHood, Hats.HOOD],
+            [kb.hatDemolist, Hats.DEMOLIST],
+        ];
+        for (const [bind, hatId] of hatMap) {
+            if (bind && code === bind) {
+                PacketManager.equipHat(hatId, true);
+                break;
+            }
+        }
+    }
+
+    function triggerBindUp(code) {
+        const kb = Settings.keybinds;
+        if (code === kb.spike) stopMacro("spike");
+        if (code === kb.trap) stopMacro("trap");
+        if (code === kb.windmill) stopMacro("windmill");
+        if (code === kb.wall) stopMacro("wall");
+        if (code === kb.platform) stopMacro("platform");
+        if (code === kb.turret) stopMacro("turret");
+        if (code === kb.spawn) stopMacro("spawn");
+        if (code === kb.heal) stopMacro("heal");
+
+        if (code === kb.fastBreak && State.flags.fastBreaking) {
+            State.flags.fastBreaking = false;
+            PacketManager.stopAttack();
+            PacketManager.selectItem(State.mainWeapon);
+            PacketManager.equipHat(State.player.previousHat || Hats.CRYSTAL, true);
+        }
+    }
 
     function attachInputListeners() {
         window.addEventListener("mousemove", (e) => {
@@ -2151,7 +2709,6 @@
         window.addEventListener("blur", () => stopAllMacros());
 
         window.addEventListener("keydown", (e) => {
-            // Rebinding mode
             if (UI.rebindingButton) {
                 e.preventDefault();
                 e.stopPropagation();
@@ -2164,97 +2721,36 @@
                 UI.rebindingButton = null;
                 return;
             }
-
-            // Toggle Menu
-            if (e.code === Settings.keybinds.toggleMenu && !e.repeat) {
-                UI.toggleMenu();
-                return;
-            }
-
-            if (State.menuOpen || Utils.isTyping()) return;
-
-            const kb = Settings.keybinds;
-
-            // Weapon tracking
-            if (e.code === kb.primary) {
-                State.mainWeapon = ItemType.PRIMARY;
-                return;
-            }
-            if (e.code === kb.secondary) {
-                State.mainWeapon = ItemType.SECONDARY;
-                return;
-            }
-
-            // Placement & Heal Macros (hold to repeat)
-            if (e.code === kb.spike) startMacro("spike", () => PacketManager.place(ItemType.SPIKE), getPlacementInterval);
-            if (e.code === kb.trap) startMacro("trap", () => PacketManager.place(ItemType.TRAP), getPlacementInterval);
-            if (e.code === kb.windmill) startMacro("windmill", () => PacketManager.place(ItemType.WINDMILL), getPlacementInterval);
-            if (e.code === kb.wall) startMacro("wall", () => PacketManager.place(ItemType.WALL), getPlacementInterval);
-            if (e.code === kb.platform) startMacro("platform", () => PacketManager.place(ItemType.PLATFORM), () => 80);
-            if (e.code === kb.turret) startMacro("turret", () => PacketManager.place(ItemType.TURRET), () => 120);
-            if (e.code === kb.spawn) startMacro("spawn", () => PacketManager.place(ItemType.SPAWN), () => 150);
-            if (e.code === kb.heal) startMacro("heal", () => PacketManager.place(ItemType.FOOD), () => 80);
-
-            if (e.repeat) return;
-
-            // Fast Break (hold)
-            if (e.code === kb.fastBreak && !State.flags.fastBreaking) {
-                State.flags.fastBreaking = true;
-                PacketManager.equipHat(Hats.DEMOLIST);
-                PacketManager.selectItem(ItemType.SECONDARY);
-                PacketManager.attack(State.mouse.angle);
-            }
-
-            // Spike Insta
-            if (e.code === kb.spikeInsta) {
-                executeSpikeInsta();
-            }
-
-            // Auto Attack Toggle
-            if (e.code === kb.autoAttack) {
-                State.flags.autoAttackOn = !State.flags.autoAttackOn;
-                PacketManager.autoAttack(State.flags.autoAttackOn);
-            }
-
-            // Hat Hotkeys
-            const hatMap = [
-                [kb.hatUnequip, Hats.UNEQUIP],
-                [kb.hatBush, Hats.BUSH],
-                [kb.hatBerserker, Hats.BERSERKER],
-                [kb.hatJungle, Hats.JUNGLE],
-                [kb.hatCrystal, Hats.CRYSTAL],
-                [kb.hatSpike, Hats.SPIKE_GEAR],
-                [kb.hatImmunity, Hats.IMMUNITY],
-                [kb.hatBoost, Hats.BOOST],
-                [kb.hatApple, Hats.APPLE],
-                [kb.hatScuba, Hats.SCUBA],
-                [kb.hatHood, Hats.HOOD],
-                [kb.hatDemolist, Hats.DEMOLIST],
-            ];
-            for (const [bind, hatId] of hatMap) {
-                if (bind && e.code === bind) {
-                    PacketManager.equipHat(hatId);
-                    break;
-                }
-            }
+            triggerBindDown(e.code, e.repeat);
         });
 
         window.addEventListener("keyup", (e) => {
-            const kb = Settings.keybinds;
-            if (e.code === kb.spike) stopMacro("spike");
-            if (e.code === kb.trap) stopMacro("trap");
-            if (e.code === kb.windmill) stopMacro("windmill");
-            if (e.code === kb.wall) stopMacro("wall");
-            if (e.code === kb.platform) stopMacro("platform");
-            if (e.code === kb.turret) stopMacro("turret");
-            if (e.code === kb.spawn) stopMacro("spawn");
-            if (e.code === kb.heal) stopMacro("heal");
+            triggerBindUp(e.code);
+        });
 
-            if (e.code === kb.fastBreak && State.flags.fastBreaking) {
-                State.flags.fastBreaking = false;
-                PacketManager.stopAttack();
-                PacketManager.selectItem(State.mainWeapon);
-                PacketManager.equipHat(State.player.previousHat || Hats.CRYSTAL);
+        // Mouse button binding & macro support (RMB / Middle / Side buttons MB4 & MB5)
+        window.addEventListener("mousedown", (e) => {
+            if (UI.rebindingButton) {
+                if (e.button === 0 && e.target === UI.rebindingButton) return;
+                e.preventDefault();
+                e.stopPropagation();
+                const keyName = UI.rebindingButton.dataset.keybind;
+                const newCode = `Mouse${e.button}`;
+                Settings.keybinds[keyName] = newCode;
+                Storage.save(Settings);
+                UI.rebindingButton.classList.remove("listening");
+                UI.rebindingButton.textContent = Utils.formatKey(newCode);
+                UI.rebindingButton = null;
+                return;
+            }
+            if (e.button !== 0) {
+                triggerBindDown(`Mouse${e.button}`, false);
+            }
+        });
+
+        window.addEventListener("mouseup", (e) => {
+            if (e.button !== 0) {
+                triggerBindUp(`Mouse${e.button}`);
             }
         });
     }
