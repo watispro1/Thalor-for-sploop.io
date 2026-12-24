@@ -1314,4 +1314,33 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     ]));
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
   });
+
+  it("v2.10.1: decodes binary ENTITY_CHAT, records outgoing chat, and deduplicates echoes", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockReturnValue(true);
+
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    state.player.id = 42;
+    state.player.name = "Tester";
+
+    // Binary ENTITY_CHAT: [30, idLo=99, idHi=0, ...utf8("hello")]
+    const msgBytes = new TextEncoder().encode("hello");
+    const binPkt = new Uint8Array([ServerPacket.ENTITY_CHAT, 99, 0, ...msgBytes]);
+    adapter.handleIncomingRaw(binPkt);
+    expect(state.chatLog.length).toBe(1);
+    expect(state.chatLog[0]?.senderId).toBe(99);
+    expect(state.chatLog[0]?.text).toBe("hello");
+
+    // Outgoing chat + immediate server echo should deduplicate to 1 entry
+    adapter.chat("yo");
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 42, "yo"]));
+    expect(state.chatLog.length).toBe(2);
+    expect(state.chatLog[1]?.isSelf).toBe(true);
+    expect(state.chatLog[1]?.text).toBe("yo");
+  });
 });

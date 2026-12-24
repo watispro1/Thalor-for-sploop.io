@@ -325,6 +325,7 @@ export class SploopProtocolAdapter {
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
   private readonly onCombatTick: () => void;
   private readonly encoder = new TextEncoder();
+  private readonly decoder = new TextDecoder();
   private readonly ownedHats = new Set<number>();
   private multiboxHooks: MultiboxBroadcastHooks = {};
   private gameWs: WebSocket | null = null;
@@ -439,6 +440,11 @@ export class SploopProtocolAdapter {
           this.multiboxHooks.onMove?.(val);
         } else if (op === ClientPacket.HAT) {
           this.multiboxHooks.onHat?.(val);
+        } else if (op === ClientPacket.CHAT && bytes.length >= 2) {
+          const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+          if (text) {
+            this.recordChatMessage(this.state.player.id, text, true);
+          }
         } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
           this.multiboxHooks.onAim?.(decodeAngle16(bytes[1]!, bytes[2]!));
         } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
@@ -678,9 +684,38 @@ export class SploopProtocolAdapter {
 
   chat(text: string): void {
     if (!text) return;
-    const encoded = this.encoder.encode(String(text).slice(0, 35));
-    this.sendRawBytes([ClientPacket.CHAT, ...encoded]);
-    this.multiboxHooks.onChat?.(text);
+    const trimmed = String(text).slice(0, 35);
+    const encoded = this.encoder.encode(trimmed);
+    if (this.sendRawBytes([ClientPacket.CHAT, ...encoded])) {
+      this.recordChatMessage(this.state.player.id, trimmed, true);
+    }
+    this.multiboxHooks.onChat?.(trimmed);
+  }
+
+  private recordChatMessage(senderId: number, text: string, forceSelf = false): void {
+    const clean = text.replace(/\0+$/g, "").trim();
+    if (!clean) return;
+    const now = Date.now();
+    const isSelf = forceSelf || (this.state.player.id !== 0 && senderId === this.state.player.id);
+    // Deduplicate server echo of our own outgoing chat within 600ms
+    const prev = this.state.chatLog[this.state.chatLog.length - 1];
+    if (prev && prev.text === clean && prev.isSelf === isSelf && now - prev.time < 600) {
+      return;
+    }
+    const tracked = this.state.entities.get(senderId);
+    const senderName = isSelf
+      ? this.state.player.name || "You"
+      : tracked?.name || (senderId > 0 ? `Player #${senderId}` : "Player");
+    this.state.chatLog.push({ time: now, senderId, senderName, text: clean, isSelf });
+    if (this.state.chatLog.length > 100) {
+      this.state.chatLog.shift();
+    }
+    this.api.events.emit("chat:message", {
+      senderId,
+      senderName,
+      text: clean,
+      timestamp: now,
+    });
   }
 
   autoAttack(enable: boolean): void {
@@ -928,25 +963,23 @@ export class SploopProtocolAdapter {
       }
 
       case ServerPacket.ENTITY_CHAT: {
-        if (isString && jsonArr && typeof jsonArr[2] === "string") {
-          const senderId = Number(jsonArr[1]) || -1;
-          const text = jsonArr[2];
-          const isSelf = senderId === this.state.player.id;
-          const tracked = this.state.entities.get(senderId);
-          const senderName = isSelf
-            ? this.state.player.name || "You"
-            : tracked?.name || `Player #${senderId}`;
-          const ts = Date.now();
-          this.state.chatLog.push({ time: ts, senderId, senderName, text, isSelf });
-          if (this.state.chatLog.length > 100) {
-            this.state.chatLog.shift();
+        if (isString && jsonArr) {
+          if (typeof jsonArr[2] === "string") {
+            this.recordChatMessage(Number(jsonArr[1]) || -1, jsonArr[2]);
+          } else if (Array.isArray(jsonArr[1]) && typeof (jsonArr[1] as unknown[])[1] === "string") {
+            const inner = jsonArr[1] as unknown[];
+            this.recordChatMessage(Number(inner[0]) || -1, String(inner[1]));
+          } else if (typeof jsonArr[1] === "string") {
+            this.recordChatMessage(-1, jsonArr[1]);
           }
-          this.api.events.emit("chat:message", {
-            senderId,
-            senderName,
-            text,
-            timestamp: ts,
-          });
+        } else if (bytes && bytes.length >= 3) {
+          // Binary ENTITY_CHAT: [30, idLo, idHi, ...utf8] or [30, sid, ...utf8]
+          const b2 = bytes[2]!;
+          const is16BitId = bytes.length >= 4 && b2 < 32;
+          const senderId = is16BitId ? bytes[1]! | (b2 << 8) : bytes[1]!;
+          const textBytes = bytes.subarray(is16BitId ? 3 : 2);
+          const text = this.decoder.decode(textBytes);
+          this.recordChatMessage(senderId, text);
         }
         break;
       }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.10.0
+// @version      2.10.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,17 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.10.0";
+  var VERSION = "2.10.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.10.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed Live Chat Log showing nothing: now decodes binary ENTITY_CHAT packets (Uint8Array) in addition to JSON formats, captures outgoing ClientPacket.CHAT messages (both manual and auto chat), and deduplicates server echoes within 600ms"
+      ]
+    },
     {
       version: "2.10.0",
       date: "2026-12-24",
@@ -4046,6 +4053,7 @@
     notify;
     onCombatTick;
     encoder = new TextEncoder();
+    decoder = new TextDecoder();
     ownedHats = /* @__PURE__ */ new Set();
     multiboxHooks = {};
     gameWs = null;
@@ -4141,6 +4149,11 @@
             this.multiboxHooks.onMove?.(val);
           } else if (op === ClientPacket.HAT) {
             this.multiboxHooks.onHat?.(val);
+          } else if (op === ClientPacket.CHAT && bytes.length >= 2) {
+            const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+            if (text) {
+              this.recordChatMessage(this.state.player.id, text, true);
+            }
           } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
             this.multiboxHooks.onAim?.(decodeAngle16(bytes[1], bytes[2]));
           } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
@@ -4340,9 +4353,34 @@
     }
     chat(text) {
       if (!text) return;
-      const encoded = this.encoder.encode(String(text).slice(0, 35));
-      this.sendRawBytes([ClientPacket.CHAT, ...encoded]);
-      this.multiboxHooks.onChat?.(text);
+      const trimmed = String(text).slice(0, 35);
+      const encoded = this.encoder.encode(trimmed);
+      if (this.sendRawBytes([ClientPacket.CHAT, ...encoded])) {
+        this.recordChatMessage(this.state.player.id, trimmed, true);
+      }
+      this.multiboxHooks.onChat?.(trimmed);
+    }
+    recordChatMessage(senderId, text, forceSelf = false) {
+      const clean = text.replace(/\0+$/g, "").trim();
+      if (!clean) return;
+      const now = Date.now();
+      const isSelf = forceSelf || this.state.player.id !== 0 && senderId === this.state.player.id;
+      const prev = this.state.chatLog[this.state.chatLog.length - 1];
+      if (prev && prev.text === clean && prev.isSelf === isSelf && now - prev.time < 600) {
+        return;
+      }
+      const tracked = this.state.entities.get(senderId);
+      const senderName = isSelf ? this.state.player.name || "You" : tracked?.name || (senderId > 0 ? `Player #${senderId}` : "Player");
+      this.state.chatLog.push({ time: now, senderId, senderName, text: clean, isSelf });
+      if (this.state.chatLog.length > 100) {
+        this.state.chatLog.shift();
+      }
+      this.api.events.emit("chat:message", {
+        senderId,
+        senderName,
+        text: clean,
+        timestamp: now
+      });
     }
     autoAttack(enable) {
       this.sendRawBytes([ClientPacket.AUTO_ATTACK, enable ? 1 : 0]);
@@ -4546,23 +4584,22 @@
           break;
         }
         case ServerPacket.ENTITY_CHAT: {
-          if (isString && jsonArr && typeof jsonArr[2] === "string") {
-            const senderId = Number(jsonArr[1]) || -1;
-            const text = jsonArr[2];
-            const isSelf = senderId === this.state.player.id;
-            const tracked = this.state.entities.get(senderId);
-            const senderName = isSelf ? this.state.player.name || "You" : tracked?.name || `Player #${senderId}`;
-            const ts = Date.now();
-            this.state.chatLog.push({ time: ts, senderId, senderName, text, isSelf });
-            if (this.state.chatLog.length > 100) {
-              this.state.chatLog.shift();
+          if (isString && jsonArr) {
+            if (typeof jsonArr[2] === "string") {
+              this.recordChatMessage(Number(jsonArr[1]) || -1, jsonArr[2]);
+            } else if (Array.isArray(jsonArr[1]) && typeof jsonArr[1][1] === "string") {
+              const inner = jsonArr[1];
+              this.recordChatMessage(Number(inner[0]) || -1, String(inner[1]));
+            } else if (typeof jsonArr[1] === "string") {
+              this.recordChatMessage(-1, jsonArr[1]);
             }
-            this.api.events.emit("chat:message", {
-              senderId,
-              senderName,
-              text,
-              timestamp: ts
-            });
+          } else if (bytes && bytes.length >= 3) {
+            const b2 = bytes[2];
+            const is16BitId = bytes.length >= 4 && b2 < 32;
+            const senderId = is16BitId ? bytes[1] | b2 << 8 : bytes[1];
+            const textBytes = bytes.subarray(is16BitId ? 3 : 2);
+            const text = this.decoder.decode(textBytes);
+            this.recordChatMessage(senderId, text);
           }
           break;
         }

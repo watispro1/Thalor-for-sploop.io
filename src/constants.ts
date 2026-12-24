@@ -1,4 +1,4 @@
-export const VERSION = "2.10.0";
+export const VERSION = "2.10.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,13 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.10.1",
+    date: "2026-12-24",
+    changes: [
+      "Fixed Live Chat Log showing nothing: now decodes binary ENTITY_CHAT packets (Uint8Array) in addition to JSON formats, captures outgoing ClientPacket.CHAT messages (both manual and auto chat), and deduplicates server echoes within 600ms",
+    ],
+  },
   {
     version: "2.10.0",
     date: "2026-12-24",

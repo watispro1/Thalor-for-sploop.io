@@ -4,6 +4,13 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.1] - 2026-12-24
+
+### Fixed
+- **Live Chat Log showing nothing**: `ENTITY_CHAT` (`30`) previously ignored binary `Uint8Array` packets and nested JSON formats, and outgoing `ClientPacket.CHAT` (`7`) messages were not recorded. Both incoming (binary + JSON) and outgoing chat messages are now captured and deduplicated cleanly.
+
+---
+
 ## [2.10.0] - 2026-12-24
 
 ### Added
