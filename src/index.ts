@@ -240,12 +240,14 @@ function bootstrap(): void {
     if (code === kb.primary) {
       state.mainWeapon = ItemType.PRIMARY;
       protocol.selectSlot(ItemType.PRIMARY, true);
-      return true;
+      // Do NOT stop propagation: let Sploop.io's native hotkey handler stay in sync with the server
+      return false;
     }
     if (code === kb.secondary && hasSecondaryWeapon(state)) {
       state.mainWeapon = ItemType.SECONDARY;
       protocol.selectSlot(ItemType.SECONDARY, true);
-      return true;
+      // Do NOT stop propagation: let Sploop.io's native hotkey handler stay in sync with the server
+      return false;
     }
 
     let handled = false;
@@ -310,14 +312,20 @@ function bootstrap(): void {
 
   const triggerBindUp = (code: string) => {
     const kb = settings.keybinds;
-    if (code === kb.spike) combat.stopMacro("spike");
-    if (code === kb.trap) combat.stopMacro("trap");
-    if (code === kb.windmill) combat.stopMacro("windmill");
-    if (code === kb.wall) combat.stopMacro("wall");
-    if (code === kb.platform) combat.stopMacro("platform");
-    if (code === kb.turret) combat.stopMacro("turret");
-    if (code === kb.spawn) combat.stopMacro("spawn");
-    if (code === kb.heal) combat.stopMacro("heal");
+    let placedMacro = false;
+    if (code === kb.spike) { combat.stopMacro("spike"); placedMacro = true; }
+    if (code === kb.trap) { combat.stopMacro("trap"); placedMacro = true; }
+    if (code === kb.windmill) { combat.stopMacro("windmill"); placedMacro = true; }
+    if (code === kb.wall) { combat.stopMacro("wall"); placedMacro = true; }
+    if (code === kb.platform) { combat.stopMacro("platform"); placedMacro = true; }
+    if (code === kb.turret) { combat.stopMacro("turret"); placedMacro = true; }
+    if (code === kb.spawn) { combat.stopMacro("spawn"); placedMacro = true; }
+    if (code === kb.heal) { combat.stopMacro("heal"); placedMacro = true; }
+
+    if (placedMacro && !state.flags.fastBreaking && !combat.isTrapped()) {
+      protocol.restoreWeapon(true);
+      protocol.sendAngle(state.mouse.angle);
+    }
 
     if (code === kb.fastBreak && state.flags.fastBreaking) {
       state.flags.fastBreaking = false;

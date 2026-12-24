@@ -694,6 +694,10 @@ export class SploopProtocolAdapter {
       this.hit(dir - 0.52);
     }
     this.restoreWeapon(true);
+    // Re-sync cursor angle if placement used a different direction so player doesn't have to wiggle mouse
+    if (Math.abs(dir - this.state.mouse.angle) > 0.001) {
+      this.sendAngle(this.state.mouse.angle);
+    }
     recordClick();
     this.multiboxHooks.onPlace?.(itemType, dir);
   }

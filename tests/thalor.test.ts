@@ -541,4 +541,35 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     state.player.health = 100;
     vi.useRealTimers();
   });
+
+  it("auto-restores primary or secondary weapon and cursor angle after placing", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+
+    state.itemBar.primary = 17; // Katana
+    state.itemBar.secondary = 4; // Musket
+    state.mouse.angle = 0;
+
+    // With PRIMARY as main weapon, placing SPIKE at angle 1.2 restores PRIMARY and re-syncs ANGLE
+    state.mainWeapon = ItemType.PRIMARY;
+    adapter.place(ItemType.SPIKE, 1.2);
+    expect(Array.from(sent[sent.length - 2]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+    expect(sent[sent.length - 1]![0]).toBe(ClientPacket.ANGLE);
+
+    // With SECONDARY as main weapon, placing SPIKE restores SECONDARY
+    sent.length = 0;
+    state.mainWeapon = ItemType.SECONDARY;
+    adapter.place(ItemType.SPIKE, 0);
+    expect(Array.from(sent[sent.length - 1]!)).toEqual([ClientPacket.SELECT_BY_ID, 4]);
+  });
 });

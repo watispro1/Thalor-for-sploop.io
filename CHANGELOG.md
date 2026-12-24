@@ -4,6 +4,15 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.6] - 2026-12-24
+
+### Fixed
+- **Shortcut `1` / `2` after placing**: `triggerBindDown` no longer calls `stopImmediatePropagation()` for the primary/secondary weapon keys, so Sploop.io's native client hotbar stays in sync with the server.
+- **Weapon & aim restore on macro release**: Releasing any placement key (`V`, `F`, `E`, `N`, `H`, `R`, `P`, `Q`) now restores your primary or secondary weapon and re-sends your cursor angle (unless you're trapped or fast-breaking).
+- **Cursor angle re-sync after `place()`**: Whenever a placement uses an angle different from your cursor (e.g. enemy-aimed mode), Thalor re-sends your cursor angle so you don't have to move the mouse to regain aim.
+
+---
+
 ## [2.3.5] - 2026-12-24
 
 ### Fixed

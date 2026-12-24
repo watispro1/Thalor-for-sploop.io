@@ -1,4 +1,4 @@
-export const VERSION = "2.3.5";
+export const VERSION = "2.3.6";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.6",
+    date: "2026-12-24",
+    changes: [
+      "Fixed shortcut 1 / 2 stopping working after placing (e.g. pressing V): Thalor no longer swallows Digit1/Digit2 events so Sploop.io's native hotbar stays in sync with the server",
+      "Auto-restores your primary/secondary weapon and re-syncs your cursor angle when releasing any placement key (V, F, E, N, H, R, P, Q) so you don't have to wiggle the mouse",
+      "place() now re-sends your cursor angle whenever an auto-place used a different angle",
+    ],
+  },
   {
     version: "2.3.5",
     date: "2026-12-24",

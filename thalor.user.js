@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.3.5
+// @version      2.3.6
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.3.5";
+  var VERSION = "2.3.6";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.3.6",
+      date: "2026-12-24",
+      changes: [
+        "Fixed shortcut 1 / 2 stopping working after placing (e.g. pressing V): Thalor no longer swallows Digit1/Digit2 events so Sploop.io's native hotbar stays in sync with the server",
+        "Auto-restores your primary/secondary weapon and re-syncs your cursor angle when releasing any placement key (V, F, E, N, H, R, P, Q) so you don't have to wiggle the mouse",
+        "place() now re-sends your cursor angle whenever an auto-place used a different angle"
+      ]
+    },
     {
       version: "2.3.5",
       date: "2026-12-24",
@@ -4190,6 +4199,9 @@
         this.hit(dir - 0.52);
       }
       this.restoreWeapon(true);
+      if (Math.abs(dir - this.state.mouse.angle) > 1e-3) {
+        this.sendAngle(this.state.mouse.angle);
+      }
       recordClick();
       this.multiboxHooks.onPlace?.(itemType, dir);
     }
@@ -7588,12 +7600,12 @@
       if (code === kb.primary) {
         state.mainWeapon = ItemType.PRIMARY;
         protocol.selectSlot(ItemType.PRIMARY, true);
-        return true;
+        return false;
       }
       if (code === kb.secondary && hasSecondaryWeapon(state)) {
         state.mainWeapon = ItemType.SECONDARY;
         protocol.selectSlot(ItemType.SECONDARY, true);
-        return true;
+        return false;
       }
       let handled = false;
       if (code === kb.spike) {
@@ -7675,14 +7687,43 @@
     };
     const triggerBindUp = (code) => {
       const kb = settings.keybinds;
-      if (code === kb.spike) combat.stopMacro("spike");
-      if (code === kb.trap) combat.stopMacro("trap");
-      if (code === kb.windmill) combat.stopMacro("windmill");
-      if (code === kb.wall) combat.stopMacro("wall");
-      if (code === kb.platform) combat.stopMacro("platform");
-      if (code === kb.turret) combat.stopMacro("turret");
-      if (code === kb.spawn) combat.stopMacro("spawn");
-      if (code === kb.heal) combat.stopMacro("heal");
+      let placedMacro = false;
+      if (code === kb.spike) {
+        combat.stopMacro("spike");
+        placedMacro = true;
+      }
+      if (code === kb.trap) {
+        combat.stopMacro("trap");
+        placedMacro = true;
+      }
+      if (code === kb.windmill) {
+        combat.stopMacro("windmill");
+        placedMacro = true;
+      }
+      if (code === kb.wall) {
+        combat.stopMacro("wall");
+        placedMacro = true;
+      }
+      if (code === kb.platform) {
+        combat.stopMacro("platform");
+        placedMacro = true;
+      }
+      if (code === kb.turret) {
+        combat.stopMacro("turret");
+        placedMacro = true;
+      }
+      if (code === kb.spawn) {
+        combat.stopMacro("spawn");
+        placedMacro = true;
+      }
+      if (code === kb.heal) {
+        combat.stopMacro("heal");
+        placedMacro = true;
+      }
+      if (placedMacro && !state.flags.fastBreaking && !combat.isTrapped()) {
+        protocol.restoreWeapon(true);
+        protocol.sendAngle(state.mouse.angle);
+      }
       if (code === kb.fastBreak && state.flags.fastBreaking) {
         state.flags.fastBreaking = false;
         protocol.stopAttack();
