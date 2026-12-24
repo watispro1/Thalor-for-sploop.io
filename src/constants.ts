@@ -1,4 +1,4 @@
-export const VERSION = "2.3.4";
+export const VERSION = "2.3.5";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.5",
+    date: "2026-12-24",
+    changes: [
+      "Fixed getting stuck in traps with zero progress: Trap Escape now runs even during heal locks, swings immediately with held attack (full weapon speed), and automatically resumes after eating",
+      "Added placement clearance checking (isPlacementFree / findFreePlacementAngle) to Anti-Trap Ring, Anti-Fireball, Auto Placer, and Auto Turret — stops spamming placements when there is no room",
+      "Anti-Trap Ring now skips permanently for the current trap if the front arc is blocked, and only tries when HP >= 45",
+      "Added shame-safe healing gap (SHAME_GAP_MS = 140ms after last damage) with dynamic retry timing and shame budget tracking to stop shaming/clowning while trapped",
+      "Enemy trap detection always runs even if Auto Break Trap is off, so auto-placers never spam while trapped",
+    ],
+  },
   {
     version: "2.3.4",
     date: "2026-12-24",

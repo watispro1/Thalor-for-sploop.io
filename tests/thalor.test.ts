@@ -464,4 +464,81 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(sent.filter((p) => p[0] === ClientPacket.HAT).length).toBe(0);
     vi.useRealTimers();
   });
+
+  it("never spams placements when blocked in a trap and defers heals inside the shame gap", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = true;
+    settings.combat.antiClownHeal = true;
+    settings.combat.autoBreakTrap = true;
+    settings.combat.antiTrapRing = true;
+    settings.combat.antiSync = false;
+    settings.misc.autoChat = false;
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 70;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.savedHat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    state.itemBar.primary = 17;
+    state.player.weapon = 17;
+    // Simulate just having taken damage (inside the 140ms shame gap)
+    state.flags.lastDamageAt = performance.now();
+
+    // Enemy trap right under us
+    state.entities.set(600, {
+      id: 600, sid: 99, type: RawEntityType.TRAP, x: 1008, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    // Close enemy + spikes blocking the front arc (±0.75 rad) so there is no room to place
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: Hats.BERSERKER, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(601, {
+      id: 601, sid: 99, type: RawEntityType.SPIKE, x: 1085, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(602, {
+      id: 602, sid: 99, type: RawEntityType.SPIKE, x: 1070, y: 5055, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(603, {
+      id: 603, sid: 99, type: RawEntityType.SPIKE, x: 1070, y: 4945, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+
+    // Tick immediately: should NOT place any trap, SHOULD immediately start attacking the trap/spike
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP).length).toBe(0);
+    expect(sent.filter((p) => p[0] === ClientPacket.ATTACK).length).toBeGreaterThanOrEqual(1);
+    // And should NOT have eaten yet (inside shame gap)
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD).length).toBe(0);
+
+    // After shame gap passes (>140ms), heal loop should eat safely
+    vi.advanceTimersByTime(260);
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD).length).toBeGreaterThanOrEqual(1);
+    // Still zero trap placements attempted
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP).length).toBe(0);
+
+    state.player.health = 100;
+    vi.useRealTimers();
+  });
 });

@@ -4,6 +4,17 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.5] - 2026-12-24
+
+### Fixed
+- **Stuck in trap / no progress**: Trap Escape now runs at Priority 2 even while a heal action lock is active, starts attacking the trap or lethal spike immediately by holding attack (full weapon swing speed), tracks the target angle every tick, and automatically resumes after healing.
+- **Placing when blocked**: Added placement clearance checks (`isPlacementFree` / `findFreePlacementAngle`) to Anti-Trap Ring, Anti-Fireball, Auto Placer, and Auto Turret so the mod stops spamming placements when no free spot exists.
+- **Anti-Trap Ring**: Only attempts placement when `HP >= 45`, checks for a free spot in the front arc, and stops retrying for the rest of that trap if blocked.
+- **Trap-safe auto-placer lock**: Enemy trap detection now always runs even if Auto Break Trap is disabled, so lower-priority placers never spam while you are trapped.
+- **Shame / Clown Hat while taking damage**: Added `lastDamageAt` tracking and a `140ms` post-damage shame gap with dynamic retry timing (only bypassed in emergencies at `<= 22 HP` while shame budget remains).
+
+---
+
 ## [2.3.4] - 2026-12-24
 
 ### Fixed

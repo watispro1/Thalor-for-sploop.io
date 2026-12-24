@@ -72,8 +72,12 @@ export class CombatEngine {
   static readonly TRAP_ENTER_DIST = 60;
   static readonly TRAP_EXIT_DIST = 95;
   static readonly TRAP_SPIKE_DIST = 100;
-  static readonly TRAP_SWING_MS = 260;
+  static readonly TRAP_SWING_MS = 200;
   static readonly TRAP_RING_MAX = 2;
+  /** Distance from player center to where a placed object lands, and min clearance to other entities. */
+  static readonly PLACE_OFFSET = 85;
+  static readonly PLACE_BLOCK_DIST = 72;
+  private holdingAttack = false;
 
   constructor(opts: {
     state: ThalorState;
@@ -105,26 +109,60 @@ export class CombatEngine {
     return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
   }
 
-  /** Returns true if eating now stays safely under Sploop.io's Clown Hat threshold. */
-  private canEatSafely(now: number, settings: ThalorSettings): boolean {
-    if (!settings.combat.antiClownHeal) return true;
+  /**
+   * Sploop shame rule: eating within ~120ms (server-side) of taking damage adds a shame point and
+   * enough shame gives you the Clown hat. We wait SHAME_GAP_MS after the last hit (latency margin included).
+   */
+  static readonly SHAME_GAP_MS = 140;
+  private shameEstimate = 0;
+  private lastShameDecayAt = 0;
+
+  /** ms until eating is safe (0 = safe now). */
+  private msUntilSafeEat(now: number, settings: ThalorSettings): number {
+    if (!settings.combat.antiClownHeal) return 0;
     const cutoff = now - 1050;
     while (this.recentHealTimes.length && this.recentHealTimes[0]! < cutoff) {
       this.recentHealTimes.shift();
     }
+    // Shame decays slowly over time
+    if (this.shameEstimate > 0 && now - this.lastShameDecayAt > 3000) {
+      this.shameEstimate--;
+      this.lastShameDecayAt = now;
+    }
     const minSpacing = Math.max(95, (Number(settings.combat.autoHealDelay) || 145) - 25);
-    if (now - this.lastHealAt < minSpacing) return false;
-    // Cap to max 4 heals per ~1.05s to avoid Sploop.io Clown Hat
-    return this.recentHealTimes.length < 4;
+    let wait = Math.max(0, this.lastHealAt + minSpacing - now);
+    // Cap to max 4 heals per ~1.05s
+    if (this.recentHealTimes.length >= 4) {
+      wait = Math.max(wait, this.recentHealTimes[0]! + 1050 - now);
+    }
+    // Shame gap after the most recent damage. Only skipped in a real emergency while shame budget remains.
+    const sinceDmg = now - this.state.flags.lastDamageAt;
+    const emergency = this.state.player.health <= 22 && this.shameEstimate < 4;
+    if (sinceDmg < CombatEngine.SHAME_GAP_MS && !emergency) {
+      wait = Math.max(wait, CombatEngine.SHAME_GAP_MS - sinceDmg);
+    }
+    return wait;
+  }
+
+  /** Returns true if eating now stays safely under Sploop.io's shame / Clown Hat threshold. */
+  private canEatSafely(now: number, settings: ThalorSettings): boolean {
+    return this.msUntilSafeEat(now, settings) <= 0;
   }
 
   private performSafeHeal(): boolean {
     const now = performance.now();
     const settings = this.getSettings();
     if (!this.canEatSafely(now, settings)) return false;
+    if (now - this.state.flags.lastDamageAt < CombatEngine.SHAME_GAP_MS) {
+      this.shameEstimate++; // emergency eat inside the gap
+      this.lastShameDecayAt = now;
+    } else if (this.shameEstimate > 0) {
+      this.shameEstimate--; // clean heals remove shame
+    }
     this.lastHealAt = now;
     this.recentHealTimes.push(now);
     this.lockAction(85);
+    this.holdingAttack = false; // place() releases the attack; trap escape resumes next tick
     this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
     return true;
   }
@@ -160,7 +198,12 @@ export class CombatEngine {
         return;
       }
 
-      this.performSafeHeal();
+      if (!this.performSafeHeal()) {
+        // Not safe yet (shame gap / spacing): retry exactly when it opens instead of skipping a whole cycle
+        const wait = this.msUntilSafeEat(performance.now(), settings);
+        setTimeout(step, Math.max(15, wait + 4 + Math.floor(Math.random() * 12)));
+        return;
+      }
 
       const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
       const jitter = Math.floor((Math.random() - 0.5) * 36);
@@ -317,8 +360,113 @@ export class CombatEngine {
     this.spikeTargetId = null;
     this.state.flags.breakingTrap = false;
     this.state.flags.trapId = null;
+    if (this.holdingAttack) {
+      this.holdingAttack = false;
+      if (!this.state.keysDown.lmb) this.protocol.stopAttack();
+    }
     // Restore main weapon once (not every swing)
     this.protocol.restoreWeapon(false);
+  }
+
+  /**
+   * Can an object be placed at `angle`? Sploop rejects placements that overlap anything, so we check
+   * the spot in front of the player against every known entity (buildings + players).
+   */
+  isPlacementFree(origin: Vec2, angle: number): boolean {
+    const tx = origin.x + Math.cos(angle) * CombatEngine.PLACE_OFFSET;
+    const ty = origin.y + Math.sin(angle) * CombatEngine.PLACE_OFFSET;
+    if (tx < 30 || ty < 30 || tx > 9970 || ty > 9970) return false;
+    for (const ent of this.state.entities.values()) {
+      if (ent.id === this.state.player.id) continue;
+      if (ent.type === RawEntityType.FIREBALL) continue;
+      const block = ent.type === RawEntityType.PLAYER ? 62 : CombatEngine.PLACE_BLOCK_DIST;
+      if (Math.hypot(ent.x - tx, ent.y - ty) < block) return false;
+    }
+    return true;
+  }
+
+  /** Nearest free placement angle to `base` within ±maxSpread radians, or null if fully blocked. */
+  findFreePlacementAngle(origin: Vec2, base: number, maxSpread = Math.PI): number | null {
+    const steps = [0, 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4, 1.9, -1.9, 2.5, -2.5, Math.PI];
+    for (const off of steps) {
+      if (Math.abs(off) > maxSpread) continue;
+      if (this.isPlacementFree(origin, base + off)) return base + off;
+    }
+    return null;
+  }
+
+  private runTrapEscape(
+    now: number,
+    settings: ThalorSettings,
+    trap: TrackedEntity,
+    lethalSpike: TrackedEntity | null,
+    enemy: TrackedEntity | null,
+    nearDist: number,
+    nearAngle: number,
+    canAutoBreak: boolean,
+    origin: Vec2,
+  ): void {
+    this.state.flags.trapId = trap.id;
+    if (!this.trapSession || this.trapSession.id !== trap.id) {
+      const isNew = !this.trapSession;
+      this.trapSession = { id: trap.id, startedAt: now, ringPlaced: 0, lastRingAt: 0 };
+      this.state.flags.breakingTrap = canAutoBreak;
+      this.lastTrapSwingAt = 0; // swing immediately — every ms in a trap counts
+      if (isNew) {
+        if (canAutoBreak) {
+          this.notify(
+            lethalSpike ? "warning" : "info",
+            "Auto Break",
+            lethalSpike ? "Breaking enemy spike first, then trap!" : "Breaking enemy trap...",
+            1600,
+          );
+        } else if (!settings.combat.legitMode) {
+          this.notify("warning", "Trapped", "Auto Break Trap is OFF — enable it in Combat.", 2600);
+        }
+      }
+    }
+    if (!canAutoBreak) return; // still suppress all auto-placing while trapped
+    const session = this.trapSession;
+
+    // Defensive trap toward a close enemy: max 2 per trap, ONLY if there is actually room.
+    // Never retries into a blocked spot.
+    if (
+      settings.combat.antiTrapRing &&
+      enemy &&
+      nearDist < 200 &&
+      session.ringPlaced < CombatEngine.TRAP_RING_MAX &&
+      now - session.lastRingAt >= 450 &&
+      this.state.player.health >= 45
+    ) {
+      session.lastRingAt = now;
+      const angle = this.findFreePlacementAngle(origin, nearAngle, 0.75);
+      if (angle === null) {
+        session.ringPlaced = CombatEngine.TRAP_RING_MAX; // no room — stop trying for this trap
+      } else {
+        session.ringPlaced++;
+        this.protocol.place(ItemType.TRAP, angle);
+        this.holdingAttack = false; // place() released the attack
+      }
+    }
+
+    // Let the player aim manually while they hold LMB / Fast Break (Demolist + heals keep running)
+    if (this.state.keysDown.lmb || this.state.flags.fastBreaking) {
+      this.holdingAttack = false;
+      return;
+    }
+
+    // Hold the break weapon and keep the attack held so the weapon swings at its full speed.
+    // Re-sent every tick so the angle tracks the target and heals (which release attack) don't stop it.
+    const target = lethalSpike || trap;
+    const breakAngle = origin.angleTo(target);
+    if (now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS || !this.holdingAttack) {
+      this.lastTrapSwingAt = now;
+      this.protocol.selectSlot(this.getBreakSlot(), false);
+      this.protocol.attack(breakAngle);
+      this.holdingAttack = true;
+    } else {
+      this.protocol.sendAngle(breakAngle);
+    }
   }
 
   /** True while the trap-escape routine owns the weapon. */
@@ -330,6 +478,8 @@ export class CombatEngine {
     if (!this.state.player.alive) {
       this.trapSession = null;
       this.spikeTargetId = null;
+      this.holdingAttack = false;
+      this.shameEstimate = 0;
       this.activeAutoHatSource = "none";
       return;
     }
@@ -343,54 +493,42 @@ export class CombatEngine {
     const hp = this.state.player.health;
     const isLegit = settings.combat.legitMode;
 
-    // Detect if trapped in an ENEMY trap (own/clan traps are ignored via owner sid)
-    let enemyTrap: TrackedEntity | null = null;
-    let lethalSpike: TrackedEntity | null = null;
-    if (!isLegit && settings.combat.autoBreakTrap) {
-      enemyTrap = this.detectTrap(origin);
-      if (enemyTrap) lethalSpike = this.detectLethalSpike(origin, now);
-    }
+    // Detect if trapped in an ENEMY trap (own/clan traps are ignored via owner sid).
+    // Detection always runs so auto-placement never spams while trapped, even if Auto Break is off.
+    const enemyTrap: TrackedEntity | null = this.detectTrap(origin);
+    const lethalSpike: TrackedEntity | null = enemyTrap ? this.detectLethalSpike(origin, now) : null;
+    const canAutoBreak = !isLegit && settings.combat.autoBreakTrap;
     if (!enemyTrap && this.trapSession) {
       this.endTrapSession();
     }
 
     // Run unified Hat Priority Arbiter (never fights itself)
-    this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap));
+    this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap) && canAutoBreak);
 
     // =========================================================================
-    // PRIORITY 1: SURVIVAL (Anti-Sync & AutoHeal) — Anti-Clown spaced timing
+    // PRIORITY 1: SURVIVAL (Anti-Sync & AutoHeal) — shame-safe timing
     // =========================================================================
+    let antiSyncFired = false;
     if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
+      antiSyncFired = true;
       this.state.flags.antiSyncCooldown = true;
-      this.lockAction(120);
-      // Space emergency heals (never 0ms double-eat, which triggers instant Clown Hat)
-      const firstDelay = settings.combat.antiClownHeal ? Math.floor(90 + Math.random() * 25) : 35;
+      // Heals go through the shame-safe gate; the heal loop handles retries when the gap opens
       setTimeout(() => {
         if (!this.state.player.alive || this.state.player.health > 85) return;
         this.performSafeHeal();
-        if (this.state.player.health <= 45) {
-          setTimeout(() => {
-            if (this.state.player.alive && this.state.player.health <= 70) {
-              this.performSafeHeal();
-            }
-          }, Math.floor(145 + Math.random() * 30));
-        }
-      }, firstDelay);
+      }, Math.floor(20 + Math.random() * 20));
+      this.startHealLoop();
       this.notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
       setTimeout(() => {
         this.state.flags.antiSyncCooldown = false;
       }, 420);
-      return;
     }
 
     if (isLegit) {
       if (settings.combat.legitAutoHeal && hp <= 65) {
         this.startHealLoop();
       }
-      return;
-    }
-
-    if (settings.combat.autoHeal && hp <= 95) {
+    } else if (settings.combat.autoHeal && hp <= 95) {
       this.startHealLoop();
     } else if (hp >= 100) {
       this.state.flags.healthWarned = false;
@@ -399,18 +537,30 @@ export class CombatEngine {
       this.notify("warning", "Auto Heal Off", "Auto Heal is currently disabled.", 3200);
     }
 
+    // =========================================================================
+    // PRIORITY 2: TRAP ESCAPE — runs even during heal locks so it never stalls
+    // =========================================================================
+    if (enemyTrap) {
+      this.runTrapEscape(now, settings, enemyTrap, lethalSpike, enemy, nearDist, nearAngle, canAutoBreak, origin);
+      return; // nothing else (placers, turrets, syncs) runs while trapped
+    }
+
+    if (antiSyncFired || isLegit) return;
+
     // If an action lock is active (e.g. mid-heal or mid-combo), stop here
     if (this.isActionLocked(now)) return;
 
     // =========================================================================
-    // PRIORITY 2: ANTI-FIREBALL
+    // PRIORITY 3: ANTI-FIREBALL
     // =========================================================================
     if (settings.combat.antiFireball && !this.state.flags.antiFireballCooldown) {
       for (const ent of this.state.entities.values()) {
         if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
+          const angle = this.findFreePlacementAngle(origin, origin.angleTo(ent), 0.8);
+          if (angle === null) break;
           this.state.flags.antiFireballCooldown = true;
           this.lockAction(120);
-          this.protocol.place(ItemType.PLATFORM, origin.angleTo(ent));
+          this.protocol.place(ItemType.PLATFORM, angle);
           setTimeout(() => {
             this.state.flags.antiFireballCooldown = false;
           }, 420);
@@ -419,59 +569,7 @@ export class CombatEngine {
       }
     }
 
-    // =========================================================================
-    // PRIORITY 3: AUTO BREAK TRAP (calm, exclusive weapon ownership while trapped)
-    // =========================================================================
-    if (enemyTrap) {
-      const targetObj = lethalSpike || enemyTrap;
-      const breakAngle = origin.angleTo(targetObj);
-      this.state.flags.trapId = enemyTrap.id;
-
-      if (!this.trapSession || this.trapSession.id !== enemyTrap.id) {
-        const isNew = !this.trapSession;
-        this.trapSession = { id: enemyTrap.id, startedAt: now, ringPlaced: 0, lastRingAt: 0 };
-        this.state.flags.breakingTrap = true;
-        // Give the very first swing a short humanized delay instead of panicking instantly
-        this.lastTrapSwingAt = now - CombatEngine.TRAP_SWING_MS + 90;
-        if (isNew) {
-          this.notify(
-            lethalSpike ? "warning" : "info",
-            "Auto Break",
-            lethalSpike ? "Breaking enemy spike first, then trap!" : "Breaking enemy trap...",
-            1600,
-          );
-        }
-      }
-      const session = this.trapSession;
-
-      // Defensive traps toward a nearby enemy: capped per trap session, never spammed
-      if (
-        settings.combat.antiTrapRing &&
-        enemy &&
-        nearDist < 200 &&
-        session.ringPlaced < CombatEngine.TRAP_RING_MAX &&
-        now - session.lastRingAt >= 450 &&
-        now - session.startedAt >= 120
-      ) {
-        const offset = session.ringPlaced === 0 ? 0 : 0.6;
-        session.ringPlaced++;
-        session.lastRingAt = now;
-        this.lockAction(100);
-        this.protocol.place(ItemType.TRAP, nearAngle + offset);
-        return;
-      }
-
-      // Hold the break weapon (only re-select if a heal/placement switched it) and swing on a steady cadence.
-      // No per-swing weapon restore: swapping every swing resets weapon reload and never breaks the trap.
-      // If the player is swinging manually, let them aim (we still keep Demolist + heals running).
-      const manualSwing = this.state.keysDown.lmb || this.state.flags.fastBreaking;
-      if (!manualSwing && now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS) {
-        this.lastTrapSwingAt = now;
-        this.protocol.selectSlot(this.getBreakSlot(), false);
-        this.protocol.hit(breakAngle);
-      }
-      return; // Exclusive while trapped
-    }
+    // (Trap escape handled above in runTrapEscape)
 
     // Yield all lower-priority automations while user is manually swinging, fast-breaking, or holding a macro
     if (this.isUserBusy()) return;
@@ -543,9 +641,11 @@ export class CombatEngine {
         }
       }
       if (enemyInMyTrap) {
-        this.protocol.place(ItemType.SPIKE, nearAngle + (Math.random() - 0.5) * 0.7);
+        const angle = this.findFreePlacementAngle(origin, nearAngle + (Math.random() - 0.5) * 0.4, 1.0);
+        if (angle !== null) this.protocol.place(ItemType.SPIKE, angle);
       } else {
-        this.protocol.place(ItemType.TRAP, nearAngle);
+        const angle = this.findFreePlacementAngle(origin, nearAngle, 0.8);
+        if (angle !== null) this.protocol.place(ItemType.TRAP, angle);
       }
       setTimeout(() => {
         this.state.flags.autoPlacerCooldown = false;
@@ -560,13 +660,16 @@ export class CombatEngine {
       nearDist <= 300 &&
       !this.state.flags.autoTurretCooldown
     ) {
-      this.state.flags.autoTurretCooldown = true;
-      this.lockAction(150);
-      this.protocol.place(ItemType.TURRET, nearAngle);
-      setTimeout(() => {
-        this.state.flags.autoTurretCooldown = false;
-      }, 1800);
-      return;
+      const angle = this.findFreePlacementAngle(origin, nearAngle, 0.9);
+      if (angle !== null) {
+        this.state.flags.autoTurretCooldown = true;
+        this.lockAction(150);
+        this.protocol.place(ItemType.TURRET, angle);
+        setTimeout(() => {
+          this.state.flags.autoTurretCooldown = false;
+        }, 1800);
+        return;
+      }
     }
 
     // =========================================================================

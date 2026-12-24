@@ -122,6 +122,7 @@ export interface ThalorState {
     healthWarned: boolean;
     ppsWarned: boolean;
     damageFlashUntil: number;
+    lastDamageAt: number;
     lastInputTime: number;
     lastMoveX: number;
     lastMoveY: number;
@@ -203,6 +204,7 @@ export function createInitialState(): ThalorState {
       healthWarned: false,
       ppsWarned: false,
       damageFlashUntil: 0,
+    lastDamageAt: 0,
       lastInputTime: Date.now(),
       lastMoveX: -1,
       lastMoveY: -1,
@@ -993,6 +995,10 @@ export class SploopProtocolAdapter {
       this.api.world.upsertEntity(apiEntity);
 
       if (id === this.state.player.id) {
+        if (health < prevPlayerHp - 0.5) {
+          // Any damage: AutoHeal waits a safe gap after this before eating (Sploop shame/clown rule)
+          this.state.flags.lastDamageAt = performance.now();
+        }
         if (health < prevPlayerHp - 3) {
           this.state.flags.damageFlashUntil = performance.now() + 260;
         }
