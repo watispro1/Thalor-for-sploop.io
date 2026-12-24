@@ -2,7 +2,7 @@
 
 **Thalor** is an open-source Sploop.io userscript client combining the protocol, tabbed interface, and combat utilities of **Dsync Client** with the HUD, Target HUD, Night Mode, Spinning Spikes, Syncs, and Legit Mode of **Lovey Mod**—rebuilt cleanly in zero-dependency vanilla JavaScript.
 
-See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v1.1.0**).
+See [CHANGELOG.md](CHANGELOG.md) for the full release history (latest: **v1.2.0**).
 
 ## Installation
 

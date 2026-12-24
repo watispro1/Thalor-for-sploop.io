@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      1.1.0
+// @version      1.2.0
 // @description  Thalor — Advanced Sploop.io utility & combat client inspired by Dsync Client and Lovey Mod
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -14,7 +14,7 @@
 // ==/UserScript==
 
 /*
- * Thalor [Sploop.io] v1.1.0
+ * Thalor [Sploop.io] v1.2.0
  * Repository: https://github.com/watispro1/Thalor-for-sploop.io
  * License: MIT
  *
@@ -26,7 +26,7 @@
 (function () {
     "use strict";
 
-    const VERSION = "1.1.0";
+    const VERSION = "1.2.0";
     const STORAGE_KEY = "Thalor_Sploop_Settings_v1";
     const HAT_COOLDOWN_MS = 1500;
 
@@ -36,19 +36,28 @@
 
     const CHANGELOG = [
         {
+            version: "1.2.0",
+            date: "2026-12-23",
+            changes: [
+                "Fixed weapon selection & upgrade bug: stopped sending slot indices as weapon IDs on SELECT_BY_ID; now tracks your real itemBar from SPAWN and outgoing UPGRADE/SELECT packets",
+                "Fixed secondary-weapon glitches when no secondary is unlocked yet (Fast Break, Auto Break Trap, Musket Sync, and weapon restore now safely fall back to Primary)",
+                "Moved entire Thalor UI (Menu, Status HUD, Target HUD, Toasts) into an isolated Shadow DOM so Sploop.io's global CSS can never distort or break the UI",
+                "Redesigned Menu, Status HUD, Target HUD, and Radar layout & positioning (Target HUD top-center, Radar bottom-right, no overlap with game hotbar or leaderboard)",
+                "Added error boundaries around packet handling, combat tick, and overlay rendering for crash-proof stability",
+            ],
+        },
+        {
             version: "1.1.0",
             date: "2026-12-23",
             changes: [
                 "Added enemy velocity tracking & predictive aim lead for Musket Sync and Spike Insta",
                 "Added Hat Cooldown Tracker (1.5s) with live HUD progress bar and smart hat-swap gating",
                 "Added Auto Scuba (river detection), Equip Last Hat on Spawn, Auto Bed, and Auto Accept Clan",
-                "Added Placement Modes (Standard, Double-Offset, Enemy-Aimed) for macros",
+                "Added Placement Modes (Standard, Triple Spread, Enemy-Aimed) for macros",
                 "Added live Corner Radar / Minimap showing enemies, teammates, traps, and spikes",
-                "Added Mouse Button keybind support (Mouse3 / Mouse4 / Mouse5 / Right-Click)",
+                "Added Mouse Button keybind support (RMB / MMB / MB4 / MB5)",
                 "Added Draggable Status HUD & Target HUD (positions saved automatically) + live FPS counter",
-                "Added 5 Accent Theme Presets (Obsidian Violet, Crimson, Cyber Cyan, Emerald, Solar Gold)",
-                "Added Instant Menu Search bar and One-Click Playstyle Presets (Balanced, Rage, Legit)",
-                "Added Tracer distance/HP badges, predicted lead dot, and dedicated Changelog tab",
+                "Added 5 Accent Theme Presets, Instant Menu Search bar, Quick Playstyle Presets, and Changelog tab",
             ],
         },
         {
@@ -68,11 +77,11 @@
     // =========================================================================
 
     const THEMES = {
-        violet: { name: "Obsidian Violet", accent: "#8b5cf6", hi: "#c4b5fd", border: "rgba(167, 139, 250, 0.28)" },
-        crimson: { name: "Crimson Blood", accent: "#ef4444", hi: "#fca5a5", border: "rgba(248, 113, 113, 0.28)" },
-        cyan: { name: "Cyber Cyan", accent: "#06b6d4", hi: "#67e8f9", border: "rgba(34, 211, 238, 0.28)" },
-        emerald: { name: "Emerald Matrix", accent: "#10b981", hi: "#6ee7b7", border: "rgba(52, 211, 153, 0.28)" },
-        gold: { name: "Solar Gold", accent: "#f59e0b", hi: "#fcd34d", border: "rgba(251, 191, 36, 0.28)" },
+        violet: { name: "Obsidian Violet", accent: "#8b5cf6", hi: "#c4b5fd", border: "rgba(167, 139, 250, 0.30)" },
+        crimson: { name: "Crimson Blood", accent: "#ef4444", hi: "#fca5a5", border: "rgba(248, 113, 113, 0.30)" },
+        cyan: { name: "Cyber Cyan", accent: "#06b6d4", hi: "#67e8f9", border: "rgba(34, 211, 238, 0.30)" },
+        emerald: { name: "Emerald Matrix", accent: "#10b981", hi: "#6ee7b7", border: "rgba(52, 211, 153, 0.30)" },
+        gold: { name: "Solar Gold", accent: "#f59e0b", hi: "#fcd34d", border: "rgba(251, 191, 36, 0.30)" },
     };
 
     // =========================================================================
@@ -166,6 +175,10 @@
         TURRET: 10,
     };
 
+    // Known Sploop.io weapon IDs mapped to PRIMARY (0) or SECONDARY (1)
+    const PRIMARY_WEAPON_IDS = new Set([0, 1, 2, 3, 13, 17, 28, 30, 31, 57]);
+    const SECONDARY_WEAPON_IDS = new Set([4, 11, 15, 26, 27, 50]);
+
     const EntityType = {
         PLAYER: 0,
         SPIKE: 2,
@@ -223,7 +236,7 @@
             autoScuba: false,
             equipLastHat: true,
             placementCps: 25,
-            placementMode: "standard", // standard | double | enemy
+            placementMode: "standard",
             legitMode: false,
             legitAutoHeal: false,
             placeAssist: false,
@@ -248,7 +261,7 @@
             nightMode: false,
             cleanUi: true,
             menuTransparency: false,
-            hudPos: { x: 16, y: 16 },
+            hudPos: { x: 14, y: 14 },
             targetPos: { x: null, y: null },
         },
         misc: {
@@ -384,15 +397,21 @@
         },
         isTyping() {
             const el = document.activeElement;
-            if (!el) return false;
-            const tag = el.tagName;
-            if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return true;
+            if (el) {
+                if (el.id === "thalor-shadow-host") {
+                    const shadowActive = el.shadowRoot?.activeElement;
+                    if (shadowActive && (shadowActive.tagName === "INPUT" || shadowActive.tagName === "TEXTAREA")) {
+                        return true;
+                    }
+                }
+                const tag = el.tagName;
+                if (tag === "INPUT" || tag === "TEXTAREA" || el.isContentEditable) return true;
+            }
             const chatWrap = document.getElementById("chat-wrapper");
             if (chatWrap && chatWrap.style.display === "block") return true;
             return false;
         },
         isInRiver(y) {
-            // Sploop.io river sits across the horizontal center of the 10000x10000 map (~4600..5400)
             return y >= 4550 && y <= 5450;
         },
     };
@@ -410,6 +429,10 @@
         teammatesList: [],
         clanMembers: new Set(),
         mainWeapon: ItemType.PRIMARY,
+        itemBar: {
+            primary: 0,
+            secondary: -1,
+        },
         player: {
             id: 0,
             sid: 0,
@@ -476,6 +499,19 @@
         return arr.length;
     }
 
+    function recordOwnedWeapon(itemId) {
+        if (typeof itemId !== "number" || itemId < 0) return;
+        if (PRIMARY_WEAPON_IDS.has(itemId)) {
+            State.itemBar.primary = itemId;
+        } else if (SECONDARY_WEAPON_IDS.has(itemId)) {
+            State.itemBar.secondary = itemId;
+        }
+    }
+
+    function hasSecondaryWeapon() {
+        return State.itemBar.secondary !== -1;
+    }
+
     const PacketManager = {
         encoder: new TextEncoder(),
 
@@ -500,11 +536,29 @@
             }
         },
 
-        selectItem(type) {
-            if (State.player.weapon !== type) {
-                this.send([ClientPacket.SELECT_BY_ID, type]);
-                this.send([ClientPacket.SELECT_ITEM, type]);
+        // Selects a hotbar slot by ItemType (0..10) safely without corrupting weapon IDs
+        selectSlot(slotType) {
+            if (slotType === ItemType.SECONDARY && !hasSecondaryWeapon()) {
+                slotType = ItemType.PRIMARY;
             }
+            if (slotType === ItemType.PRIMARY && State.itemBar.primary >= 0) {
+                if (State.player.weapon === State.itemBar.primary) return;
+                this.send([ClientPacket.SELECT_BY_ID, State.itemBar.primary]);
+                return;
+            }
+            if (slotType === ItemType.SECONDARY && State.itemBar.secondary >= 0) {
+                if (State.player.weapon === State.itemBar.secondary) return;
+                this.send([ClientPacket.SELECT_BY_ID, State.itemBar.secondary]);
+                return;
+            }
+            this.send([ClientPacket.SELECT_ITEM, slotType]);
+        },
+
+        restoreWeapon() {
+            const slot = State.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon()
+                ? ItemType.SECONDARY
+                : ItemType.PRIMARY;
+            this.selectSlot(slot);
         },
 
         attack(angleRad) {
@@ -581,17 +635,17 @@
 
             if (Settings.combat.legitMode) {
                 if (!Settings.combat.placeAssist && itemType !== ItemType.FOOD) return;
-                this.selectItem(itemType);
+                this.selectSlot(itemType);
                 const delay = Utils.random(45, 105);
                 setTimeout(() => {
                     this.hit(dir);
-                    this.selectItem(State.mainWeapon);
+                    this.restoreWeapon();
                     recordClick();
                 }, delay);
                 return;
             }
 
-            this.selectItem(itemType);
+            this.selectSlot(itemType);
             this.hit(dir);
             if (
                 Settings.combat.placementMode === "double" &&
@@ -600,10 +654,40 @@
                 this.hit(dir + 0.52);
                 this.hit(dir - 0.52);
             }
-            this.selectItem(State.mainWeapon);
+            this.restoreWeapon();
             recordClick();
         },
     };
+
+    // Inspect outgoing game packets to stay 100% in sync with user weapon/upgrade choices
+    function observeOutgoingPacket(data) {
+        try {
+            let bytes = null;
+            if (data instanceof Uint8Array) bytes = data;
+            else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+            else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+            if (!bytes || bytes.length < 2) return;
+
+            const pktId = bytes[0];
+            const val = bytes[1];
+
+            if (pktId === ClientPacket.UPGRADE) {
+                recordOwnedWeapon(val);
+                if (PRIMARY_WEAPON_IDS.has(val)) State.mainWeapon = ItemType.PRIMARY;
+                else if (SECONDARY_WEAPON_IDS.has(val)) State.mainWeapon = ItemType.SECONDARY;
+            } else if (pktId === ClientPacket.SELECT_BY_ID) {
+                recordOwnedWeapon(val);
+                if (PRIMARY_WEAPON_IDS.has(val)) State.mainWeapon = ItemType.PRIMARY;
+                else if (SECONDARY_WEAPON_IDS.has(val)) State.mainWeapon = ItemType.SECONDARY;
+            } else if (pktId === ClientPacket.SELECT_ITEM) {
+                if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
+                    State.mainWeapon = val;
+                }
+            }
+        } catch {
+            // Never block outgoing game packets
+        }
+    }
 
     // Hook WebSocket at document-start
     const NativeWebSocketSend = WebSocket.prototype.send;
@@ -614,12 +698,17 @@
             State.connected = true;
             attachSocketListeners(this);
         }
+        observeOutgoingPacket(data);
         return NativeWebSocketSend.call(this, data);
     };
 
     function attachSocketListeners(ws) {
         ws.addEventListener("message", (event) => {
-            handleServerMessage(event.data);
+            try {
+                handleServerMessage(event.data);
+            } catch (err) {
+                console.warn("[Thalor] Packet handler error:", err);
+            }
         });
         ws.addEventListener("close", () => {
             if (State.ws === ws) {
@@ -672,6 +761,15 @@
                 State.player.health = 100;
                 State.player.id = data[1];
                 if (typeof data[2] === "string") State.player.name = data[2];
+
+                // Reset item bar & populate from spawn items list if provided
+                State.itemBar.primary = 0;
+                State.itemBar.secondary = -1;
+                State.mainWeapon = ItemType.PRIMARY;
+                if (Array.isArray(data[4])) {
+                    for (const id of data[4]) recordOwnedWeapon(id);
+                }
+
                 State.flags.breakingTrap = false;
                 State.flags.trapId = null;
                 State.flags.healthWarned = false;
@@ -721,6 +819,9 @@
                 State.player.deaths++;
                 State.player.kills = 0;
                 State.player.age = 0;
+                State.itemBar.primary = 0;
+                State.itemBar.secondary = -1;
+                State.mainWeapon = ItemType.PRIMARY;
                 State.flags.breakingTrap = false;
                 State.flags.inRiverScuba = false;
                 if (Settings.misc.autoSpawn) {
@@ -816,7 +917,6 @@
             const existing = State.entities.get(id) || {};
             const prevX = typeof existing.x === "number" ? existing.x : x;
             const prevY = typeof existing.y === "number" ? existing.y : y;
-            // Smoothed velocity (EMA) for aim lead prediction
             const rawVx = (x - prevX) / dtTicks;
             const rawVy = (y - prevY) / dtTicks;
             const vx = typeof existing.vx === "number" ? existing.vx * 0.6 + rawVx * 0.4 : rawVx;
@@ -844,6 +944,7 @@
                 State.player.y = y;
                 State.player.dir = dir;
                 State.player.weapon = weapon;
+                recordOwnedWeapon(weapon);
                 State.player.hat = hat;
                 State.player.currentHat = hat;
                 State.player.team = team;
@@ -863,7 +964,11 @@
             }
         }
 
-        runCombatTick();
+        try {
+            runCombatTick();
+        } catch (err) {
+            console.warn("[Thalor] Combat tick error:", err);
+        }
     }
 
     // =========================================================================
@@ -908,7 +1013,7 @@
             }
         }
 
-        // 2. Auto Scuba (works in both modes)
+        // 2. Auto Scuba
         if (Settings.combat.autoScuba && !State.flags.breakingTrap && !State.flags.fastBreaking) {
             const inRiver = Utils.isInRiver(State.player.y);
             if (inRiver && !State.flags.inRiverScuba && State.player.currentHat !== Hats.SCUBA) {
@@ -979,10 +1084,12 @@
                     PacketManager.place(ItemType.SPIKE, nearAngle + 0.55);
                 }
 
-                const breakWeapon = Settings.combat.musketSync ? ItemType.PRIMARY : ItemType.SECONDARY;
-                PacketManager.selectItem(breakWeapon);
+                const breakSlot = !Settings.combat.musketSync && hasSecondaryWeapon()
+                    ? ItemType.SECONDARY
+                    : ItemType.PRIMARY;
+                PacketManager.selectSlot(breakSlot);
                 PacketManager.hit(breakAngle);
-                PacketManager.selectItem(State.mainWeapon);
+                PacketManager.restoreWeapon();
             } else if (State.flags.breakingTrap) {
                 State.flags.breakingTrap = false;
                 State.flags.trapId = null;
@@ -999,16 +1106,17 @@
             !State.flags.hitSyncCooldown
         ) {
             State.flags.hitSyncCooldown = true;
-            PacketManager.selectItem(ItemType.PRIMARY);
+            PacketManager.selectSlot(ItemType.PRIMARY);
             PacketManager.equipHat(Hats.BERSERKER, true);
             PacketManager.hit(nearAngle);
             setTimeout(() => { PacketManager.equipHat(Hats.CRYSTAL, true); }, 350);
             setTimeout(() => { State.flags.hitSyncCooldown = false; }, 700);
         }
 
-        // 6. Musket Sync (with predictive aim lead)
+        // 6. Musket Sync (only when a secondary weapon is owned)
         if (
             Settings.combat.musketSync &&
+            hasSecondaryWeapon() &&
             enemy &&
             enemy.health <= 49 &&
             nearDist <= 950 &&
@@ -1016,9 +1124,9 @@
         ) {
             State.flags.shotSyncCooldown = true;
             const aimDir = Utils.predictedAngle(enemy, 28);
-            PacketManager.selectItem(ItemType.SECONDARY);
+            PacketManager.selectSlot(ItemType.SECONDARY);
             PacketManager.hit(aimDir);
-            PacketManager.selectItem(State.mainWeapon);
+            PacketManager.restoreWeapon();
             setTimeout(() => { State.flags.shotSyncCooldown = false; }, 1400);
         }
 
@@ -1058,15 +1166,15 @@
                     ent.type === EntityType.WOOD_SPIKE;
                 if (isTrapOrSpike && Utils.dist(State.player, ent) <= 150) {
                     const ang = Utils.angle(State.player, ent);
-                    PacketManager.selectItem(ItemType.SECONDARY);
+                    PacketManager.selectSlot(hasSecondaryWeapon() ? ItemType.SECONDARY : ItemType.PRIMARY);
                     PacketManager.hit(ang);
-                    PacketManager.selectItem(State.mainWeapon);
+                    PacketManager.restoreWeapon();
                     break;
                 }
             }
         }
 
-        // 9. Auto Mill (places windmill behind player while moving)
+        // 9. Auto Mill
         if (Settings.combat.autoMill && !State.flags.autoMillCooldown) {
             const moved = Utils.distXY(State.player.x, State.player.y, State.flags.lastMoveX, State.flags.lastMoveY);
             if (moved > 85) {
@@ -1096,7 +1204,7 @@
         const target = State.nearestEnemy;
         const dir = target ? Utils.predictedAngle(target, 35) : State.mouse.angle;
         PacketManager.equipHat(Hats.BERSERKER, true);
-        PacketManager.selectItem(ItemType.PRIMARY);
+        PacketManager.selectSlot(ItemType.PRIMARY);
         PacketManager.hit(dir);
         setTimeout(() => {
             PacketManager.place(ItemType.SPIKE, dir);
@@ -1206,7 +1314,11 @@
         const renderLoop = () => {
             State.stats.frameTimestamps.push(performance.now());
             State.stats.fps = pruneTimestamps(State.stats.frameTimestamps);
-            renderOverlay();
+            try {
+                renderOverlay();
+            } catch (err) {
+                console.warn("[Thalor] Overlay render error:", err);
+            }
             requestAnimationFrame(renderLoop);
         };
         requestAnimationFrame(renderLoop);
@@ -1226,7 +1338,6 @@
         const rainbowColor = `hsl(${State.hslHue}, 90%, 62%)`;
         const theme = THEMES[Settings.visuals.theme] || THEMES.violet;
 
-        // Enemy Tracers + Distance/HP Badges + Lead Dot
         if (Settings.visuals.enemyTracers && State.enemiesList.length > 0) {
             overlayCtx.save();
             overlayCtx.lineWidth = 2;
@@ -1251,7 +1362,7 @@
                     const hp = Math.round(enemy.health || 0);
                     const mx = cx + dx * 0.5;
                     const my = cy + dy * 0.5;
-                    overlayCtx.fillStyle = "rgba(15,15,24,0.78)";
+                    overlayCtx.fillStyle = "rgba(15,15,24,0.82)";
                     overlayCtx.fillRect(mx - 36, my - 10, 72, 16);
                     overlayCtx.fillStyle = color;
                     overlayCtx.fillText(`${dist}px | ${hp}HP`, mx, my + 2);
@@ -1260,7 +1371,6 @@
             overlayCtx.restore();
         }
 
-        // Predictive Lead Dot on nearest enemy
         if (Settings.visuals.leadIndicator && State.nearestEnemy) {
             const pred = Utils.predictPosition(State.nearestEnemy, 28);
             const px = cx + (pred.x - State.player.x);
@@ -1278,7 +1388,6 @@
             overlayCtx.restore();
         }
 
-        // Teammate Tracers
         if (Settings.visuals.teammateTracers && State.teammatesList.length > 0) {
             overlayCtx.save();
             overlayCtx.lineWidth = 1.5;
@@ -1297,7 +1406,6 @@
             overlayCtx.restore();
         }
 
-        // Visual Aim Line
         if (Settings.visuals.visualAim) {
             overlayCtx.save();
             overlayCtx.strokeStyle = theme.hi;
@@ -1311,7 +1419,6 @@
             overlayCtx.restore();
         }
 
-        // Custom Crosshair
         if (Settings.visuals.customCrosshair) {
             const mx = State.mouse.x;
             const my = State.mouse.y;
@@ -1332,25 +1439,23 @@
             overlayCtx.restore();
         }
 
-        // Corner Radar / Minimap
         if (Settings.visuals.radar) {
             renderRadar(overlayCtx, w, h, theme);
         }
     }
 
     function renderRadar(ctx, screenW, screenH, theme) {
-        const size = 136;
-        const pad = 18;
+        const size = 132;
+        const pad = 16;
         const rx = screenW - size - pad;
-        const ry = screenH - size - pad - 150;
+        const ry = screenH - size - pad;
         const centerX = rx + size / 2;
         const centerY = ry + size / 2;
         const radius = size / 2;
         const range = 1100;
 
         ctx.save();
-        // Background circle
-        ctx.fillStyle = "rgba(15, 15, 24, 0.78)";
+        ctx.fillStyle = "rgba(15, 15, 24, 0.80)";
         ctx.strokeStyle = theme.accent;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -1358,7 +1463,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Crosshair rings
         ctx.strokeStyle = "rgba(255,255,255,0.08)";
         ctx.lineWidth = 1;
         ctx.beginPath();
@@ -1369,7 +1473,6 @@
         ctx.lineTo(centerX, ry + size - 6);
         ctx.stroke();
 
-        // Entities
         for (const ent of State.entities.values()) {
             if (ent.id === State.player.id) continue;
             const dx = ent.x - State.player.x;
@@ -1398,7 +1501,6 @@
             }
         }
 
-        // Self dot + look direction
         ctx.strokeStyle = theme.hi;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
@@ -1414,10 +1516,12 @@
     }
 
     // =========================================================================
-    // UI Manager (Tabbed Menu + Search + Themes + Draggable HUDs + Changelog)
+    // Isolated Shadow-DOM UI Manager (Zero CSS bleed from Sploop.io)
     // =========================================================================
 
     const UI = {
+        host: null,
+        shadow: null,
         notifContainer: null,
         menuRoot: null,
         statusHud: null,
@@ -1426,10 +1530,11 @@
         rebindingButton: null,
 
         init() {
+            this.createShadowHost();
             this.injectStyles();
             this.applyTheme();
-            this.createNotificationContainer();
             this.createNightModeLayer();
+            this.createNotificationContainer();
             this.createStatusHud();
             this.createTargetHud();
             this.createMenu();
@@ -1443,11 +1548,26 @@
             }, 1400);
         },
 
+        createShadowHost() {
+            this.host = document.createElement("div");
+            this.host.id = "thalor-shadow-host";
+            this.host.style.cssText =
+                "position:fixed;inset:0;width:0;height:0;z-index:99990;pointer-events:none;";
+            document.body.appendChild(this.host);
+            this.shadow = this.host.attachShadow({ mode: "open" });
+        },
+
+        $(selector) {
+            return this.shadow ? this.shadow.querySelector(selector) : null;
+        },
+
         applyTheme() {
             const t = THEMES[Settings.visuals.theme] || THEMES.violet;
-            document.documentElement.style.setProperty("--th-accent", t.accent);
-            document.documentElement.style.setProperty("--th-accent-hi", t.hi);
-            document.documentElement.style.setProperty("--th-border", t.border);
+            if (this.host) {
+                this.host.style.setProperty("--th-accent", t.accent);
+                this.host.style.setProperty("--th-accent-hi", t.hi);
+                this.host.style.setProperty("--th-border", t.border);
+            }
         },
 
         notify(type, title, desc, duration = 3000) {
@@ -1504,13 +1624,13 @@
 
         injectStyles() {
             const style = document.createElement("style");
-            style.id = "thalor-styles";
             style.textContent = `
-                :root {
-                    --th-bg: #13131a;
-                    --th-panel: #1b1b26;
-                    --th-card: #232333;
-                    --th-border: rgba(167, 139, 250, 0.28);
+                :host {
+                    all: initial;
+                    --th-bg: #111118;
+                    --th-panel: #171722;
+                    --th-card: #1e1e2d;
+                    --th-border: rgba(167, 139, 250, 0.30);
                     --th-accent: #8b5cf6;
                     --th-accent-hi: #c4b5fd;
                     --th-text: #f3f4f6;
@@ -1518,8 +1638,16 @@
                     --th-danger: #ef4444;
                     --th-success: #4ade80;
                     --th-warn: #f59e0b;
+                    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+                    color: var(--th-text);
+                    -webkit-font-smoothing: antialiased;
+                }
+                *, *::before, *::after {
+                    box-sizing: border-box;
+                    font-family: inherit;
                 }
 
+                /* Menu Backdrop & Shell */
                 #thalor-menu-backdrop {
                     position: fixed;
                     inset: 0;
@@ -1527,127 +1655,150 @@
                     align-items: center;
                     justify-content: center;
                     z-index: 99990;
-                    background: rgba(6, 6, 12, 0.55);
-                    font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+                    background: rgba(6, 6, 12, 0.58);
+                    pointer-events: auto;
                     user-select: none;
                 }
                 #thalor-menu-backdrop.open { display: flex; }
 
                 #thalor-menu {
-                    width: 890px;
+                    width: 860px;
                     max-width: 94vw;
-                    height: 600px;
+                    height: 580px;
                     max-height: 88vh;
                     background: var(--th-bg);
                     border: 1px solid var(--th-border);
                     border-radius: 14px;
-                    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.68);
+                    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72);
                     display: flex;
                     flex-direction: column;
                     overflow: hidden;
                     color: var(--th-text);
                 }
                 #thalor-menu.transparent {
-                    background: rgba(19, 19, 26, 0.72);
-                    backdrop-filter: blur(12px);
+                    background: rgba(17, 17, 24, 0.74);
+                    backdrop-filter: blur(14px);
                 }
 
                 .th-header {
                     display: flex;
                     align-items: center;
-                    justify-content: space-between;
-                    gap: 14px;
-                    padding: 12px 18px;
+                    gap: 12px;
+                    padding: 13px 18px;
                     background: var(--th-panel);
                     border-bottom: 1px solid var(--th-border);
+                    flex-shrink: 0;
                 }
-                .th-brand { display: flex; align-items: baseline; gap: 10px; }
+                .th-brand { display: flex; align-items: center; gap: 10px; }
                 .th-brand-name {
-                    font-size: 20px;
+                    font-size: 18px;
                     font-weight: 900;
-                    letter-spacing: 0.8px;
+                    letter-spacing: 1px;
                     color: var(--th-accent-hi);
                 }
-                .th-brand-ver { font-size: 12px; color: var(--th-muted); font-weight: 600; }
+                .th-brand-pill {
+                    font-size: 11px;
+                    font-weight: 700;
+                    padding: 2px 8px;
+                    border-radius: 999px;
+                    background: rgba(255, 255, 255, 0.07);
+                    color: var(--th-muted);
+                    border: 1px solid rgba(255, 255, 255, 0.08);
+                }
                 .th-search {
-                    background: #13131d;
+                    margin-left: auto;
+                    width: 220px;
+                    height: 32px;
+                    background: #101018;
                     border: 1px solid var(--th-border);
                     border-radius: 8px;
                     color: #fff;
-                    padding: 6px 12px;
+                    padding: 0 12px;
                     font-size: 12px;
-                    width: 220px;
                     outline: none;
-                    margin-left: auto;
                 }
+                .th-search::placeholder { color: #6b7280; }
                 .th-search:focus { border-color: var(--th-accent); }
                 .th-close {
+                    width: 30px;
+                    height: 30px;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
                     background: transparent;
-                    border: none;
+                    border: 1px solid transparent;
                     color: var(--th-muted);
-                    font-size: 22px;
+                    font-size: 20px;
                     cursor: pointer;
+                    border-radius: 7px;
+                    padding: 0;
                     line-height: 1;
-                    padding: 4px 8px;
-                    border-radius: 6px;
                 }
                 .th-close:hover { background: rgba(255,255,255,0.08); color: #fff; }
 
                 .th-body { display: flex; flex: 1; min-height: 0; }
                 .th-nav {
-                    width: 168px;
+                    width: 158px;
+                    flex-shrink: 0;
                     background: var(--th-panel);
                     border-right: 1px solid var(--th-border);
                     padding: 12px 10px;
                     display: flex;
                     flex-direction: column;
-                    gap: 5px;
+                    gap: 4px;
                 }
                 .th-nav-btn {
+                    width: 100%;
                     background: transparent;
                     border: none;
+                    border-left: 3px solid transparent;
                     color: var(--th-muted);
                     font-size: 13px;
                     font-weight: 700;
                     text-align: left;
-                    padding: 9px 13px;
+                    padding: 9px 12px;
                     border-radius: 8px;
                     cursor: pointer;
-                    transition: 0.15s;
+                    transition: background 0.15s, color 0.15s;
                 }
-                .th-nav-btn:hover { background: rgba(255, 255, 255, 0.06); color: #fff; }
+                .th-nav-btn:hover { background: rgba(255,255,255,0.05); color: #fff; }
                 .th-nav-btn.active {
-                    background: rgba(255, 255, 255, 0.09);
+                    background: rgba(255,255,255,0.09);
                     color: var(--th-accent-hi);
-                    border-left: 3px solid var(--th-accent);
+                    border-left-color: var(--th-accent);
                 }
                 .th-nav-btn.bottom { margin-top: auto; }
 
-                .th-content { flex: 1; overflow-y: auto; padding: 18px 22px; }
-                .th-content::-webkit-scrollbar { width: 8px; }
-                .th-content::-webkit-scrollbar-thumb { background: #34344a; border-radius: 6px; }
+                .th-content {
+                    flex: 1;
+                    overflow-y: auto;
+                    padding: 18px 20px;
+                }
+                .th-content::-webkit-scrollbar { width: 7px; }
+                .th-content::-webkit-scrollbar-track { background: transparent; }
+                .th-content::-webkit-scrollbar-thumb { background: #313147; border-radius: 6px; }
 
                 .th-page { display: none; }
                 .th-page.active { display: block; }
-                .th-page h2 { font-size: 18px; margin: 0 0 4px 0; color: #fff; }
-                .th-page-sub { font-size: 12px; color: var(--th-muted); margin-bottom: 14px; }
+                .th-page h2 { font-size: 17px; font-weight: 800; margin: 0 0 4px 0; color: #fff; }
+                .th-page-sub { font-size: 12px; color: var(--th-muted); margin: 0 0 14px 0; line-height: 1.4; }
 
                 .th-section {
                     background: var(--th-card);
-                    border: 1px solid rgba(255,255,255,0.06);
+                    border: 1px solid rgba(255,255,255,0.07);
                     border-radius: 10px;
-                    padding: 14px 16px;
-                    margin-bottom: 14px;
+                    padding: 13px 15px;
+                    margin-bottom: 12px;
                 }
                 .th-section-title {
-                    font-size: 12px;
+                    font-size: 11px;
                     font-weight: 800;
                     text-transform: uppercase;
-                    letter-spacing: 0.7px;
+                    letter-spacing: 0.8px;
                     color: var(--th-accent-hi);
-                    margin-bottom: 11px;
+                    margin-bottom: 10px;
                 }
-                .th-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 22px; }
+                .th-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 20px; }
                 .th-grid.one-col { grid-template-columns: 1fr; }
 
                 .th-row {
@@ -1655,163 +1806,184 @@
                     align-items: center;
                     justify-content: space-between;
                     gap: 10px;
-                    min-height: 32px;
+                    min-height: 30px;
                 }
                 .th-row.hidden { display: none; }
-                .th-label { font-size: 13px; font-weight: 600; color: #e5e7eb; }
+                .th-label {
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    color: #e5e7eb;
+                    white-space: nowrap;
+                    overflow: hidden;
+                    text-overflow: ellipsis;
+                }
 
                 .th-keybtn {
-                    min-width: 86px;
-                    height: 30px;
-                    border-radius: 7px;
+                    min-width: 82px;
+                    height: 28px;
+                    padding: 0 10px;
+                    border-radius: 6px;
                     border: 1px solid var(--th-border);
-                    background: #171722;
+                    background: #12121c;
                     color: var(--th-accent-hi);
-                    font-size: 12px;
+                    font-size: 11.5px;
                     font-weight: 700;
                     cursor: pointer;
                     transition: 0.15s;
+                    flex-shrink: 0;
                 }
-                .th-keybtn:hover { border-color: var(--th-accent); background: #26223d; }
+                .th-keybtn:hover { border-color: var(--th-accent); background: #231f38; }
                 .th-keybtn.listening { background: var(--th-accent); color: #fff; border-color: #fff; }
 
-                .th-switch { position: relative; width: 44px; height: 22px; display: inline-block; flex-shrink: 0; }
-                .th-switch input { opacity: 0; width: 0; height: 0; }
+                .th-switch { position: relative; width: 40px; height: 21px; display: inline-block; flex-shrink: 0; }
+                .th-switch input { opacity: 0; width: 0; height: 0; margin: 0; }
                 .th-slider {
                     position: absolute;
                     inset: 0;
-                    background: #35354a;
+                    background: #333348;
                     border-radius: 999px;
                     cursor: pointer;
-                    transition: 0.18s;
+                    transition: background 0.16s;
                 }
                 .th-slider::before {
                     content: "";
                     position: absolute;
-                    width: 16px;
-                    height: 16px;
+                    width: 15px;
+                    height: 15px;
                     left: 3px;
                     top: 3px;
                     border-radius: 50%;
-                    background: #e5e7eb;
-                    transition: 0.18s;
+                    background: #d1d5db;
+                    transition: transform 0.16s, background 0.16s;
                 }
                 .th-switch input:checked + .th-slider { background: var(--th-accent); }
-                .th-switch input:checked + .th-slider::before { transform: translateX(22px); background: #fff; }
+                .th-switch input:checked + .th-slider::before { transform: translateX(19px); background: #fff; }
 
-                .th-range-wrap { display: flex; align-items: center; gap: 10px; }
-                .th-range { accent-color: var(--th-accent); cursor: pointer; width: 130px; }
-                .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; }
+                .th-range-wrap { display: flex; align-items: center; gap: 8px; }
+                .th-range { accent-color: var(--th-accent); cursor: pointer; width: 120px; margin: 0; }
+                .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 28px; text-align: right; }
 
                 .th-input, .th-select {
-                    background: #171722;
+                    height: 30px;
+                    background: #12121c;
                     border: 1px solid var(--th-border);
-                    border-radius: 7px;
+                    border-radius: 6px;
                     color: #fff;
-                    padding: 6px 10px;
+                    padding: 0 10px;
                     font-size: 12px;
                     outline: none;
                 }
                 .th-input { width: 210px; }
-                .th-select { cursor: pointer; min-width: 150px; }
+                .th-select { cursor: pointer; min-width: 155px; }
                 .th-input:focus, .th-select:focus { border-color: var(--th-accent); }
 
-                .th-color { width: 30px; height: 24px; border: none; border-radius: 5px; background: transparent; cursor: pointer; }
+                .th-color {
+                    width: 30px;
+                    height: 24px;
+                    padding: 0;
+                    border: 1px solid rgba(255,255,255,0.15);
+                    border-radius: 5px;
+                    background: transparent;
+                    cursor: pointer;
+                }
 
                 .th-btn {
+                    height: 32px;
                     background: var(--th-accent);
                     color: #fff;
                     border: none;
                     border-radius: 7px;
-                    padding: 8px 14px;
+                    padding: 0 14px;
                     font-size: 12px;
                     font-weight: 700;
                     cursor: pointer;
-                    transition: 0.15s;
+                    transition: filter 0.15s;
                 }
                 .th-btn:hover { filter: brightness(1.12); }
                 .th-btn.danger { background: var(--th-danger); }
-                .th-btn.secondary { background: #313146; color: #e5e7eb; }
+                .th-btn.secondary { background: #2d2d42; color: #e5e7eb; }
 
-                .th-changelog-list { margin: 0; padding-left: 18px; color: #d1d5db; font-size: 12.5px; line-height: 1.65; }
+                .th-changelog-list { margin: 0; padding-left: 18px; color: #d1d5db; font-size: 12px; line-height: 1.6; }
                 .th-changelog-list li { margin-bottom: 4px; }
 
-                /* Status HUD & ArrayList */
+                /* Status HUD */
                 #thalor-status-hud {
                     position: fixed;
-                    top: 16px;
-                    left: 16px;
-                    min-width: 205px;
-                    background: rgba(19, 19, 26, 0.8);
-                    backdrop-filter: blur(8px);
+                    top: 14px;
+                    left: 14px;
+                    width: 204px;
+                    background: rgba(15, 15, 22, 0.82);
+                    backdrop-filter: blur(10px);
                     border: 1px solid var(--th-border);
                     border-radius: 10px;
-                    padding: 10px 14px;
+                    padding: 10px 12px;
                     color: #f3f4f6;
-                    font-family: "Inter", "Segoe UI", sans-serif;
-                    font-size: 13px;
+                    font-size: 12px;
                     z-index: 99995;
                     pointer-events: none;
+                    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
                 }
                 #thalor-status-hud.draggable, #thalor-target-hud.draggable {
                     pointer-events: auto;
                     cursor: grab;
-                    box-shadow: 0 0 0 2px var(--th-accent);
+                    box-shadow: 0 0 0 2px var(--th-accent), 0 8px 24px rgba(0, 0, 0, 0.5);
                 }
                 .th-hud-title {
-                    font-weight: 800;
-                    font-size: 14px;
+                    font-weight: 900;
+                    font-size: 13px;
+                    letter-spacing: 0.6px;
                     color: var(--th-accent-hi);
-                    margin-bottom: 6px;
+                    margin-bottom: 7px;
                     display: flex;
                     justify-content: space-between;
+                    align-items: center;
                 }
                 .th-hud-metrics {
                     display: grid;
                     grid-template-columns: 1fr 1fr;
-                    gap: 4px 12px;
+                    gap: 4px 10px;
                     font-weight: 600;
-                    font-size: 12px;
+                    font-size: 11.5px;
                     color: #d1d5db;
                 }
-                .th-hat-cd-wrap { margin-top: 7px; }
+                .th-hat-cd-wrap { margin-top: 8px; }
                 .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
-                .th-hat-cd-bg { width: 100%; height: 5px; background: #2b2b3d; border-radius: 999px; overflow: hidden; }
+                .th-hat-cd-bg { width: 100%; height: 5px; background: #28283a; border-radius: 999px; overflow: hidden; }
                 .th-hat-cd-fill { height: 100%; width: 100%; background: var(--th-accent); transition: width 0.08s linear; }
                 .th-hud-divider { height: 1px; background: var(--th-border); margin: 8px 0; }
-                #thalor-arraylist { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 700; }
+                #thalor-arraylist { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 700; }
                 .th-mod-on { color: #4ade80; }
                 .th-mod-off { color: #6b7280; }
 
-                /* Target HUD */
+                /* Target HUD (Top-Center so it never overlaps hotbar) */
                 #thalor-target-hud {
                     position: fixed;
-                    bottom: 125px;
+                    top: 14px;
                     left: 50%;
                     transform: translateX(-50%);
-                    width: 280px;
-                    background: rgba(19, 19, 26, 0.85);
+                    width: 270px;
+                    background: rgba(15, 15, 22, 0.86);
                     backdrop-filter: blur(10px);
                     border: 1px solid var(--th-border);
-                    border-radius: 12px;
-                    padding: 10px 14px;
+                    border-radius: 10px;
+                    padding: 9px 13px;
                     color: #fff;
-                    font-family: "Inter", "Segoe UI", sans-serif;
                     z-index: 99995;
                     pointer-events: none;
                     opacity: 0;
-                    transition: opacity 0.2s ease;
+                    transition: opacity 0.18s ease;
+                    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
                 }
                 #thalor-target-hud.visible, #thalor-target-hud.draggable { opacity: 1; }
-                .th-target-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 800; margin-bottom: 6px; }
-                .th-target-bar-bg { width: 100%; height: 10px; background: #2b2b3d; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
+                .th-target-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; margin-bottom: 6px; }
+                .th-target-bar-bg { width: 100%; height: 8px; background: #28283a; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
                 .th-target-bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); width: 100%; transition: width 0.1s linear; }
                 .th-target-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--th-muted); font-weight: 600; }
 
-                /* Notifications */
+                /* Toast Notifications (Bottom-Right above Radar) */
                 #thalor-toast-container {
                     position: fixed;
-                    top: 16px;
+                    bottom: 162px;
                     right: 16px;
                     display: flex;
                     flex-direction: column;
@@ -1820,25 +1992,30 @@
                     pointer-events: none;
                 }
                 .thalor-toast {
-                    width: 265px;
-                    padding: 10px 14px;
-                    border-radius: 10px;
-                    background: rgba(23, 23, 34, 0.94);
+                    width: 255px;
+                    padding: 9px 12px;
+                    border-radius: 9px;
+                    background: rgba(20, 20, 30, 0.94);
+                    border: 1px solid rgba(255,255,255,0.08);
                     border-left: 4px solid var(--th-accent);
                     color: #fff;
-                    font-family: "Inter", "Segoe UI", sans-serif;
-                    box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+                    box-shadow: 0 10px 24px rgba(0,0,0,0.45);
                     opacity: 0;
-                    transform: translateX(24px);
-                    transition: opacity 0.25s ease, transform 0.25s ease;
+                    transform: translateX(20px);
+                    transition: opacity 0.22s ease, transform 0.22s ease;
                 }
                 .thalor-toast.show { opacity: 1; transform: translateX(0); }
                 .thalor-toast-warning { border-left-color: var(--th-warn); }
                 .thalor-toast-error { border-left-color: var(--th-danger); }
-                .thalor-toast-title { font-size: 13px; font-weight: 800; margin-bottom: 2px; }
-                .thalor-toast-desc { font-size: 12px; color: #d1d5db; }
+                .thalor-toast-title { font-size: 12.5px; font-weight: 800; margin-bottom: 2px; }
+                .thalor-toast-desc { font-size: 11.5px; color: #d1d5db; line-height: 1.35; }
+            `;
+            this.shadow.appendChild(style);
 
-                /* Night Mode */
+            // Night mode lives on document.body behind UI (z-index 1)
+            const nightStyle = document.createElement("style");
+            nightStyle.id = "thalor-night-styles";
+            nightStyle.textContent = `
                 #thalor-night-overlay {
                     position: fixed;
                     inset: 0;
@@ -1855,8 +2032,8 @@
                     width: 4px;
                     height: 4px;
                     border-radius: 50%;
-                    background: var(--th-accent-hi);
-                    box-shadow: 0 0 10px var(--th-accent-hi), 0 0 20px var(--th-accent);
+                    background: #c4b5fd;
+                    box-shadow: 0 0 10px #c4b5fd, 0 0 20px #8b5cf6;
                     pointer-events: none;
                     z-index: 2;
                     animation: thalorFall 4.5s linear forwards;
@@ -1867,13 +2044,13 @@
                     100% { transform: translateY(105vh); opacity: 0; }
                 }
             `;
-            document.head.appendChild(style);
+            document.head.appendChild(nightStyle);
         },
 
         createNotificationContainer() {
             this.notifContainer = document.createElement("div");
             this.notifContainer.id = "thalor-toast-container";
-            document.body.appendChild(this.notifContainer);
+            this.shadow.appendChild(this.notifContainer);
         },
 
         createNightModeLayer() {
@@ -1916,7 +2093,7 @@
                 <div class="th-hud-divider" id="th-arr-div"></div>
                 <div id="thalor-arraylist"></div>
             `;
-            document.body.appendChild(this.statusHud);
+            this.shadow.appendChild(this.statusHud);
             this.makeDraggable(this.statusHud, (x, y) => {
                 Settings.visuals.hudPos = { x, y };
             });
@@ -1928,7 +2105,6 @@
             if (Settings.visuals.targetPos && Settings.visuals.targetPos.x !== null) {
                 this.targetHud.style.left = `${Settings.visuals.targetPos.x}px`;
                 this.targetHud.style.top = `${Settings.visuals.targetPos.y}px`;
-                this.targetHud.style.bottom = "auto";
                 this.targetHud.style.transform = "none";
             }
             this.targetHud.innerHTML = `
@@ -1943,7 +2119,7 @@
                     <span id="th-t-hpval">100 HP</span>
                 </div>
             `;
-            document.body.appendChild(this.targetHud);
+            this.shadow.appendChild(this.targetHud);
             this.makeDraggable(this.targetHud, (x, y) => {
                 Settings.visuals.targetPos = { x, y };
             });
@@ -1957,7 +2133,7 @@
                     <div class="th-header">
                         <div class="th-brand">
                             <span class="th-brand-name">THALOR</span>
-                            <span class="th-brand-ver">v${VERSION} &bull; Sploop.io</span>
+                            <span class="th-brand-pill">v${VERSION} &bull; Sploop.io</span>
                         </div>
                         <input type="text" id="th-search-input" class="th-search" placeholder="Search settings or keybinds...">
                         <button class="th-close" id="th-close-btn" title="Close">&times;</button>
@@ -1982,7 +2158,7 @@
                     </div>
                 </div>
             `;
-            document.body.appendChild(backdrop);
+            this.shadow.appendChild(backdrop);
             this.menuRoot = backdrop;
             this.bindMenuEvents();
         },
@@ -2113,7 +2289,7 @@
             return `
                 <div class="th-page" data-page="visuals">
                     <h2>Visuals</h2>
-                    <div class="th-page-sub">HUD panels (drag them while menu is open!), Radar, Tracers, Themes, and Night Mode.</div>
+                    <div class="th-page-sub">HUD panels (drag them while menu is open), Radar, Tracers, Themes, and Night Mode.</div>
                     <div class="th-section">
                         <div class="th-section-title">Theme &amp; HUD</div>
                         <div class="th-grid">
@@ -2240,7 +2416,7 @@
                         <div class="th-section-title">Project</div>
                         <div class="th-row"><span class="th-label">Mod Name</span><span class="th-label" style="color:var(--th-accent-hi);">Thalor [Sploop.io]</span></div>
                         <div class="th-row"><span class="th-label">Version</span><span class="th-label">v${VERSION}</span></div>
-                        <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:var(--th-accent-hi);font-size:13px;">watispro1/Thalor-for-sploop.io</a></div>
+                        <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/Thalor-for-sploop.io</a></div>
                     </div>
                     <div class="th-section">
                         <div class="th-section-title">Inspirations &amp; Attribution</div>
@@ -2259,7 +2435,6 @@
                 if (e.target === root) this.toggleMenu();
             });
 
-            // Tabs
             root.querySelectorAll(".th-nav-btn").forEach((btn) => {
                 btn.addEventListener("click", () => {
                     root.querySelectorAll(".th-nav-btn").forEach((b) => b.classList.remove("active"));
@@ -2270,7 +2445,6 @@
                 });
             });
 
-            // Search filter across active tab
             const searchInput = root.querySelector("#th-search-input");
             searchInput.addEventListener("input", () => {
                 const q = searchInput.value.trim().toLowerCase();
@@ -2280,7 +2454,6 @@
                 });
             });
 
-            // Playstyle Presets
             root.querySelectorAll("button[data-preset]").forEach((btn) => {
                 btn.addEventListener("click", () => {
                     const p = btn.dataset.preset;
@@ -2337,7 +2510,6 @@
                 });
             });
 
-            // Keybind buttons
             root.querySelectorAll(".th-keybtn").forEach((btn) => {
                 btn.addEventListener("click", (e) => {
                     e.stopPropagation();
@@ -2351,7 +2523,6 @@
                 });
             });
 
-            // Checkboxes
             root.querySelectorAll("input[data-setting]").forEach((input) => {
                 input.addEventListener("change", () => {
                     setByPath(Settings, input.dataset.setting, input.checked);
@@ -2360,7 +2531,6 @@
                 });
             });
 
-            // Selects
             root.querySelectorAll("select[data-select]").forEach((sel) => {
                 sel.addEventListener("change", () => {
                     setByPath(Settings, sel.dataset.select, sel.value);
@@ -2369,7 +2539,6 @@
                 });
             });
 
-            // Ranges
             root.querySelectorAll("input[data-range]").forEach((input) => {
                 input.addEventListener("input", () => {
                     const val = Number(input.value);
@@ -2380,7 +2549,6 @@
                 });
             });
 
-            // Colors
             root.querySelectorAll("input[data-color]").forEach((input) => {
                 input.addEventListener("input", () => {
                     setByPath(Settings, input.dataset.color, input.value);
@@ -2388,7 +2556,6 @@
                 });
             });
 
-            // Text inputs
             root.querySelectorAll("input[data-text]").forEach((input) => {
                 input.addEventListener("input", () => {
                     setByPath(Settings, input.dataset.text, input.value);
@@ -2404,7 +2571,6 @@
                 });
             });
 
-            // Export / Import / Reset
             root.querySelector("#th-export-btn").addEventListener("click", () => {
                 const blob = new Blob([JSON.stringify(Settings, null, 2)], { type: "application/json" });
                 const url = URL.createObjectURL(blob);
@@ -2483,8 +2649,8 @@
             if (this.statusHud) {
                 this.statusHud.style.display = Settings.visuals.statusHud ? "block" : "none";
             }
-            const arrEl = document.getElementById("thalor-arraylist");
-            const arrDiv = document.getElementById("th-arr-div");
+            const arrEl = this.$("#thalor-arraylist");
+            const arrDiv = this.$("#th-arr-div");
             if (arrEl && arrDiv) {
                 const showArr = Settings.visuals.arrayList && !Settings.combat.legitMode;
                 arrEl.style.display = showArr ? "flex" : "none";
@@ -2496,13 +2662,13 @@
             const cps = pruneTimestamps(State.stats.cpsTimestamps);
             const pps = pruneTimestamps(State.stats.ppsTimestamps);
 
-            const fpsEl = document.getElementById("th-fps");
-            const cpsEl = document.getElementById("th-cps");
-            const ppsEl = document.getElementById("th-pps");
-            const pingEl = document.getElementById("th-ping");
-            const killsEl = document.getElementById("th-kills");
-            const hatEl = document.getElementById("th-hat-cur");
-            const modeEl = document.getElementById("th-hud-mode");
+            const fpsEl = this.$("#th-fps");
+            const cpsEl = this.$("#th-cps");
+            const ppsEl = this.$("#th-pps");
+            const pingEl = this.$("#th-ping");
+            const killsEl = this.$("#th-kills");
+            const hatEl = this.$("#th-hat-cur");
+            const modeEl = this.$("#th-hud-mode");
             if (fpsEl) fpsEl.textContent = `FPS: ${State.stats.fps}`;
             if (cpsEl) cpsEl.textContent = `CPS: ${cps}`;
             if (ppsEl) ppsEl.textContent = `PPS: ${pps}`;
@@ -2514,18 +2680,16 @@
                 modeEl.style.color = Settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
             }
 
-            // Hat Cooldown Bar
             const prog = PacketManager.hatCooldownProgress();
-            const cdBar = document.getElementById("th-hat-cd-bar");
-            const cdTxt = document.getElementById("th-hat-cd-txt");
+            const cdBar = this.$("#th-hat-cd-bar");
+            const cdTxt = this.$("#th-hat-cd-txt");
             if (cdBar && cdTxt) {
                 cdBar.style.width = `${Math.round(prog * 100)}%`;
                 cdTxt.textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1000)).toFixed(1)}s`;
                 cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
             }
 
-            // ArrayList
-            const arrEl = document.getElementById("thalor-arraylist");
+            const arrEl = this.$("#thalor-arraylist");
             if (arrEl && Settings.visuals.arrayList && !Settings.combat.legitMode) {
                 const modules = [
                     ["Auto Heal", Settings.combat.autoHeal],
@@ -2546,22 +2710,21 @@
                         .join("") || `<span class="th-mod-off">No active modules</span>`;
             }
 
-            // Target HUD
             if (this.targetHud) {
                 const enemy = State.nearestEnemy;
                 const dist = enemy ? Utils.dist(State.player, enemy) : Infinity;
                 if (Settings.visuals.targetHud && State.player.alive && enemy && dist <= 400) {
                     this.targetHud.classList.add("visible");
                     const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
-                    document.getElementById("th-t-name").textContent = enemy.name || `Enemy #${enemy.id}`;
+                    this.$("#th-t-name").textContent = enemy.name || `Enemy #${enemy.id}`;
                     const winning = State.player.health >= hp;
-                    const statusEl = document.getElementById("th-t-status");
+                    const statusEl = this.$("#th-t-status");
                     statusEl.textContent = winning ? "Winning" : "Losing";
                     statusEl.style.color = winning ? "#4ade80" : "#ef4444";
-                    document.getElementById("th-t-hp").style.width = `${hp}%`;
-                    document.getElementById("th-t-dist").textContent = `Dist: ${Math.round(dist)}`;
-                    document.getElementById("th-t-hat").textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
-                    document.getElementById("th-t-hpval").textContent = `${hp} HP`;
+                    this.$("#th-t-hp").style.width = `${hp}%`;
+                    this.$("#th-t-dist").textContent = `Dist: ${Math.round(dist)}`;
+                    this.$("#th-t-hat").textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
+                    this.$("#th-t-hpval").textContent = `${hp} HP`;
                 } else {
                     this.targetHud.classList.remove("visible");
                 }
@@ -2626,7 +2789,7 @@
             State.mainWeapon = ItemType.PRIMARY;
             return;
         }
-        if (code === kb.secondary) {
+        if (code === kb.secondary && hasSecondaryWeapon()) {
             State.mainWeapon = ItemType.SECONDARY;
             return;
         }
@@ -2645,7 +2808,7 @@
         if (code === kb.fastBreak && !State.flags.fastBreaking) {
             State.flags.fastBreaking = true;
             PacketManager.equipHat(Hats.DEMOLIST, true);
-            PacketManager.selectItem(ItemType.SECONDARY);
+            PacketManager.selectSlot(hasSecondaryWeapon() ? ItemType.SECONDARY : ItemType.PRIMARY);
             PacketManager.attack(State.mouse.angle);
         }
 
@@ -2694,7 +2857,7 @@
         if (code === kb.fastBreak && State.flags.fastBreaking) {
             State.flags.fastBreaking = false;
             PacketManager.stopAttack();
-            PacketManager.selectItem(State.mainWeapon);
+            PacketManager.restoreWeapon();
             PacketManager.equipHat(State.player.previousHat || Hats.CRYSTAL, true);
         }
     }
@@ -2728,10 +2891,10 @@
             triggerBindUp(e.code);
         });
 
-        // Mouse button binding & macro support (RMB / Middle / Side buttons MB4 & MB5)
         window.addEventListener("mousedown", (e) => {
             if (UI.rebindingButton) {
-                if (e.button === 0 && e.target === UI.rebindingButton) return;
+                const path = e.composedPath ? e.composedPath() : [];
+                if (e.button === 0 && path.includes(UI.rebindingButton)) return;
                 e.preventDefault();
                 e.stopPropagation();
                 const keyName = UI.rebindingButton.dataset.keybind;

@@ -4,6 +4,20 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-23
+
+### Fixed
+- **Weapon Selection & Upgrade Desync**: Stopped sending hotbar slot indices (`0..10`) on `ClientPacket.SELECT_BY_ID` (`2`). Thalor now observes outgoing `UPGRADE`, `SELECT_BY_ID`, and `SELECT_ITEM` packets as well as `SPAWN` item arrays to track your exact owned primary/secondary weapon IDs and active weapon slot.
+- **Missing Secondary Weapon Glitches**: Fast Break, Auto Break Trap, Auto Break My Obj, Musket Sync, and post-placement weapon restore now safely fall back to Primary whenever a secondary weapon hasn't been unlocked yet.
+- **UI Styling Bleed from Sploop.io**: Moved the entire Thalor UI (Menu, Status HUD, Target HUD, and Toast Notifications) into an isolated **Shadow DOM** with an `all: initial` reset so Sploop.io's global CSS rules can never distort buttons, inputs, fonts, or layout.
+- **HUD Overlap**: Repositioned Target HUD to top-center, Corner Radar to bottom-right, and Toasts above the radar so they never collide with Sploop.io's bottom hotbar or top-right leaderboard.
+
+### Improved
+- Added error boundaries around incoming packet handling, combat ticks, and overlay rendering so unexpected game updates or edge cases cannot crash the client loop.
+- Updated mouse-button rebinding inside Shadow DOM using `e.composedPath()` and Shadow-aware typing detection so typing inside menu search/chat inputs never triggers macros.
+
+---
+
 ## [1.1.0] - 2026-12-23
 
 ### Added
