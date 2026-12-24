@@ -4,6 +4,31 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-24
+
+### Added
+- **Auto Updater (`src/updater.ts`)**: Checks GitHub (`raw.githubusercontent.com`) on startup for newer versions, displays an in-menu **Update Available** banner with a 1-click install link, plus a manual **Check Now** button in Misc and `!update` chat command.
+- **Multibox (BETA) (`src/multibox.ts`)**: Zero-server multi-tab sync using `BroadcastChannel` with a dedicated **Multibox [BETA]** tab:
+  - **Master / Slave** tab roles, custom channel names, live Tab ID & Connected Peers counter, and **Test Sync Ping**.
+  - **Follow Master Position** with configurable follow distance slider.
+  - Individual toggles for **Sync Raw Movement**, **Sync Aim & Attack**, **Sync Place & Heal**, **Sync Hats**, and **Sync Chat**.
+- **New Combat Features**:
+  - **Auto Jungle (Low HP)**: Swaps to Jungle Gear when HP drops below 60% and restores previous hat near full HP.
+  - **Auto Boost Chase**: Equips Boost Hat while chasing mid-range enemies and switches to Crystal Gear up close.
+  - **Auto Turret**, **Anti-Fireball Platform**, and **Spike Circle (360° Cage)** hotkey (`L` by default).
+- **New Visuals & HUD**:
+  - **Keystrokes HUD (`W A S D` + `LMB / RMB`)** inside Shadow DOM.
+  - **Coordinates & Biome Readout** (`Snow` / `River` / `Desert` / `Plains`) + Zoom `%` in Status HUD.
+  - **Damage Vignette Flash** (red screen-edge pulse when taking damage).
+  - **Smooth Wheel Zoom** (+ Reverse Zoom option) and configurable **Radar Size & Range** sliders.
+  - **2 New Themes**: *Midnight Sakura* and *Arctic Frost* (7 total).
+- **New Misc Features**:
+  - **Auto Upgrade Path** (`Katana + Musket`, `Naginata + Musket`, `Stick + Shield`).
+  - **Auto Spawn Delay** slider (`100ms`–`2000ms`), **Anti-AFK Nudge**, **Streamer / Privacy Mode**, and **Hide Game Chat Box**.
+  - **New Chat Commands**: `!multibox <master|slave|off>`, `!update`, `!coords`, and `!zoom <reset|value>`.
+
+---
+
 ## [2.0.0] - 2026-12-23
 
 ### Added

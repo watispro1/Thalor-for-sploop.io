@@ -17,7 +17,6 @@ export function predictTargetPosition(
   const pos = new Vec2(target.x, target.y);
   const vel = new Vec2(target.vx || 0, target.vy || 0);
   const predicted = GameMath.predictPosition(pos, vel, projectileSpeed, origin);
-  // Clamp max lead distance to avoid wild overshoots on teleports
   const delta = predicted.sub(pos);
   const maxLead = 180;
   if (delta.length() > maxLead) {
@@ -119,9 +118,48 @@ export class CombatEngine {
       }
     }
 
+    // 3. Auto Jungle on Low HP (passive regen when out of immediate trap break)
+    if (
+      settings.combat.autoJungle &&
+      !this.state.flags.breakingTrap &&
+      !this.state.flags.fastBreaking &&
+      !this.state.flags.inRiverScuba
+    ) {
+      if (hp <= 60 && !this.state.flags.inJungleRegen && this.state.player.currentHat !== Hats.JUNGLE) {
+        this.state.flags.preJungleHat = this.state.player.currentHat || this.state.player.savedHat || Hats.CRYSTAL;
+        if (this.protocol.equipHat(Hats.JUNGLE)) {
+          this.state.flags.inJungleRegen = true;
+        }
+      } else if (hp >= 95 && this.state.flags.inJungleRegen) {
+        if (this.protocol.equipHat(this.state.flags.preJungleHat || Hats.CRYSTAL)) {
+          this.state.flags.inJungleRegen = false;
+        }
+      }
+    }
+
     if (isLegit) return;
 
-    // 3. Anti-Sync / Anti-Insta
+    // 4. Auto Boost Chase (Boost at mid-range, Crystal/Berserker up close)
+    if (
+      settings.combat.autoBoostChase &&
+      enemy &&
+      !this.state.flags.breakingTrap &&
+      !this.state.flags.fastBreaking &&
+      !this.state.flags.inRiverScuba &&
+      !this.state.flags.inJungleRegen
+    ) {
+      if (nearDist > 220 && nearDist < 620 && !this.state.flags.inBoostChase) {
+        if (this.protocol.equipHat(Hats.BOOST)) {
+          this.state.flags.inBoostChase = true;
+        }
+      } else if (nearDist <= 185 && this.state.flags.inBoostChase) {
+        if (this.protocol.equipHat(Hats.CRYSTAL)) {
+          this.state.flags.inBoostChase = false;
+        }
+      }
+    }
+
+    // 5. Anti-Sync / Anti-Insta
     if (settings.combat.antiSync && enemy && nearDist <= 185 && !this.state.flags.antiSyncCooldown) {
       if (hp <= 55) {
         this.state.flags.antiSyncCooldown = true;
@@ -136,7 +174,21 @@ export class CombatEngine {
       }
     }
 
-    // 4. Auto Break Trap + Anti-Trap Defense Ring
+    // 6. Anti-Fireball (places platform toward incoming fireball)
+    if (settings.combat.antiFireball && !this.state.flags.antiFireballCooldown) {
+      for (const ent of this.state.entities.values()) {
+        if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
+          this.state.flags.antiFireballCooldown = true;
+          this.protocol.place(ItemType.PLATFORM, origin.angleTo(ent));
+          setTimeout(() => {
+            this.state.flags.antiFireballCooldown = false;
+          }, 400);
+          break;
+        }
+      }
+    }
+
+    // 7. Auto Break Trap + Anti-Trap Defense Ring
     if (settings.combat.autoBreakTrap) {
       let enemyTrap: TrackedEntity | null = null;
       let lethalSpike: TrackedEntity | null = null;
@@ -191,7 +243,7 @@ export class CombatEngine {
       }
     }
 
-    // 5. Naginata / Melee Sync
+    // 8. Naginata / Melee Sync
     if (
       settings.combat.naginataSync &&
       enemy &&
@@ -209,7 +261,7 @@ export class CombatEngine {
       }, 700);
     }
 
-    // 6. Musket Sync (with GameMath velocity prediction)
+    // 9. Musket Sync (with GameMath velocity prediction)
     if (
       settings.combat.musketSync &&
       hasSecondaryWeapon(this.state) &&
@@ -228,7 +280,22 @@ export class CombatEngine {
       }, 1400);
     }
 
-    // 7. Auto Placer
+    // 10. Auto Turret
+    if (
+      settings.combat.autoTurret &&
+      enemy &&
+      nearDist <= 300 &&
+      !this.state.flags.breakingTrap &&
+      !this.state.flags.autoTurretCooldown
+    ) {
+      this.state.flags.autoTurretCooldown = true;
+      this.protocol.place(ItemType.TURRET, nearAngle);
+      setTimeout(() => {
+        this.state.flags.autoTurretCooldown = false;
+      }, 1600);
+    }
+
+    // 11. Auto Placer
     if (
       settings.combat.autoPlacer &&
       enemy &&
@@ -255,7 +322,7 @@ export class CombatEngine {
       }, Math.max(40, 1000 / settings.combat.placementCps));
     }
 
-    // 8. Auto Break My Obj
+    // 12. Auto Break My Obj
     if (settings.combat.autoBreakMyObj && nearDist >= 480 && !this.state.flags.breakingTrap) {
       for (const ent of this.state.entities.values()) {
         if (!isAlly(this.state, ent)) continue;
@@ -273,7 +340,7 @@ export class CombatEngine {
       }
     }
 
-    // 9. Auto Mill
+    // 13. Auto Mill
     if (settings.combat.autoMill && !this.state.flags.autoMillCooldown) {
       const moved = Math.hypot(
         this.state.player.x - this.state.flags.lastMoveX,
@@ -294,7 +361,7 @@ export class CombatEngine {
       }
     }
 
-    // 10. Auto Chat
+    // 14. Auto Chat
     if (settings.misc.autoChat && !this.state.flags.autoChatCooldown) {
       const msgs = settings.misc.autoChatMessages.filter((m) => m && m.trim().length > 0);
       if (msgs.length > 0) {
@@ -319,6 +386,20 @@ export class CombatEngine {
       this.protocol.place(ItemType.SPIKE, dir);
       this.protocol.equipHat(Hats.CRYSTAL, true);
     }, 55);
+  }
+
+  executeSpikeCircle(): void {
+    const settings = this.getSettings();
+    if (settings.combat.legitMode || !this.state.player.alive) return;
+    const base = this.state.nearestEnemy
+      ? Math.atan2(this.state.nearestEnemy.y - this.state.player.y, this.state.nearestEnemy.x - this.state.player.x)
+      : this.state.mouse.angle;
+    const offsets = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2];
+    offsets.forEach((off, idx) => {
+      setTimeout(() => {
+        this.protocol.place(ItemType.SPIKE, base + off);
+      }, idx * 28);
+    });
   }
 
   startMacro(id: string, action: () => void, getIntervalMs: () => number): void {

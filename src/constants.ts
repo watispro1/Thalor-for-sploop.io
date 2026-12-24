@@ -1,4 +1,4 @@
-export const VERSION = "2.0.0";
+export const VERSION = "2.1.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -10,16 +10,24 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "2.1.0",
+    date: "2026-12-24",
+    changes: [
+      "Added Auto Updater: checks GitHub on startup + manual Check button + in-menu Update Available banner with 1-click install",
+      "Added Multibox (BETA): zero-server BroadcastChannel sync across Sploop.io tabs with Master/Slave roles, Follow Master Position, Movement/Aim/Attack/Placement/Hat/Chat sync, live peer counter, and Test Sync Ping",
+      "Added Combat features: Auto Jungle on Low HP, Auto Boost Chase, Auto Turret, Anti-Fireball, and Spike Circle (360° Cage) hotkey",
+      "Added Visuals features: Keystrokes HUD (WASD + LMB/RMB), Coordinates & Biome HUD, Damage Vignette flash, Smooth Camera Zoom (+ Reverse Zoom), Radar Size & Range sliders, and 2 new themes (Midnight Sakura, Arctic Frost)",
+      "Added Misc features: Auto Upgrade Path (Katana+Musket, Naginata+Musket, Stick+Shield), Auto Spawn Delay slider, Anti-AFK, Streamer/Privacy Mode, Hide Game Chat, and new chat commands (!multibox, !update, !coords, !zoom)",
+    ],
+  },
+  {
     version: "2.0.0",
     date: "2026-12-23",
     changes: [
       "Rebuilt Thalor on top of watispro1/sploop.io-api (modular TypeScript + tsup bundle into a single zero-dependency thalor.user.js)",
-      "Added Modder Debug Tab: live incoming/outgoing Packet Inspector (hex preview, opcode, filter, pause/clear), live Entity & Weapon-Bar Inspector, and one-click Browser Self-Test",
-      "Added Modder Debug Overlays via OverlayRenderer: Enemy Hitboxes, Range Rings (Melee 165px / Placer 200px / Trap 65px), Entity ID + Velocity labels, and Velocity Vectors",
-      "Added Target Priority Selector (Nearest, Lowest HP, Closest Threat) powered by sploop.io-api TargetSelector & GameMath.predictPosition",
-      "Added Chat Commands via CommandRouter (!preset, !theme, !debug, !help) and exposed window.Thalor DevTools API for live modder testing",
-      "Added Vitest automated test suite covering binary protocol encoding/decoding, weapon-bar tracking, PPS guard, predictive aim, and settings presets",
-      "Upgraded Legit Mode with reaction jitter and subtle aim variance",
+      "Added Modder Debug Tab: live incoming/outgoing Packet Inspector, live Entity & Weapon-Bar Inspector, and one-click Browser Self-Test",
+      "Added Modder Debug Overlays via OverlayRenderer: Enemy Hitboxes, Range Rings, Entity ID + Velocity labels, and Velocity Vectors",
+      "Added Target Priority Selector, Chat Commands (!preset, !theme, !debug, !help), window.Thalor DevTools API, and Vitest test suite",
     ],
   },
   {
@@ -61,9 +69,10 @@ export const THEMES: Record<string, ThemePreset> = {
   cyan: { name: "Cyber Cyan", accent: "#06b6d4", hi: "#67e8f9", border: "rgba(34, 211, 238, 0.30)" },
   emerald: { name: "Emerald Matrix", accent: "#10b981", hi: "#6ee7b7", border: "rgba(52, 211, 153, 0.30)" },
   gold: { name: "Solar Gold", accent: "#f59e0b", hi: "#fcd34d", border: "rgba(251, 191, 36, 0.30)" },
+  sakura: { name: "Midnight Sakura", accent: "#ec4899", hi: "#f9a8d4", border: "rgba(244, 114, 182, 0.30)" },
+  frost: { name: "Arctic Frost", accent: "#38bdf8", hi: "#bae6fd", border: "rgba(125, 211, 252, 0.30)" },
 };
 
-// Sploop.io binary WebSocket packet opcodes
 export const ServerPacket = {
   LEADERBOARD: 3,
   DAMAGE: 6,
@@ -181,10 +190,18 @@ export const WEAPON_NAMES: Record<number, string> = {
   57: "Scythe",
 };
 
+export const UPGRADE_PATHS: Record<string, number[]> = {
+  none: [],
+  katana_musket: [1, 17, 26, 27, 4],
+  naginata_musket: [2, 28, 26, 27, 4],
+  stick_shield: [3, 13, 11],
+};
+
 export const RawEntityType = {
   PLAYER: 0,
   SPIKE: 2,
   TRAP: 6,
   HARD_SPIKE: 7,
   WOOD_SPIKE: 17,
+  FIREBALL: 29,
 } as const;

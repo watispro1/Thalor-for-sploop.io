@@ -100,6 +100,21 @@ export class ThalorOverlay {
     const h = this.canvas.height;
     this.renderer.clear();
 
+    // Smooth Camera Zoom on #game-canvas
+    const gameCanvas = document.getElementById("game-canvas");
+    if (gameCanvas) {
+      if (settings.visuals.smoothZoom) {
+        this.state.zoom.current += (this.state.zoom.target - this.state.zoom.current) * 0.14;
+        const z = this.state.zoom.current;
+        gameCanvas.style.transform = Math.abs(z - 1) > 0.005 ? `scale(${z.toFixed(3)})` : "";
+        gameCanvas.style.transformOrigin = "center center";
+      } else if (gameCanvas.style.transform) {
+        this.state.zoom.current = 1;
+        this.state.zoom.target = 1;
+        gameCanvas.style.transform = "";
+      }
+    }
+
     if (!this.state.player.alive) return;
 
     const cx = w / 2;
@@ -108,14 +123,24 @@ export class ThalorOverlay {
     const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
     const theme = THEMES[settings.visuals.theme] || THEMES.violet!;
 
-    // 1. Modder Debug Range Rings (Melee 165px, Auto Placer 200px, Trap 65px)
+    // Damage Vignette pulse
+    if (settings.visuals.damageVignette && performance.now() < this.state.flags.damageFlashUntil) {
+      const remaining = (this.state.flags.damageFlashUntil - performance.now()) / 260;
+      const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
+      grad.addColorStop(0, "rgba(239, 68, 68, 0)");
+      grad.addColorStop(1, `rgba(239, 68, 68, ${(0.38 * remaining).toFixed(3)})`);
+      this.ctx.fillStyle = grad;
+      this.ctx.fillRect(0, 0, w, h);
+    }
+
+    // 1. Modder Debug Range Rings
     if (settings.debug.showRangeRings) {
       this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
       this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
       this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
     }
 
-    // 2. Enemy Tracers & Modder Debug Overlays
+    // 2. Enemy Tracers & Debug Overlays
     if (this.state.enemiesList.length > 0) {
       const tracerColor = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.enemyColor;
       for (const enemy of this.state.enemiesList) {
@@ -200,19 +225,27 @@ export class ThalorOverlay {
 
     // 7. Corner Radar
     if (settings.visuals.radar) {
-      this.renderRadar(this.ctx, w, h, theme.accent, theme.hi);
+      const size = Math.max(96, Math.min(200, Number(settings.visuals.radarSize) || 132));
+      const range = Math.max(500, Math.min(2500, Number(settings.visuals.radarRange) || 1100));
+      this.renderRadar(this.ctx, w, h, size, range, theme.accent, theme.hi);
     }
   }
 
-  private renderRadar(ctx: CanvasRenderingContext2D, screenW: number, screenH: number, accent: string, hi: string): void {
-    const size = 132;
+  private renderRadar(
+    ctx: CanvasRenderingContext2D,
+    screenW: number,
+    screenH: number,
+    size: number,
+    range: number,
+    accent: string,
+    hi: string,
+  ): void {
     const pad = 16;
     const rx = screenW - size - pad;
     const ry = screenH - size - pad;
     const centerX = rx + size / 2;
     const centerY = ry + size / 2;
     const radius = size / 2;
-    const range = 1100;
 
     ctx.save();
     ctx.fillStyle = "rgba(15, 15, 24, 0.82)";

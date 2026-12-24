@@ -1,8 +1,10 @@
 import type { StorageManager } from "sploop.io-api";
+import type { MultiboxRole } from "./multibox.js";
 
 export type PlacementMode = "standard" | "double" | "enemy";
 export type TargetPriority = "nearest" | "lowest-hp" | "threat";
 export type PresetName = "balanced" | "rage" | "legit";
+export type UpgradePathName = "none" | "katana_musket" | "naginata_musket" | "stick_shield";
 
 export interface ThalorSettings {
   keybinds: Record<string, string>;
@@ -14,6 +16,8 @@ export interface ThalorSettings {
     autoPlacer: boolean;
     autoReplacer: boolean;
     autoBreakMyObj: boolean;
+    autoTurret: boolean;
+    antiFireball: boolean;
     musketSync: boolean;
     naginataSync: boolean;
     predictiveAim: boolean;
@@ -21,6 +25,8 @@ export interface ThalorSettings {
     autoMill: boolean;
     autoBed: boolean;
     autoScuba: boolean;
+    autoJungle: boolean;
+    autoBoostChase: boolean;
     equipLastHat: boolean;
     placementCps: number;
     placementMode: PlacementMode;
@@ -33,7 +39,14 @@ export interface ThalorSettings {
     statusHud: boolean;
     arrayList: boolean;
     targetHud: boolean;
+    keystrokesHud: boolean;
+    coordsHud: boolean;
+    damageVignette: boolean;
+    smoothZoom: boolean;
+    reverseZoom: boolean;
     radar: boolean;
+    radarSize: number;
+    radarRange: number;
     enemyTracers: boolean;
     teammateTracers: boolean;
     tracerInfo: boolean;
@@ -51,6 +64,18 @@ export interface ThalorSettings {
     hudPos: { x: number; y: number };
     targetPos: { x: number | null; y: number | null };
   };
+  multibox: {
+    enabled: boolean;
+    role: MultiboxRole;
+    channel: string;
+    followMaster: boolean;
+    followDistance: number;
+    syncMove: boolean;
+    syncAttack: boolean;
+    syncPlace: boolean;
+    syncHats: boolean;
+    syncChat: boolean;
+  };
   debug: {
     showHitboxes: boolean;
     showRangeRings: boolean;
@@ -59,12 +84,18 @@ export interface ThalorSettings {
     logPackets: boolean;
   };
   misc: {
+    autoCheckUpdates: boolean;
+    autoUpgradePath: UpgradePathName;
     killChat: boolean;
     killMessage: string;
     autoChat: boolean;
     autoChatMessages: string[];
     autoSpawn: boolean;
+    autoSpawnDelay: number;
     autoAcceptClan: boolean;
+    antiAfk: boolean;
+    streamerMode: boolean;
+    hideGameChat: boolean;
     ppsGuard: boolean;
     maxPps: number;
     notifications: boolean;
@@ -85,6 +116,7 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     spawn: "KeyP",
     fastBreak: "KeyK",
     spikeInsta: "KeyO",
+    spikeCircle: "KeyL",
     autoAttack: "",
     toggleMenu: "Escape",
     hatUnequip: "KeyX",
@@ -108,6 +140,8 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     autoPlacer: false,
     autoReplacer: false,
     autoBreakMyObj: false,
+    autoTurret: false,
+    antiFireball: false,
     musketSync: false,
     naginataSync: false,
     predictiveAim: true,
@@ -115,6 +149,8 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     autoMill: false,
     autoBed: false,
     autoScuba: false,
+    autoJungle: false,
+    autoBoostChase: false,
     equipLastHat: true,
     placementCps: 25,
     placementMode: "standard",
@@ -127,7 +163,14 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     statusHud: true,
     arrayList: true,
     targetHud: true,
+    keystrokesHud: false,
+    coordsHud: true,
+    damageVignette: true,
+    smoothZoom: false,
+    reverseZoom: false,
     radar: true,
+    radarSize: 132,
+    radarRange: 1100,
     enemyTracers: false,
     teammateTracers: false,
     tracerInfo: true,
@@ -145,6 +188,18 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     hudPos: { x: 14, y: 14 },
     targetPos: { x: null, y: null },
   },
+  multibox: {
+    enabled: false,
+    role: "master",
+    channel: "default",
+    followMaster: true,
+    followDistance: 120,
+    syncMove: true,
+    syncAttack: true,
+    syncPlace: true,
+    syncHats: true,
+    syncChat: false,
+  },
   debug: {
     showHitboxes: false,
     showRangeRings: false,
@@ -153,12 +208,18 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     logPackets: true,
   },
   misc: {
+    autoCheckUpdates: true,
+    autoUpgradePath: "none",
     killChat: false,
     killMessage: "{KILL} down! GG {NAME}",
     autoChat: false,
     autoChatMessages: ["Thalor Client", "GG", "", ""],
     autoSpawn: false,
+    autoSpawnDelay: 350,
     autoAcceptClan: false,
+    antiAfk: false,
+    streamerMode: false,
+    hideGameChat: false,
     ppsGuard: true,
     maxPps: 500,
     notifications: true,
@@ -216,9 +277,11 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       antiTrapRing: true,
       autoPlacer: false,
       autoReplacer: false,
+      autoTurret: false,
       musketSync: false,
       naginataSync: false,
       autoScuba: true,
+      autoJungle: true,
       equipLastHat: true,
       placementCps: 25,
       placementMode: "standard" as PlacementMode,
@@ -232,10 +295,14 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       antiTrapRing: true,
       autoPlacer: true,
       autoReplacer: true,
+      autoTurret: true,
+      antiFireball: true,
       musketSync: true,
       naginataSync: true,
       predictiveAim: true,
       autoScuba: true,
+      autoJungle: true,
+      autoBoostChase: true,
       equipLastHat: true,
       placementCps: 45,
       placementMode: "enemy" as PlacementMode,
@@ -250,8 +317,11 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       autoBreakTrap: false,
       autoPlacer: false,
       autoReplacer: false,
+      autoTurret: false,
+      antiFireball: false,
       musketSync: false,
       naginataSync: false,
+      autoBoostChase: false,
     });
   }
 }

@@ -10,8 +10,10 @@ import {
   SECONDARY_WEAPON_IDS,
   ServerPacket,
   SERVER_PACKET_NAMES,
+  UPGRADE_PATHS,
 } from "./constants.js";
 import type { ThalorSettings } from "./settings.js";
+import type { UpdateCheckResult } from "./updater.js";
 
 export interface TrackedEntity {
   id: number;
@@ -75,6 +77,18 @@ export interface ThalorState {
     y: number;
     angle: number;
   };
+  keysDown: {
+    w: boolean;
+    a: boolean;
+    s: boolean;
+    d: boolean;
+    lmb: boolean;
+    rmb: boolean;
+  };
+  zoom: {
+    current: number;
+    target: number;
+  };
   stats: {
     cps: number;
     pps: number;
@@ -90,23 +104,31 @@ export interface ThalorState {
     autoAttackOn: boolean;
     inRiverScuba: boolean;
     preScubaHat: number;
+    inJungleRegen: boolean;
+    preJungleHat: number;
+    inBoostChase: boolean;
     bedPlacedThisLife: boolean;
     hitSyncCooldown: boolean;
     shotSyncCooldown: boolean;
     healCooldown: boolean;
     antiSyncCooldown: boolean;
     autoPlacerCooldown: boolean;
+    autoTurretCooldown: boolean;
+    antiFireballCooldown: boolean;
     autoMillCooldown: boolean;
     autoChatCooldown: boolean;
     autoChatIndex: number;
     healthWarned: boolean;
     ppsWarned: boolean;
+    damageFlashUntil: number;
+    lastInputTime: number;
     lastMoveX: number;
     lastMoveY: number;
     lastTickTime: number;
   };
   packetLog: PacketLogEntry[];
   packetLogPaused: boolean;
+  updateStatus: UpdateCheckResult | null;
   menuOpen: boolean;
   hslHue: number;
 }
@@ -145,6 +167,8 @@ export function createInitialState(): ThalorState {
       y: typeof window !== "undefined" ? window.innerHeight / 2 : 0,
       angle: 0,
     },
+    keysDown: { w: false, a: false, s: false, d: false, lmb: false, rmb: false },
+    zoom: { current: 1, target: 1 },
     stats: {
       cps: 0,
       pps: 0,
@@ -160,23 +184,31 @@ export function createInitialState(): ThalorState {
       autoAttackOn: false,
       inRiverScuba: false,
       preScubaHat: 0,
+      inJungleRegen: false,
+      preJungleHat: 0,
+      inBoostChase: false,
       bedPlacedThisLife: false,
       hitSyncCooldown: false,
       shotSyncCooldown: false,
       healCooldown: false,
       antiSyncCooldown: false,
       autoPlacerCooldown: false,
+      autoTurretCooldown: false,
+      antiFireballCooldown: false,
       autoMillCooldown: false,
       autoChatCooldown: false,
       autoChatIndex: 0,
       healthWarned: false,
       ppsWarned: false,
+      damageFlashUntil: 0,
+      lastInputTime: Date.now(),
       lastMoveX: 0,
       lastMoveY: 0,
       lastTickTime: performance.now(),
     },
     packetLog: [],
     packetLogPaused: false,
+    updateStatus: null,
     menuOpen: false,
     hslHue: 0,
   };
@@ -198,6 +230,11 @@ export function decodeAngle8(byte: number): number {
   return (byte / 255) * (Math.PI * 2) - Math.PI;
 }
 
+export function decodeAngle16(lo: number, hi: number): number {
+  const val = lo | (hi << 8);
+  return (val / 65535) * (Math.PI * 2) - Math.PI;
+}
+
 export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): string {
   if (typeof raw === "string") {
     return raw.length > 42 ? raw.slice(0, 42) + "..." : raw;
@@ -205,6 +242,13 @@ export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): strin
   const slice = raw.subarray(0, maxBytes);
   const hex = Array.from(slice, (b) => b.toString(16).padStart(2, "0")).join(" ");
   return raw.length > maxBytes ? `${hex} ...` : hex;
+}
+
+export function getBiomeName(y: number): string {
+  if (y >= 4550 && y <= 5450) return "River";
+  if (y < 2400) return "Snow";
+  if (y > 7600) return "Desert";
+  return "Plains";
 }
 
 export function recordOwnedWeapon(state: ThalorState, itemId: number): void {
@@ -228,6 +272,15 @@ export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefi
   return false;
 }
 
+export interface MultiboxBroadcastHooks {
+  onMove?: (mask: number) => void;
+  onAim?: (angle: number) => void;
+  onAttack?: (angle: number, active: boolean) => void;
+  onPlace?: (itemType: number, angle: number) => void;
+  onHat?: (hatId: number) => void;
+  onChat?: (text: string) => void;
+}
+
 export class SploopProtocolAdapter {
   private readonly api: SploopAPI;
   private readonly state: ThalorState;
@@ -235,6 +288,7 @@ export class SploopProtocolAdapter {
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
   private readonly onCombatTick: () => void;
   private readonly encoder = new TextEncoder();
+  private multiboxHooks: MultiboxBroadcastHooks = {};
 
   constructor(opts: {
     api: SploopAPI;
@@ -250,8 +304,11 @@ export class SploopProtocolAdapter {
     this.onCombatTick = opts.onCombatTick;
   }
 
+  setMultiboxHooks(hooks: MultiboxBroadcastHooks): void {
+    this.multiboxHooks = hooks;
+  }
+
   install(): void {
-    // 1. Override sploop.io-api's PacketRegistry with real Sploop.io opcodes
     this.api.packets.override({
       SELECT_ITEM: ClientPacket.SELECT_ITEM,
       MOVE: ClientPacket.MOVE,
@@ -272,7 +329,6 @@ export class SploopProtocolAdapter {
       PONG: ServerPacket.PING,
     });
 
-    // 2. Register real binary encoders on sploop.io-api's PacketCodec
     this.api.codec.registerEncoder("ANGLE", (opcode, payload) => {
       const angle = Number((payload as { angle?: number })?.angle) || 0;
       const [lo, hi] = encodeAngle16(angle);
@@ -303,7 +359,6 @@ export class SploopProtocolAdapter {
       return new Uint8Array([opcode, ...bytes]);
     });
 
-    // 3. Outgoing interceptor: track weapon/upgrade selection + log packets
     this.api.socket.addOutgoingInterceptor((decoded) => {
       const raw = decoded.raw;
       if (raw instanceof Uint8Array && raw.length >= 1) {
@@ -320,13 +375,22 @@ export class SploopProtocolAdapter {
             if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
               this.state.mainWeapon = val;
             }
+          } else if (op === ClientPacket.MOVE) {
+            this.multiboxHooks.onMove?.(val);
+          } else if (op === ClientPacket.HAT) {
+            this.multiboxHooks.onHat?.(val);
+          } else if (op === ClientPacket.ANGLE && raw.length >= 3) {
+            this.multiboxHooks.onAim?.(decodeAngle16(raw[1]!, raw[2]!));
+          } else if (op === ClientPacket.ATTACK && raw.length >= 3) {
+            this.multiboxHooks.onAttack?.(decodeAngle16(raw[1]!, raw[2]!), true);
           }
+        } else if (op === ClientPacket.STOP_ATTACK) {
+          this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
         }
       }
       return decoded;
     });
 
-    // 4. Incoming interceptor: decode Sploop.io packets + feed WorldState + log
     this.api.socket.addIncomingInterceptor((decoded) => {
       try {
         this.handleIncomingRaw(decoded.raw);
@@ -336,7 +400,6 @@ export class SploopProtocolAdapter {
       return decoded;
     });
 
-    // 5. Reset state cleanly on socket close
     this.api.events.on("socket:close", () => {
       this.state.entities.clear();
       this.state.nearestEnemy = null;
@@ -350,7 +413,6 @@ export class SploopProtocolAdapter {
   private pushLog(direction: "in" | "out", opcode: number, name: string, size: number, raw: Uint8Array | string): void {
     const settings = this.getSettings();
     if (!settings.debug.logPackets || this.state.packetLogPaused) return;
-    // Skip high-frequency MOVE_UPDATE spam in log unless small or needed? Keep last 80 entries cleanly
     this.state.packetLog.push({
       time: Date.now(),
       direction,
@@ -384,6 +446,25 @@ export class SploopProtocolAdapter {
       this.state.stats.pps = this.state.stats.ppsTimestamps.length;
     }
     return ok;
+  }
+
+  moveMask(mask: number): void {
+    this.sendRawBytes([ClientPacket.MOVE, mask & 0xff]);
+  }
+
+  moveAngle(rad: number): void {
+    const [lo, hi] = encodeAngle16(rad);
+    this.sendRawBytes([ClientPacket.MOVE_ANGLE, lo, hi]);
+  }
+
+  sendAngle(rad: number): void {
+    const [lo, hi] = encodeAngle16(rad);
+    this.sendRawBytes([ClientPacket.ANGLE, lo, hi]);
+  }
+
+  upgradeItem(itemId: number): void {
+    this.sendRawBytes([ClientPacket.UPGRADE, itemId & 0xff]);
+    recordOwnedWeapon(this.state, itemId);
   }
 
   selectSlot(slotType: number): void {
@@ -446,6 +527,7 @@ export class SploopProtocolAdapter {
     this.sendRawBytes([ClientPacket.HAT, hatId]);
     this.state.player.currentHat = hatId;
     this.state.player.lastHatEquipTime = performance.now();
+    this.multiboxHooks.onHat?.(hatId);
     return true;
   }
 
@@ -453,6 +535,7 @@ export class SploopProtocolAdapter {
     if (!text) return;
     const encoded = this.encoder.encode(String(text).slice(0, 35));
     this.sendRawBytes([ClientPacket.CHAT, ...encoded]);
+    this.multiboxHooks.onChat?.(text);
   }
 
   autoAttack(enable: boolean): void {
@@ -510,9 +593,9 @@ export class SploopProtocolAdapter {
     }
     this.restoreWeapon();
     recordClick();
+    this.multiboxHooks.onPlace?.(itemType, dir);
   }
 
-  // Exposed for unit testing and live packet inspection
   handleIncomingRaw(raw: Uint8Array | string): void {
     let type: number;
     let isString = false;
@@ -565,6 +648,8 @@ export class SploopProtocolAdapter {
         this.state.flags.trapId = null;
         this.state.flags.healthWarned = false;
         this.state.flags.inRiverScuba = false;
+        this.state.flags.inJungleRegen = false;
+        this.state.flags.inBoostChase = false;
         this.state.flags.bedPlacedThisLife = false;
 
         if (settings.combat.equipLastHat && this.state.player.savedHat) {
@@ -579,6 +664,24 @@ export class SploopProtocolAdapter {
               this.place(ItemType.SPAWN, this.state.mouse.angle + Math.PI);
             }
           }, 600);
+        }
+        break;
+      }
+
+      case ServerPacket.UPGRADE: {
+        // Auto Upgrade Path: if server offers upgrade choices matching user's preferred build, select it
+        const pathIds = UPGRADE_PATHS[settings.misc.autoUpgradePath] || [];
+        if (pathIds.length > 0 && !settings.combat.legitMode) {
+          const offered: number[] = [];
+          if (isString && Array.isArray(jsonArr![1])) {
+            for (const x of jsonArr![1] as number[]) offered.push(Number(x));
+          } else if (bytes) {
+            for (let i = 1; i < bytes.length; i++) offered.push(bytes[i]!);
+          }
+          const match = offered.find((id) => pathIds.includes(id));
+          if (match !== undefined) {
+            setTimeout(() => this.upgradeItem(match), 120);
+          }
         }
         break;
       }
@@ -616,11 +719,14 @@ export class SploopProtocolAdapter {
         this.state.mainWeapon = ItemType.PRIMARY;
         this.state.flags.breakingTrap = false;
         this.state.flags.inRiverScuba = false;
+        this.state.flags.inJungleRegen = false;
+        this.state.flags.inBoostChase = false;
         this.api.world.setLocalPlayer({ alive: false, health: 0 });
         if (settings.misc.autoSpawn && typeof document !== "undefined") {
+          const delay = Math.max(100, Number(settings.misc.autoSpawnDelay) || 350);
           setTimeout(() => {
             document.getElementById("play")?.click();
-          }, 350);
+          }, delay);
         }
         break;
       }
@@ -683,6 +789,7 @@ export class SploopProtocolAdapter {
     this.state.flags.lastTickTime = now;
 
     const prevNearest = this.state.nearestEnemy;
+    const prevPlayerHp = this.state.player.health;
     this.state.nearestEnemy = null;
     this.state.enemiesList = [];
     this.state.teammatesList = [];
@@ -751,7 +858,6 @@ export class SploopProtocolAdapter {
       };
       this.state.entities.set(id, updated);
 
-      // Mirror into sploop.io-api's WorldState so TargetSelector & SDK consumers stay live
       const apiEntity: ApiEntity = {
         id,
         type: entityType === RawEntityType.PLAYER ? "player" : "building",
@@ -769,6 +875,9 @@ export class SploopProtocolAdapter {
       this.api.world.upsertEntity(apiEntity);
 
       if (id === this.state.player.id) {
+        if (health < prevPlayerHp - 3) {
+          this.state.flags.damageFlashUntil = performance.now() + 260;
+        }
         this.state.player.x = x;
         this.state.player.y = y;
         this.state.player.dir = dir;
@@ -797,7 +906,6 @@ export class SploopProtocolAdapter {
       }
     }
 
-    // Select primary target using configured priority (nearest / lowest-hp / threat)
     if (this.state.enemiesList.length > 0) {
       const priority = settings.combat.targetPriority;
       let best = this.state.enemiesList[0]!;

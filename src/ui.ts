@@ -6,8 +6,10 @@ import {
   VERSION,
   WEAPON_NAMES,
 } from "./constants.js";
+import type { MultiboxManager } from "./multibox.js";
 import {
   encodeAngle16,
+  getBiomeName,
   pruneTimestamps,
   type SploopProtocolAdapter,
   type ThalorState,
@@ -21,6 +23,7 @@ import {
   type PresetName,
   type ThalorSettings,
 } from "./settings.js";
+import type { UpdateCheckResult } from "./updater.js";
 
 function escapeHtml(str: string): string {
   return String(str)
@@ -31,13 +34,19 @@ function escapeHtml(str: string): string {
 }
 
 function getByPath(obj: unknown, path: string): unknown {
-  return path.split(".").reduce<unknown>((acc, part) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[part] : undefined), obj);
+  return path.split(".").reduce<unknown>(
+    (acc, part) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[part] : undefined),
+    obj,
+  );
 }
 
 function setByPath(obj: unknown, path: string, value: unknown): void {
   const parts = path.split(".");
   const last = parts.pop()!;
-  const target = parts.reduce<Record<string, unknown>>((acc, part) => acc[part] as Record<string, unknown>, obj as Record<string, unknown>);
+  const target = parts.reduce<Record<string, unknown>>(
+    (acc, part) => acc[part] as Record<string, unknown>,
+    obj as Record<string, unknown>,
+  );
   target[last] = value;
 }
 
@@ -48,6 +57,7 @@ export class ThalorUI {
   private menuRoot: HTMLDivElement | null = null;
   private statusHud: HTMLDivElement | null = null;
   private targetHud: HTMLDivElement | null = null;
+  private keystrokesHud: HTMLDivElement | null = null;
   private nightOverlay: HTMLDivElement | null = null;
   private packetFilter: "all" | "in" | "out" = "all";
   public rebindingButton: HTMLButtonElement | null = null;
@@ -58,6 +68,8 @@ export class ThalorUI {
   private readonly persistSettings: () => void;
   private readonly resetAllSettings: () => ThalorSettings;
   private readonly protocol: SploopProtocolAdapter;
+  private readonly multibox: MultiboxManager;
+  private readonly onCheckUpdate: () => Promise<UpdateCheckResult>;
 
   constructor(opts: {
     state: ThalorState;
@@ -66,6 +78,8 @@ export class ThalorUI {
     persistSettings: () => void;
     resetAllSettings: () => ThalorSettings;
     protocol: SploopProtocolAdapter;
+    multibox: MultiboxManager;
+    onCheckUpdate: () => Promise<UpdateCheckResult>;
   }) {
     this.state = opts.state;
     this.getSettings = opts.getSettings;
@@ -73,6 +87,8 @@ export class ThalorUI {
     this.persistSettings = opts.persistSettings;
     this.resetAllSettings = opts.resetAllSettings;
     this.protocol = opts.protocol;
+    this.multibox = opts.multibox;
+    this.onCheckUpdate = opts.onCheckUpdate;
   }
 
   init(): void {
@@ -84,14 +100,15 @@ export class ThalorUI {
     this.createNotificationContainer();
     this.createStatusHud();
     this.createTargetHud();
+    this.createKeystrokesHud();
     this.createMenu();
     this.applyCleanUi();
     this.syncAllUi();
 
-    setInterval(() => this.updateDynamicHud(), 140);
+    setInterval(() => this.updateDynamicHud(), 120);
     setTimeout(() => {
       const key = formatKey(this.getSettings().keybinds.toggleMenu || "Escape");
-      this.notify("info", `Thalor v${VERSION}`, `Powered by sploop.io-api • Press ${key} for menu.`, 3600);
+      this.notify("info", `Thalor v${VERSION}`, `Powered by sploop.io-api • Press ${key} for menu.`, 3400);
     }, 1200);
   }
 
@@ -128,6 +145,38 @@ export class ThalorUI {
       card.classList.remove("show");
       setTimeout(() => card.remove(), 260);
     }, duration);
+  }
+
+  showUpdateStatus(res: UpdateCheckResult): void {
+    this.state.updateStatus = res;
+    const banner = this.$("#th-update-banner");
+    const bannerTxt = this.$("#th-update-banner-txt");
+    const bannerLink = this.$("#th-update-banner-link") as HTMLAnchorElement | null;
+    const miscTxt = this.$("#th-update-status-txt");
+
+    if (res.updateAvailable && res.remoteVersion) {
+      if (banner && bannerTxt && bannerLink) {
+        banner.style.display = "flex";
+        bannerTxt.textContent = `Update available: v${res.remoteVersion} (current v${res.currentVersion})`;
+        bannerLink.href = res.downloadUrl;
+      }
+      if (miscTxt) {
+        miscTxt.textContent = `v${res.remoteVersion} available!`;
+        miscTxt.style.color = "#4ade80";
+      }
+      this.notify("info", `Update Available: v${res.remoteVersion}`, "Open Thalor menu and click Install Update.", 5000);
+    } else if (res.error) {
+      if (miscTxt) {
+        miscTxt.textContent = `Check failed (${res.error})`;
+        miscTxt.style.color = "#f59e0b";
+      }
+    } else {
+      if (banner) banner.style.display = "none";
+      if (miscTxt) {
+        miscTxt.textContent = `Up to date (v${res.currentVersion})`;
+        miscTxt.style.color = "#9ca3af";
+      }
+    }
   }
 
   toggleMenu(): void {
@@ -197,7 +246,7 @@ export class ThalorUI {
       #thalor-menu-backdrop.open { display: flex; }
 
       #thalor-menu {
-        width: 890px; max-width: 94vw; height: 600px; max-height: 88vh;
+        width: 910px; max-width: 94vw; height: 615px; max-height: 89vh;
         background: var(--th-bg); border: 1px solid var(--th-border); border-radius: 14px;
         box-shadow: 0 24px 64px rgba(0, 0, 0, 0.72); display: flex; flex-direction: column;
         overflow: hidden; color: var(--th-text);
@@ -205,7 +254,7 @@ export class ThalorUI {
       #thalor-menu.transparent { background: rgba(17, 17, 24, 0.74); backdrop-filter: blur(14px); }
 
       .th-header {
-        display: flex; align-items: center; gap: 12px; padding: 13px 18px;
+        display: flex; align-items: center; gap: 12px; padding: 12px 18px;
         background: var(--th-panel); border-bottom: 1px solid var(--th-border); flex-shrink: 0;
       }
       .th-brand { display: flex; align-items: center; gap: 10px; }
@@ -213,6 +262,16 @@ export class ThalorUI {
       .th-brand-pill {
         font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
         background: rgba(255, 255, 255, 0.07); color: var(--th-muted); border: 1px solid rgba(255, 255, 255, 0.08);
+      }
+      .th-beta-pill {
+        font-size: 9.5px; font-weight: 800; padding: 1px 6px; border-radius: 999px;
+        background: rgba(245, 158, 11, 0.2); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45);
+        margin-left: 6px; vertical-align: middle;
+      }
+      #th-update-banner {
+        display: none; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 8px 18px; background: rgba(74, 222, 128, 0.12); border-bottom: 1px solid rgba(74, 222, 128, 0.35);
+        font-size: 12px; font-weight: 700; color: #bbf7d0; flex-shrink: 0;
       }
       .th-search {
         margin-left: auto; width: 220px; height: 32px; background: #101018;
@@ -230,14 +289,15 @@ export class ThalorUI {
 
       .th-body { display: flex; flex: 1; min-height: 0; }
       .th-nav {
-        width: 162px; flex-shrink: 0; background: var(--th-panel);
+        width: 172px; flex-shrink: 0; background: var(--th-panel);
         border-right: 1px solid var(--th-border); padding: 12px 10px;
         display: flex; flex-direction: column; gap: 4px;
       }
       .th-nav-btn {
         width: 100%; background: transparent; border: none; border-left: 3px solid transparent;
-        color: var(--th-muted); font-size: 13px; font-weight: 700; text-align: left;
-        padding: 9px 12px; border-radius: 8px; cursor: pointer; transition: 0.15s;
+        color: var(--th-muted); font-size: 12.5px; font-weight: 700; text-align: left;
+        padding: 8px 11px; border-radius: 8px; cursor: pointer; transition: 0.15s;
+        display: flex; align-items: center; justify-content: space-between;
       }
       .th-nav-btn:hover { background: rgba(255,255,255,0.05); color: #fff; }
       .th-nav-btn.active { background: rgba(255,255,255,0.09); color: var(--th-accent-hi); border-left-color: var(--th-accent); }
@@ -287,13 +347,13 @@ export class ThalorUI {
 
       .th-range-wrap { display: flex; align-items: center; gap: 8px; }
       .th-range { accent-color: var(--th-accent); cursor: pointer; width: 120px; margin: 0; }
-      .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 28px; text-align: right; }
+      .th-range-val { font-size: 12px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; }
 
       .th-input, .th-select {
         height: 30px; background: #12121c; border: 1px solid var(--th-border);
         border-radius: 6px; color: #fff; padding: 0 10px; font-size: 12px; outline: none;
       }
-      .th-input { width: 210px; }
+      .th-input { width: 200px; }
       .th-select { cursor: pointer; min-width: 155px; }
       .th-input:focus, .th-select:focus { border-color: var(--th-accent); }
 
@@ -302,26 +362,31 @@ export class ThalorUI {
       .th-btn {
         height: 30px; background: var(--th-accent); color: #fff; border: none;
         border-radius: 7px; padding: 0 13px; font-size: 12px; font-weight: 700; cursor: pointer;
+        text-decoration: none; display: inline-flex; align-items: center; justify-content: center;
       }
       .th-btn:hover { filter: brightness(1.12); }
       .th-btn.danger { background: var(--th-danger); }
       .th-btn.secondary { background: #2d2d42; color: #e5e7eb; }
+      .th-btn.success { background: #16a34a; color: #fff; }
 
       .th-changelog-list { margin: 0; padding-left: 18px; color: #d1d5db; font-size: 12px; line-height: 1.6; }
       .th-changelog-list li { margin-bottom: 4px; }
+
+      .th-beta-notice {
+        background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.35);
+        border-radius: 8px; padding: 10px 12px; font-size: 12px; color: #fde68a; margin-bottom: 12px; line-height: 1.45;
+      }
 
       /* Debug Inspector */
       .th-dbg-grid {
         display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
         font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
       }
-      .th-dbg-stat {
-        background: #12121c; border: 1px solid rgba(255,255,255,0.06); border-radius: 7px; padding: 7px 9px;
-      }
+      .th-dbg-stat { background: #12121c; border: 1px solid rgba(255,255,255,0.06); border-radius: 7px; padding: 7px 9px; }
       .th-dbg-stat-k { font-size: 10px; color: var(--th-muted); text-transform: uppercase; margin-bottom: 2px; }
       .th-dbg-stat-v { color: var(--th-accent-hi); font-weight: 700; word-break: break-all; }
       .th-pkt-log {
-        height: 175px; overflow-y: auto; background: #0e0e16; border: 1px solid rgba(255,255,255,0.08);
+        height: 170px; overflow-y: auto; background: #0e0e16; border: 1px solid rgba(255,255,255,0.08);
         border-radius: 8px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
         font-size: 11px; line-height: 1.5; color: #d1d5db;
       }
@@ -330,7 +395,7 @@ export class ThalorUI {
 
       /* Status HUD */
       #thalor-status-hud {
-        position: fixed; top: 14px; left: 14px; width: 204px;
+        position: fixed; top: 14px; left: 14px; width: 214px;
         background: rgba(15, 15, 22, 0.82); backdrop-filter: blur(10px);
         border: 1px solid var(--th-border); border-radius: 10px; padding: 10px 12px;
         color: #f3f4f6; font-size: 12px; z-index: 99995; pointer-events: none;
@@ -341,7 +406,8 @@ export class ThalorUI {
       }
       .th-hud-title { font-weight: 900; font-size: 13px; letter-spacing: 0.6px; color: var(--th-accent-hi); margin-bottom: 7px; display: flex; justify-content: space-between; }
       .th-hud-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-weight: 600; font-size: 11.5px; color: #d1d5db; }
-      .th-hat-cd-wrap { margin-top: 8px; }
+      .th-hud-coords { margin-top: 6px; font-size: 11px; color: var(--th-muted); font-family: ui-monospace, monospace; font-weight: 600; }
+      .th-hat-cd-wrap { margin-top: 7px; }
       .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
       .th-hat-cd-bg { width: 100%; height: 5px; background: #28283a; border-radius: 999px; overflow: hidden; }
       .th-hat-cd-fill { height: 100%; width: 100%; background: var(--th-accent); transition: width 0.08s linear; }
@@ -364,13 +430,27 @@ export class ThalorUI {
       .th-target-bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); width: 100%; transition: width 0.1s linear; }
       .th-target-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--th-muted); font-weight: 600; }
 
+      /* Keystrokes HUD */
+      #thalor-keystrokes {
+        position: fixed; bottom: 18px; left: 210px; display: none; flex-direction: column; gap: 4px;
+        z-index: 99994; pointer-events: none; user-select: none;
+      }
+      .th-ks-row { display: flex; gap: 4px; justify-content: center; }
+      .th-ks-key {
+        width: 36px; height: 32px; display: flex; align-items: center; justify-content: center;
+        border-radius: 6px; background: rgba(15, 15, 22, 0.78); border: 1px solid var(--th-border);
+        color: #d1d5db; font-size: 11.5px; font-weight: 800; transition: 0.08s;
+      }
+      .th-ks-key.wide { width: 56px; font-size: 10.5px; }
+      .th-ks-key.active { background: var(--th-accent); color: #fff; border-color: #fff; }
+
       /* Toasts */
       #thalor-toast-container {
-        position: fixed; bottom: 162px; right: 16px; display: flex; flex-direction: column;
+        position: fixed; bottom: 166px; right: 16px; display: flex; flex-direction: column;
         gap: 8px; z-index: 99999; pointer-events: none;
       }
       .thalor-toast {
-        width: 260px; padding: 9px 12px; border-radius: 9px; background: rgba(20, 20, 30, 0.94);
+        width: 265px; padding: 9px 12px; border-radius: 9px; background: rgba(20, 20, 30, 0.94);
         border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--th-accent);
         color: #fff; box-shadow: 0 10px 24px rgba(0,0,0,0.45);
         opacity: 0; transform: translateX(20px); transition: 0.22s ease;
@@ -445,6 +525,7 @@ export class ThalorUI {
         <span id="th-kills">Kills: 0</span>
         <span id="th-hat-cur">Hat: None</span>
       </div>
+      <div class="th-hud-coords" id="th-coords">X: 0 Y: 0 &bull; Plains</div>
       <div class="th-hat-cd-wrap">
         <div class="th-hat-cd-lbl"><span>Hat Cooldown</span><span id="th-hat-cd-txt">READY</span></div>
         <div class="th-hat-cd-bg"><div class="th-hat-cd-fill" id="th-hat-cd-bar"></div></div>
@@ -485,6 +566,24 @@ export class ThalorUI {
     });
   }
 
+  private createKeystrokesHud(): void {
+    this.keystrokesHud = document.createElement("div");
+    this.keystrokesHud.id = "thalor-keystrokes";
+    this.keystrokesHud.innerHTML = `
+      <div class="th-ks-row"><div class="th-ks-key" id="th-ks-w">W</div></div>
+      <div class="th-ks-row">
+        <div class="th-ks-key" id="th-ks-a">A</div>
+        <div class="th-ks-key" id="th-ks-s">S</div>
+        <div class="th-ks-key" id="th-ks-d">D</div>
+      </div>
+      <div class="th-ks-row">
+        <div class="th-ks-key wide" id="th-ks-lmb">LMB</div>
+        <div class="th-ks-key wide" id="th-ks-rmb">RMB</div>
+      </div>
+    `;
+    this.shadow!.appendChild(this.keystrokesHud);
+  }
+
   private createMenu(): void {
     const backdrop = document.createElement("div");
     backdrop.id = "thalor-menu-backdrop";
@@ -498,20 +597,26 @@ export class ThalorUI {
           <input type="text" id="th-search-input" class="th-search" placeholder="Search settings or keybinds...">
           <button class="th-close" id="th-close-btn" title="Close">&times;</button>
         </div>
+        <div id="th-update-banner">
+          <span id="th-update-banner-txt">Update available!</span>
+          <a id="th-update-banner-link" class="th-btn success" href="#" target="_blank" style="height:24px;font-size:11px;">Install Update</a>
+        </div>
         <div class="th-body">
           <nav class="th-nav">
-            <button class="th-nav-btn active" data-tab="keybinds">Keybinds</button>
-            <button class="th-nav-btn" data-tab="combat">Combat</button>
-            <button class="th-nav-btn" data-tab="visuals">Visuals</button>
-            <button class="th-nav-btn" data-tab="misc">Misc</button>
-            <button class="th-nav-btn" data-tab="debug">Debug / Modder</button>
-            <button class="th-nav-btn" data-tab="changelog">Changelog</button>
-            <button class="th-nav-btn bottom" data-tab="credits">Credits</button>
+            <button class="th-nav-btn active" data-tab="keybinds"><span>Keybinds</span></button>
+            <button class="th-nav-btn" data-tab="combat"><span>Combat</span></button>
+            <button class="th-nav-btn" data-tab="visuals"><span>Visuals</span></button>
+            <button class="th-nav-btn" data-tab="multibox"><span>Multibox</span><span class="th-beta-pill">BETA</span></button>
+            <button class="th-nav-btn" data-tab="misc"><span>Misc</span></button>
+            <button class="th-nav-btn" data-tab="debug"><span>Debug</span></button>
+            <button class="th-nav-btn" data-tab="changelog"><span>Changelog</span></button>
+            <button class="th-nav-btn bottom" data-tab="credits"><span>Credits</span></button>
           </nav>
           <div class="th-content">
             ${this.buildKeybindsTab()}
             ${this.buildCombatTab()}
             ${this.buildVisualsTab()}
+            ${this.buildMultiboxTab()}
             ${this.buildMiscTab()}
             ${this.buildDebugTab()}
             ${this.buildChangelogTab()}
@@ -554,6 +659,7 @@ export class ThalorUI {
           <div class="th-grid">
             ${keyRow("Fast Break (Hold)", "fastBreak")}
             ${keyRow("Spike Insta", "spikeInsta")}
+            ${keyRow("Spike Circle (360°)", "spikeCircle")}
             ${keyRow("Toggle Auto Attack", "autoAttack")}
             ${keyRow("Toggle Thalor Menu", "toggleMenu")}
           </div>
@@ -586,7 +692,7 @@ export class ThalorUI {
     return `
       <div class="th-page" data-page="combat">
         <h2>Combat</h2>
-        <div class="th-page-sub">Healing, velocity-predicted syncs, hat automation, placement modes, and presets.</div>
+        <div class="th-page-sub">Healing, velocity-predicted syncs, smart hat automation, placement modes, and presets.</div>
         <div class="th-section">
           <div class="th-section-title">Quick Playstyle Presets</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -605,12 +711,16 @@ export class ThalorUI {
             ${sw("Auto Placer", "combat.autoPlacer")}
             ${sw("Auto Replacer", "combat.autoReplacer")}
             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
+            ${sw("Auto Turret", "combat.autoTurret")}
+            ${sw("Anti-Fireball Platform", "combat.antiFireball")}
             ${sw("Musket Sync", "combat.musketSync")}
             ${sw("Naginata Sync", "combat.naginataSync")}
             ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
             ${sw("Auto Mill", "combat.autoMill")}
             ${sw("Auto Bed on Spawn", "combat.autoBed")}
             ${sw("Auto Scuba (River)", "combat.autoScuba")}
+            ${sw("Auto Jungle (Low HP)", "combat.autoJungle")}
+            ${sw("Auto Boost Chase", "combat.autoBoostChase")}
             ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
           </div>
           <div class="th-row" style="margin-top:12px;" data-search="target priority">
@@ -660,7 +770,7 @@ export class ThalorUI {
     return `
       <div class="th-page" data-page="visuals">
         <h2>Visuals</h2>
-        <div class="th-page-sub">HUD panels (drag them while menu is open), Radar, Tracers, Themes, and Night Mode.</div>
+        <div class="th-page-sub">HUD panels (drag them while menu is open), Keystrokes, Zoom, Radar, Tracers, and 7 Themes.</div>
         <div class="th-section">
           <div class="th-section-title">Theme &amp; HUD</div>
           <div class="th-grid">
@@ -671,11 +781,35 @@ export class ThalorUI {
             ${sw("Menu Transparency", "visuals.menuTransparency")}
             ${sw("Status HUD", "visuals.statusHud")}
             ${sw("Active Module ArrayList", "visuals.arrayList")}
+            ${sw("Coordinates & Biome", "visuals.coordsHud")}
             ${sw("Target HUD", "visuals.targetHud")}
-            ${sw("Corner Radar / Minimap", "visuals.radar")}
+            ${sw("Keystrokes HUD (WASD)", "visuals.keystrokesHud")}
+            ${sw("Damage Vignette Flash", "visuals.damageVignette")}
             ${sw("Visual Aim Line", "visuals.visualAim")}
             ${sw("Predictive Lead Dot", "visuals.leadIndicator")}
             ${sw("Custom Crosshair", "visuals.customCrosshair")}
+          </div>
+        </div>
+        <div class="th-section">
+          <div class="th-section-title">Camera &amp; Radar</div>
+          <div class="th-grid">
+            ${sw("Smooth Wheel Zoom", "visuals.smoothZoom")}
+            ${sw("Reverse Zoom Direction", "visuals.reverseZoom")}
+            ${sw("Corner Radar / Minimap", "visuals.radar")}
+            <div class="th-row" data-search="radar size">
+              <span class="th-label">Radar Size (px)</span>
+              <div class="th-range-wrap">
+                <input type="range" class="th-range" min="96" max="200" step="4" data-range="visuals.radarSize">
+                <span class="th-range-val" data-range-val="visuals.radarSize"></span>
+              </div>
+            </div>
+            <div class="th-row" data-search="radar range">
+              <span class="th-label">Radar Range</span>
+              <div class="th-range-wrap">
+                <input type="range" class="th-range" min="500" max="2400" step="100" data-range="visuals.radarRange">
+                <span class="th-range-val" data-range-val="visuals.radarRange"></span>
+              </div>
+            </div>
           </div>
         </div>
         <div class="th-section">
@@ -708,6 +842,65 @@ export class ThalorUI {
     `;
   }
 
+  private buildMultiboxTab(): string {
+    const sw = (label: string, path: string) =>
+      `<div class="th-row" data-search="multibox ${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
+
+    return `
+      <div class="th-page" data-page="multibox">
+        <h2>Multibox <span class="th-beta-pill" style="font-size:11px;">BETA</span></h2>
+        <div class="th-page-sub">Synchronize multiple Sploop.io browser tabs locally via BroadcastChannel (no external server required).</div>
+        <div class="th-beta-notice">
+          <b>BETA Notice:</b> Open 2+ Sploop.io tabs in the same browser window/profile, join the same server, set one tab to <b>Master</b> and the others to <b>Slave</b> on the same channel name. Keep tabs visible or unthrottled for best responsiveness.
+        </div>
+        <div class="th-section">
+          <div class="th-section-title">Live Multibox Status</div>
+          <div class="th-dbg-grid" style="margin-bottom:10px;">
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">This Tab ID</div><div class="th-dbg-stat-v">${escapeHtml(this.multibox.tabId)}</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Active Role</div><div class="th-dbg-stat-v" id="th-mb-role">OFF</div></div>
+            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Connected Peers</div><div class="th-dbg-stat-v" id="th-mb-peers">0</div></div>
+          </div>
+          <button class="th-btn secondary" id="th-mb-ping-btn">Send Test Sync Ping</button>
+        </div>
+        <div class="th-section">
+          <div class="th-section-title">Connection &amp; Role</div>
+          <div class="th-grid">
+            ${sw("Enable Multibox (BETA)", "multibox.enabled")}
+            <div class="th-row" data-search="multibox role">
+              <span class="th-label">Tab Role</span>
+              <select class="th-select" data-select="multibox.role">
+                <option value="master">Master (Controller)</option>
+                <option value="slave">Slave (Follower)</option>
+              </select>
+            </div>
+            <div class="th-row" data-search="multibox channel">
+              <span class="th-label">Channel Name</span>
+              <input type="text" class="th-input" style="width:155px;" maxlength="24" data-text="multibox.channel">
+            </div>
+            <div class="th-row" data-search="multibox follow distance">
+              <span class="th-label">Follow Distance</span>
+              <div class="th-range-wrap">
+                <input type="range" class="th-range" min="40" max="350" step="10" data-range="multibox.followDistance">
+                <span class="th-range-val" data-range-val="multibox.followDistance"></span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="th-section">
+          <div class="th-section-title">Sync Modules</div>
+          <div class="th-grid">
+            ${sw("Follow Master Position", "multibox.followMaster")}
+            ${sw("Sync Raw Movement", "multibox.syncMove")}
+            ${sw("Sync Aim & Attack", "multibox.syncAttack")}
+            ${sw("Sync Place & Heal", "multibox.syncPlace")}
+            ${sw("Sync Hats", "multibox.syncHats")}
+            ${sw("Sync Chat", "multibox.syncChat")}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private buildMiscTab(): string {
     const sw = (label: string, path: string) =>
       `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
@@ -715,7 +908,45 @@ export class ThalorUI {
     return `
       <div class="th-page" data-page="misc">
         <h2>Misc</h2>
-        <div class="th-page-sub">Chat automation, chat commands (!preset, !theme, !debug, !help), clan helpers, and backup.</div>
+        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, chat commands (!preset, !theme, !debug, !multibox, !update, !coords, !zoom), and backup.</div>
+        <div class="th-section">
+          <div class="th-section-title">Auto Updater</div>
+          <div class="th-grid">
+            ${sw("Auto Check Updates on Start", "misc.autoCheckUpdates")}
+            <div class="th-row">
+              <span class="th-label" id="th-update-status-txt" style="color:var(--th-muted);">Current: v${VERSION}</span>
+              <button class="th-btn" id="th-check-update-btn">Check Now</button>
+            </div>
+          </div>
+        </div>
+        <div class="th-section">
+          <div class="th-section-title">Automation &amp; Privacy</div>
+          <div class="th-grid">
+            <div class="th-row" data-search="auto upgrade path">
+              <span class="th-label">Auto Upgrade Path</span>
+              <select class="th-select" data-select="misc.autoUpgradePath">
+                <option value="none">Disabled</option>
+                <option value="katana_musket">Katana + Musket</option>
+                <option value="naginata_musket">Naginata + Musket</option>
+                <option value="stick_shield">Stick + Shield</option>
+              </select>
+            </div>
+            ${sw("Auto Spawn", "misc.autoSpawn")}
+            <div class="th-row" data-search="auto spawn delay">
+              <span class="th-label">Auto Spawn Delay (ms)</span>
+              <div class="th-range-wrap">
+                <input type="range" class="th-range" min="100" max="2000" step="50" data-range="misc.autoSpawnDelay">
+                <span class="th-range-val" data-range-val="misc.autoSpawnDelay"></span>
+              </div>
+            </div>
+            ${sw("Auto Accept Clan Requests", "misc.autoAcceptClan")}
+            ${sw("Anti-AFK Nudge", "misc.antiAfk")}
+            ${sw("Streamer / Privacy Mode", "misc.streamerMode")}
+            ${sw("Hide Game Chat Box", "misc.hideGameChat")}
+            ${sw("PPS Kick Protection", "misc.ppsGuard")}
+            ${sw("Toast Notifications", "misc.notifications")}
+          </div>
+        </div>
         <div class="th-section">
           <div class="th-section-title">Chat</div>
           <div class="th-grid one-col">
@@ -733,15 +964,6 @@ export class ThalorUI {
               <span class="th-label">Auto Chat #2</span>
               <input type="text" class="th-input" maxlength="35" data-autochat="1">
             </div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Utility &amp; Safety</div>
-          <div class="th-grid">
-            ${sw("Auto Spawn", "misc.autoSpawn")}
-            ${sw("Auto Accept Clan Requests", "misc.autoAcceptClan")}
-            ${sw("PPS Kick Protection", "misc.ppsGuard")}
-            ${sw("Toast Notifications", "misc.notifications")}
           </div>
         </div>
         <div class="th-section">
@@ -849,11 +1071,12 @@ export class ThalorUI {
     const decoded = (((hi << 8) | lo) / 65535) * Math.PI * 2 - Math.PI;
     const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
     const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
+    const mbOk = typeof BroadcastChannel !== "undefined";
     const results = [
-      `Angle16 codec: ${angleOk ? "PASS" : "FAIL"}`,
-      `Shadow DOM isolation: ${shadowOk ? "PASS" : "FAIL"}`,
-      `ItemBar: pri=${this.state.itemBar.primary}, sec=${this.state.itemBar.secondary}`,
-      `Tracked entities: ${this.state.entities.size}`,
+      `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
+      `ShadowDOM: ${shadowOk ? "PASS" : "FAIL"}`,
+      `Multibox BC: ${mbOk ? "PASS" : "UNSUPPORTED"}`,
+      `ItemBar: ${this.state.itemBar.primary}/${this.state.itemBar.secondary}`,
     ];
     this.notify(angleOk && shadowOk ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
   }
@@ -911,6 +1134,9 @@ export class ThalorUI {
       input.addEventListener("change", () => {
         setByPath(this.getSettings(), input.dataset.setting!, input.checked);
         this.persistSettings();
+        if (input.dataset.setting!.startsWith("multibox.")) {
+          this.multibox.syncChannel();
+        }
         this.syncAllUi();
       });
     });
@@ -919,6 +1145,7 @@ export class ThalorUI {
       sel.addEventListener("change", () => {
         setByPath(this.getSettings(), sel.dataset.select!, sel.value);
         if (sel.dataset.select === "visuals.theme") this.applyTheme();
+        if (sel.dataset.select!.startsWith("multibox.")) this.multibox.syncChannel();
         this.persistSettings();
       });
     });
@@ -943,6 +1170,7 @@ export class ThalorUI {
     root.querySelectorAll<HTMLInputElement>("input[data-text]").forEach((input) => {
       input.addEventListener("input", () => {
         setByPath(this.getSettings(), input.dataset.text!, input.value);
+        if (input.dataset.text === "multibox.channel") this.multibox.syncChannel();
         this.persistSettings();
       });
     });
@@ -953,6 +1181,17 @@ export class ThalorUI {
         this.getSettings().misc.autoChatMessages[idx] = input.value;
         this.persistSettings();
       });
+    });
+
+    // Multibox test ping
+    root.querySelector("#th-mb-ping-btn")?.addEventListener("click", () => this.multibox.sendTestPing());
+
+    // Manual update check
+    root.querySelector("#th-check-update-btn")?.addEventListener("click", async () => {
+      const txt = this.$("#th-update-status-txt");
+      if (txt) txt.textContent = "Checking GitHub...";
+      const res = await this.onCheckUpdate();
+      this.showUpdateStatus(res);
     });
 
     // Debug tab buttons
@@ -1003,6 +1242,7 @@ export class ThalorUI {
           this.replaceSettings(merged);
           this.persistSettings();
           this.applyTheme();
+          this.multibox.syncChannel();
           this.syncAllUi();
           this.notify("info", "Imported", "Settings profile loaded!", 2500);
         } catch {
@@ -1016,6 +1256,7 @@ export class ThalorUI {
     root.querySelector("#th-reset-btn")?.addEventListener("click", () => {
       this.replaceSettings(this.resetAllSettings());
       this.applyTheme();
+      this.multibox.syncChannel();
       this.syncAllUi();
       this.notify("warning", "Settings Reset", "Restored all Thalor defaults.", 2500);
     });
@@ -1057,12 +1298,25 @@ export class ThalorUI {
     if (this.statusHud) {
       this.statusHud.style.display = settings.visuals.statusHud ? "block" : "none";
     }
+    if (this.keystrokesHud) {
+      this.keystrokesHud.style.display = settings.visuals.keystrokesHud ? "flex" : "none";
+    }
+    const coordsEl = this.$("#th-coords");
+    if (coordsEl) {
+      coordsEl.style.display = settings.visuals.coordsHud ? "block" : "none";
+    }
     const arrEl = this.$("#thalor-arraylist");
     const arrDiv = this.$("#th-arr-div");
     if (arrEl && arrDiv) {
       const showArr = settings.visuals.arrayList && !settings.combat.legitMode;
       arrEl.style.display = showArr ? "flex" : "none";
       arrDiv.style.display = showArr ? "block" : "none";
+    }
+
+    // Hide Game Chat option
+    const chatWrap = document.getElementById("chat-wrapper");
+    if (chatWrap) {
+      chatWrap.style.visibility = settings.misc.hideGameChat ? "hidden" : "";
     }
   }
 
@@ -1083,10 +1337,24 @@ export class ThalorUI {
     setText("#th-kills", `Kills: ${this.state.player.kills}`);
     setText("#th-hat-cur", `Hat: ${HAT_NAMES[this.state.player.currentHat] || "None"}`);
 
+    if (settings.visuals.coordsHud) {
+      const biome = getBiomeName(this.state.player.y);
+      const zoomStr = settings.visuals.smoothZoom ? ` • ${Math.round(this.state.zoom.current * 100)}%` : "";
+      const coordTxt = settings.misc.streamerMode
+        ? `Biome: ${biome}${zoomStr}`
+        : `X:${Math.round(this.state.player.x)} Y:${Math.round(this.state.player.y)} • ${biome}${zoomStr}`;
+      setText("#th-coords", coordTxt);
+    }
+
     const modeEl = this.$("#th-hud-mode");
     if (modeEl) {
-      modeEl.textContent = settings.combat.legitMode ? "LEGIT" : "RAGE";
-      modeEl.style.color = settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
+      if (settings.multibox.enabled) {
+        modeEl.textContent = `MB:${settings.multibox.role.toUpperCase()}`;
+        modeEl.style.color = "#fcd34d";
+      } else {
+        modeEl.textContent = settings.combat.legitMode ? "LEGIT" : "RAGE";
+        modeEl.style.color = settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
+      }
     }
 
     const prog = this.protocol.hatCooldownProgress();
@@ -1098,6 +1366,17 @@ export class ThalorUI {
       cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
     }
 
+    // Keystrokes HUD
+    if (settings.visuals.keystrokesHud) {
+      this.$("#th-ks-w")?.classList.toggle("active", this.state.keysDown.w);
+      this.$("#th-ks-a")?.classList.toggle("active", this.state.keysDown.a);
+      this.$("#th-ks-s")?.classList.toggle("active", this.state.keysDown.s);
+      this.$("#th-ks-d")?.classList.toggle("active", this.state.keysDown.d);
+      this.$("#th-ks-lmb")?.classList.toggle("active", this.state.keysDown.lmb);
+      this.$("#th-ks-rmb")?.classList.toggle("active", this.state.keysDown.rmb);
+    }
+
+    // ArrayList
     const arrEl = this.$("#thalor-arraylist");
     if (arrEl && settings.visuals.arrayList && !settings.combat.legitMode) {
       const modules: Array<[string, boolean]> = [
@@ -1106,10 +1385,13 @@ export class ThalorUI {
         ["Auto Break Trap", settings.combat.autoBreakTrap],
         ["Auto Placer", settings.combat.autoPlacer],
         ["Auto Replacer", settings.combat.autoReplacer],
+        ["Auto Turret", settings.combat.autoTurret],
         ["Musket Sync", settings.combat.musketSync],
         ["Naginata Sync", settings.combat.naginataSync],
-        ["Auto Mill", settings.combat.autoMill],
+        ["Auto Jungle", settings.combat.autoJungle],
+        ["Auto Boost", settings.combat.autoBoostChase],
         ["Auto Scuba", settings.combat.autoScuba],
+        ["Multibox (BETA)", settings.multibox.enabled],
         ["Night Mode", settings.visuals.nightMode],
       ];
       arrEl.innerHTML =
@@ -1119,13 +1401,15 @@ export class ThalorUI {
           .join("") || `<span class="th-mod-off">No active modules</span>`;
     }
 
+    // Target HUD
     if (this.targetHud) {
       const enemy = this.state.nearestEnemy;
       const dist = enemy ? Math.hypot(enemy.x - this.state.player.x, enemy.y - this.state.player.y) : Infinity;
       if (settings.visuals.targetHud && this.state.player.alive && enemy && dist <= 420) {
         this.targetHud.classList.add("visible");
         const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
-        setText("#th-t-name", enemy.name || `Enemy #${enemy.id}`);
+        const label = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
+        setText("#th-t-name", label);
         const winning = this.state.player.health >= hp;
         const statusEl = this.$("#th-t-status");
         if (statusEl) {
@@ -1142,8 +1426,11 @@ export class ThalorUI {
       }
     }
 
-    // Update Debug Inspector when menu is open
+    // Menu live panels (Multibox + Debug)
     if (this.state.menuOpen) {
+      setText("#th-mb-role", settings.multibox.enabled ? settings.multibox.role.toUpperCase() : "OFF");
+      setText("#th-mb-peers", String(this.multibox.getPeers().length));
+
       setText("#th-dbg-pos", `#${this.state.player.id} (${Math.round(this.state.player.x)}, ${Math.round(this.state.player.y)})`);
       setText("#th-dbg-wep", `${WEAPON_NAMES[this.state.player.weapon] || this.state.player.weapon} (id=${this.state.player.weapon})`);
       const pName = WEAPON_NAMES[this.state.itemBar.primary] || String(this.state.itemBar.primary);

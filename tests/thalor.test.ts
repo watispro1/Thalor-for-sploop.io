@@ -6,10 +6,13 @@ import {
   createInitialState,
   decodeAngle8,
   encodeAngle16,
+  getBiomeName,
   hasSecondaryWeapon,
   recordOwnedWeapon,
   SploopProtocolAdapter,
 } from "../src/protocol.js";
+import { MultiboxManager } from "../src/multibox.js";
+import { checkForUpdates, compareSemver, parseUserscriptVersion } from "../src/updater.js";
 import {
   applyPreset,
   cloneSettings,
@@ -192,5 +195,65 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(formatKey("Mouse3")).toBe("MB4");
     expect(formatKey("ShiftLeft")).toBe("L-SHIFT");
     expect(formatKey("KeyV")).toBe("V");
+  });
+
+  it("parses userscript versions, compares semver, and detects updates", async () => {
+    expect(parseUserscriptVersion("// @version      2.2.0\n")).toBe("2.2.0");
+    expect(compareSemver("2.2.0", "2.1.0")).toBe(1);
+    expect(compareSemver("2.1.0", "2.1.0")).toBe(0);
+    expect(compareSemver("2.0.9", "2.1.0")).toBe(-1);
+
+    const mockFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => "// ==UserScript==\n// @version 2.3.0\n// ==/UserScript==",
+    }) as unknown as typeof fetch;
+
+    const res = await checkForUpdates("2.1.0", mockFetch);
+    expect(res.updateAvailable).toBe(true);
+    expect(res.remoteVersion).toBe("2.3.0");
+  });
+
+  it("handles Multibox (BETA) slave sync and biome detection", () => {
+    expect(getBiomeName(1500)).toBe("Snow");
+    expect(getBiomeName(5000)).toBe("River");
+    expect(getBiomeName(8500)).toBe("Desert");
+    expect(getBiomeName(3500)).toBe("Plains");
+
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    state.player.alive = true;
+    state.player.x = 1000;
+    state.player.y = 1000;
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.multibox.enabled = true;
+    settings.multibox.role = "slave";
+    settings.multibox.followMaster = true;
+    settings.multibox.followDistance = 100;
+
+    const adapter = new SploopProtocolAdapter({
+      api,
+      state,
+      getSettings: () => settings,
+      notify: () => {},
+      onCombatTick: () => {},
+    });
+    const equipSpy = vi.spyOn(adapter, "equipHat").mockReturnValue(true);
+    const moveAngleSpy = vi.spyOn(adapter, "moveAngle").mockImplementation(() => {});
+
+    const mb = new MultiboxManager({
+      state,
+      getSettings: () => settings,
+      protocol: adapter,
+      notify: () => {},
+    });
+
+    mb.handleMessage({ type: "heartbeat", senderId: "tab_master", role: "master", x: 1400, y: 1000, ts: Date.now() });
+    expect(mb.getPeers().length).toBe(1);
+    mb.tickSlaveFollow();
+    expect(moveAngleSpy).toHaveBeenCalledTimes(1);
+
+    mb.handleMessage({ type: "hat", senderId: "tab_master", hatId: Hats.BERSERKER });
+    expect(equipSpy).toHaveBeenCalledWith(Hats.BERSERKER, true);
   });
 });

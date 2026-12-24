@@ -1,8 +1,15 @@
 import { createSploopAPI, type SploopAPI } from "sploop.io-api";
 import { CombatEngine } from "./combat.js";
 import { Hats, ItemType, STORAGE_NAMESPACE, THEMES, VERSION } from "./constants.js";
+import { MultiboxManager } from "./multibox.js";
 import { installSpinningSpikesHook, ThalorOverlay } from "./overlay.js";
-import { createInitialState, hasSecondaryWeapon, SploopProtocolAdapter, type ThalorState } from "./protocol.js";
+import {
+  createInitialState,
+  getBiomeName,
+  hasSecondaryWeapon,
+  SploopProtocolAdapter,
+  type ThalorState,
+} from "./protocol.js";
 import {
   applyPreset,
   formatKey,
@@ -13,6 +20,7 @@ import {
   type ThalorSettings,
 } from "./settings.js";
 import { ThalorUI } from "./ui.js";
+import { checkForUpdates } from "./updater.js";
 
 function isTyping(): boolean {
   const el = document.activeElement;
@@ -31,7 +39,6 @@ function isTyping(): boolean {
 }
 
 function bootstrap(): void {
-  // 1. Initialize sploop.io-api (autoMountUi: false so Thalor's isolated Shadow UI owns the UI)
   const api: SploopAPI = createSploopAPI({
     namespace: STORAGE_NAMESPACE,
     packetFormat: "binary",
@@ -44,7 +51,6 @@ function bootstrap(): void {
   const getSettings = () => settings;
   const persist = () => saveSettings(api.storage, settings);
 
-  // Lazy-bound UI reference so protocol/combat can dispatch toasts safely
   let ui!: ThalorUI;
   let combat!: CombatEngine;
 
@@ -52,7 +58,7 @@ function bootstrap(): void {
     ui?.notify(type, title, desc, ms);
   };
 
-  // 2. Wire Sploop.io binary protocol adapter on top of sploop.io-api
+  // 1. Sploop.io Binary Protocol Adapter
   const protocol = new SploopProtocolAdapter({
     api,
     state,
@@ -62,9 +68,22 @@ function bootstrap(): void {
   });
   protocol.install();
 
-  // 3. Create Combat Engine, Overlay Renderer, and Shadow-DOM UI
+  // 2. Multibox (BETA) Manager
+  const multibox = new MultiboxManager({ state, getSettings, protocol, notify });
+  protocol.setMultiboxHooks({
+    onMove: (mask) => multibox.broadcastMove(mask),
+    onAim: (angle) => multibox.broadcastAim(angle),
+    onAttack: (angle, active) => multibox.broadcastAttack(angle, active),
+    onPlace: (itemType, angle) => multibox.broadcastPlace(itemType, angle),
+    onHat: (hatId) => multibox.broadcastHat(hatId),
+    onChat: (text) => multibox.broadcastChat(text),
+  });
+
+  // 3. Combat Engine, Overlay Renderer, and Shadow-DOM UI
   combat = new CombatEngine({ state, getSettings, protocol, notify });
   const overlay = new ThalorOverlay(state, getSettings);
+  const runUpdateCheck = () => checkForUpdates(VERSION);
+
   ui = new ThalorUI({
     state,
     getSettings,
@@ -74,15 +93,23 @@ function bootstrap(): void {
     persistSettings: persist,
     resetAllSettings: () => resetSettings(api.storage),
     protocol,
+    multibox,
+    onCheckUpdate: runUpdateCheck,
   });
 
   // 4. Register Thalor as a first-class mod inside sploop.io-api's ModManager
+  let slaveFollowAccum = 0;
   api.mods.register({
     id: "thalor-core",
     name: "Thalor",
     version: VERSION,
-    onTick() {
+    onTick(dt) {
       state.stats.fps = api.loop.getFps();
+      slaveFollowAccum += dt;
+      if (slaveFollowAccum >= 0.12) {
+        slaveFollowAccum = 0;
+        multibox.tickSlaveFollow();
+      }
     },
     onRender() {
       try {
@@ -93,7 +120,15 @@ function bootstrap(): void {
     },
   });
 
-  // 5. Register Chat Commands via sploop.io-api's CommandRouter
+  // 5. Anti-AFK periodic subtle look nudge
+  setInterval(() => {
+    if (!settings.misc.antiAfk || !state.player.alive) return;
+    if (Date.now() - state.flags.lastInputTime > 25000) {
+      protocol.sendAngle(state.mouse.angle + (Math.random() - 0.5) * 0.25);
+    }
+  }, 10000);
+
+  // 6. Register Chat Commands via sploop.io-api's CommandRouter
   api.commands.register({
     name: "preset",
     permission: "self",
@@ -111,7 +146,7 @@ function bootstrap(): void {
   api.commands.register({
     name: "theme",
     permission: "self",
-    description: "Switch theme (violet | crimson | cyan | emerald | gold)",
+    description: "Switch theme",
     handler: ([name]) => {
       if (name && name in THEMES) {
         settings.visuals.theme = name;
@@ -120,6 +155,58 @@ function bootstrap(): void {
         ui.syncAllUi();
         notify("info", "Theme", `Theme changed to ${THEMES[name]!.name}.`, 2500);
       }
+    },
+  });
+
+  api.commands.register({
+    name: "multibox",
+    permission: "self",
+    description: "Control multibox (master | slave | off)",
+    handler: ([arg]) => {
+      if (arg === "off") {
+        settings.multibox.enabled = false;
+      } else if (arg === "master" || arg === "slave") {
+        settings.multibox.enabled = true;
+        settings.multibox.role = arg;
+      }
+      persist();
+      multibox.syncChannel();
+      ui.syncAllUi();
+      notify("info", "Multibox (BETA)", settings.multibox.enabled ? `Active as ${settings.multibox.role}` : "Disabled", 2500);
+    },
+  });
+
+  api.commands.register({
+    name: "update",
+    permission: "self",
+    description: "Check GitHub for Thalor updates",
+    handler: () => {
+      void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
+    },
+  });
+
+  api.commands.register({
+    name: "coords",
+    permission: "self",
+    description: "Show current coordinates & biome",
+    handler: () => {
+      const b = getBiomeName(state.player.y);
+      notify("info", "Location", `X: ${Math.round(state.player.x)}, Y: ${Math.round(state.player.y)} (${b})`, 3000);
+    },
+  });
+
+  api.commands.register({
+    name: "zoom",
+    permission: "self",
+    description: "Set or reset camera zoom",
+    handler: ([val]) => {
+      if (!val || val === "reset") {
+        state.zoom.target = 1;
+      } else {
+        const n = parseFloat(val);
+        if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
+      }
+      notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2000);
     },
   });
 
@@ -144,16 +231,18 @@ function bootstrap(): void {
     permission: "self",
     description: "List Thalor chat commands",
     handler: () => {
-      notify("info", "Thalor Commands", "!preset <balanced|rage|legit> | !theme <name> | !debug", 4500);
+      notify("info", "Thalor Commands", "!preset | !theme | !multibox | !update | !coords | !zoom | !debug", 4500);
     },
   });
 
-  // 6. Start sploop.io-api at document-start so WebSocket hook captures the game socket immediately
+  // 7. Start sploop.io-api at document-start
   api.start();
   installSpinningSpikesHook(getSettings);
+  multibox.syncChannel();
 
-  // 7. Unified Keyboard & Mouse Input Dispatch
+  // 8. Unified Keyboard, Mouse & Wheel Input Dispatch
   const triggerBindDown = (code: string, isRepeat: boolean) => {
+    state.flags.lastInputTime = Date.now();
     const kb = settings.keybinds;
     if (code === kb.toggleMenu && !isRepeat) {
       ui.toggleMenu();
@@ -190,6 +279,10 @@ function bootstrap(): void {
 
     if (code === kb.spikeInsta) {
       combat.executeSpikeInsta();
+    }
+
+    if (code === kb.spikeCircle) {
+      combat.executeSpikeCircle();
     }
 
     if (code === kb.autoAttack) {
@@ -243,11 +336,27 @@ function bootstrap(): void {
       state.mouse.x = e.clientX;
       state.mouse.y = e.clientY;
       state.mouse.angle = Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
+      state.flags.lastInputTime = Date.now();
     });
 
-    window.addEventListener("blur", () => combat.stopAllMacros());
+    window.addEventListener("wheel", (e) => {
+      if (!settings.visuals.smoothZoom || state.menuOpen || isTyping()) return;
+      const dir = settings.visuals.reverseZoom ? -1 : 1;
+      const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
+      state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
+    }, { passive: true });
+
+    window.addEventListener("blur", () => {
+      combat.stopAllMacros();
+      state.keysDown = { w: false, a: false, s: false, d: false, lmb: false, rmb: false };
+    });
 
     window.addEventListener("keydown", (e) => {
+      if (e.code === "KeyW") state.keysDown.w = true;
+      if (e.code === "KeyA") state.keysDown.a = true;
+      if (e.code === "KeyS") state.keysDown.s = true;
+      if (e.code === "KeyD") state.keysDown.d = true;
+
       if (ui.rebindingButton) {
         e.preventDefault();
         e.stopPropagation();
@@ -263,9 +372,17 @@ function bootstrap(): void {
       triggerBindDown(e.code, e.repeat);
     });
 
-    window.addEventListener("keyup", (e) => triggerBindUp(e.code));
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "KeyW") state.keysDown.w = false;
+      if (e.code === "KeyA") state.keysDown.a = false;
+      if (e.code === "KeyS") state.keysDown.s = false;
+      if (e.code === "KeyD") state.keysDown.d = false;
+      triggerBindUp(e.code);
+    });
 
     window.addEventListener("mousedown", (e) => {
+      if (e.button === 0) state.keysDown.lmb = true;
+      if (e.button === 2) state.keysDown.rmb = true;
       if (ui.rebindingButton) {
         const path = e.composedPath ? e.composedPath() : [];
         if (e.button === 0 && path.includes(ui.rebindingButton)) return;
@@ -286,13 +403,15 @@ function bootstrap(): void {
     });
 
     window.addEventListener("mouseup", (e) => {
+      if (e.button === 0) state.keysDown.lmb = false;
+      if (e.button === 2) state.keysDown.rmb = false;
       if (e.button !== 0) {
         triggerBindUp(`Mouse${e.button}`);
       }
     });
   };
 
-  // 8. Expose DevTools handle for modders to inspect/test live
+  // 9. Expose DevTools handle
   (window as unknown as Record<string, unknown>).Thalor = {
     version: VERSION,
     api,
@@ -300,14 +419,21 @@ function bootstrap(): void {
     getSettings,
     protocol,
     combat,
+    multibox,
     overlay,
     ui,
+    checkForUpdates: runUpdateCheck,
   };
 
   const mountDom = () => {
     ui.init();
     overlay.mount();
     attachInputs();
+    if (settings.misc.autoCheckUpdates) {
+      setTimeout(() => {
+        void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
+      }, 2500);
+    }
   };
 
   if (document.readyState === "loading") {
