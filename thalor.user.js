@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.3.2
+// @version      2.3.3
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.3.2";
+  var VERSION = "2.3.3";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.3.3",
+      date: "2026-12-24",
+      changes: [
+        "Fixed AutoHeal clowning easily: added Anti-Clown Heal Guard (on by default) with humanized reaction delay (never 0ms), jittered spacing (\xB120ms), and a rolling cap of max 4 heals per ~1.05s",
+        "Fixed Anti-Sync instant double-eat clowning by spacing emergency heals safely (90-115ms then 145-175ms)",
+        "Added AutoHeal Delay (ms) slider (95-260ms, default 145ms) and Anti-Clown Heal Guard toggle in Combat"
+      ]
+    },
     {
       version: "2.3.2",
       date: "2026-12-24",
@@ -4498,6 +4507,8 @@
     activeMacros = /* @__PURE__ */ new Map();
     // Priority & mutual-exclusion timers (prevents multiple combat modules fighting on the same tick)
     healLoopActive = false;
+    recentHealTimes = [];
+    lastHealAt = 0;
     actionBusyUntil = 0;
     manualHatLockUntil = 0;
     lastTrapSwingAt = 0;
@@ -4522,9 +4533,34 @@
     isUserBusy() {
       return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
     }
+    /** Returns true if eating now stays safely under Sploop.io's Clown Hat threshold. */
+    canEatSafely(now, settings) {
+      if (!settings.combat.antiClownHeal) return true;
+      const cutoff = now - 1050;
+      while (this.recentHealTimes.length && this.recentHealTimes[0] < cutoff) {
+        this.recentHealTimes.shift();
+      }
+      const minSpacing = Math.max(95, (Number(settings.combat.autoHealDelay) || 145) - 25);
+      if (now - this.lastHealAt < minSpacing) return false;
+      return this.recentHealTimes.length < 4;
+    }
+    performSafeHeal() {
+      const now = performance.now();
+      const settings = this.getSettings();
+      if (!this.canEatSafely(now, settings)) return false;
+      this.lastHealAt = now;
+      this.recentHealTimes.push(now);
+      this.lockAction(85);
+      this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+      return true;
+    }
     startHealLoop() {
       if (this.healLoopActive) return;
       this.healLoopActive = true;
+      const settings0 = this.getSettings();
+      const hp0 = this.state.player.health;
+      const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
+      const initialDelay = settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
       const step = () => {
         const settings = this.getSettings();
         const hp = this.state.player.health;
@@ -4533,26 +4569,27 @@
           return;
         }
         const isLegit = settings.combat.legitMode;
-        const shouldHeal = isLegit ? settings.combat.legitAutoHeal && hp < 65 : settings.combat.autoHeal && hp < 100;
+        const shouldHeal = isLegit ? settings.combat.legitAutoHeal && hp <= 65 : settings.combat.autoHeal && hp <= 95;
         if (!shouldHeal) {
           this.healLoopActive = false;
           return;
         }
-        this.lockAction(70);
-        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-        let delay = 160;
+        this.performSafeHeal();
+        const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
+        const jitter = Math.floor((Math.random() - 0.5) * 36);
+        let nextDelay = cfgDelay + jitter;
         if (isLegit) {
-          delay = Math.floor(85 + Math.random() * 80);
-        } else if (hp < 36) {
-          delay = 45;
-        } else if (hp < 74) {
-          delay = 65;
-        } else if (hp < 90) {
-          delay = 115;
+          nextDelay = Math.floor(150 + Math.random() * 90);
+        } else if (hp < 40) {
+          nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
+        } else if (hp < 75) {
+          nextDelay = Math.max(125, cfgDelay - 10) + Math.floor(Math.random() * 28);
+        } else {
+          nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
         }
-        setTimeout(step, delay);
+        setTimeout(step, Math.max(95, nextDelay));
       };
-      step();
+      setTimeout(step, initialDelay);
     }
     /**
      * Single Hat Priority Arbiter — chooses at most ONE hat per tick so
@@ -4623,24 +4660,32 @@
       this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap));
       if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
         this.state.flags.antiSyncCooldown = true;
-        this.lockAction(95);
-        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-        if (hp <= 40) {
-          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-        }
+        this.lockAction(120);
+        const firstDelay = settings.combat.antiClownHeal ? Math.floor(90 + Math.random() * 25) : 35;
+        setTimeout(() => {
+          if (!this.state.player.alive || this.state.player.health > 85) return;
+          this.performSafeHeal();
+          if (this.state.player.health <= 45) {
+            setTimeout(() => {
+              if (this.state.player.alive && this.state.player.health <= 70) {
+                this.performSafeHeal();
+              }
+            }, Math.floor(145 + Math.random() * 30));
+          }
+        }, firstDelay);
         this.notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
         setTimeout(() => {
           this.state.flags.antiSyncCooldown = false;
-        }, 240);
+        }, 420);
         return;
       }
       if (isLegit) {
-        if (settings.combat.legitAutoHeal && hp < 65) {
+        if (settings.combat.legitAutoHeal && hp <= 65) {
           this.startHealLoop();
         }
         return;
       }
-      if (settings.combat.autoHeal && hp < 100) {
+      if (settings.combat.autoHeal && hp <= 95) {
         this.startHealLoop();
       } else if (hp >= 100) {
         this.state.flags.healthWarned = false;
@@ -5345,6 +5390,8 @@
     },
     combat: {
       autoHeal: true,
+      antiClownHeal: true,
+      autoHealDelay: 145,
       antiSync: true,
       autoBreakTrap: false,
       antiTrapRing: true,
@@ -6294,6 +6341,7 @@
           <div class="th-section-title">Core Automation</div>
           <div class="th-grid">
             ${sw("Auto Heal", "combat.autoHeal")}
+            ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}
             ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
@@ -6312,7 +6360,14 @@
             ${sw("Auto Boost Chase", "combat.autoBoostChase")}
             ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
           </div>
-          <div class="th-row" style="margin-top:12px;" data-search="target priority">
+          <div class="th-row" style="margin-top:12px;" data-search="auto heal delay clown speed">
+            <span class="th-label">AutoHeal Delay (ms)</span>
+            <div class="th-range-wrap">
+              <input type="range" class="th-range" min="95" max="260" step="5" data-range="combat.autoHealDelay">
+              <span class="th-range-val" data-range-val="combat.autoHealDelay"></span>
+            </div>
+          </div>
+          <div class="th-row" style="margin-top:8px;" data-search="target priority">
             <span class="th-label">Target Priority</span>
             <select class="th-select" data-select="combat.targetPriority">
               <option value="nearest">Nearest Enemy</option>

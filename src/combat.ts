@@ -50,6 +50,8 @@ export class CombatEngine {
 
   // Priority & mutual-exclusion timers (prevents multiple combat modules fighting on the same tick)
   private healLoopActive = false;
+  private readonly recentHealTimes: number[] = [];
+  private lastHealAt = 0;
   private actionBusyUntil = 0;
   private manualHatLockUntil = 0;
   private lastTrapSwingAt = 0;
@@ -85,9 +87,43 @@ export class CombatEngine {
     return this.activeMacros.size > 0 || this.state.flags.fastBreaking || this.state.keysDown.lmb;
   }
 
+  /** Returns true if eating now stays safely under Sploop.io's Clown Hat threshold. */
+  private canEatSafely(now: number, settings: ThalorSettings): boolean {
+    if (!settings.combat.antiClownHeal) return true;
+    const cutoff = now - 1050;
+    while (this.recentHealTimes.length && this.recentHealTimes[0]! < cutoff) {
+      this.recentHealTimes.shift();
+    }
+    const minSpacing = Math.max(95, (Number(settings.combat.autoHealDelay) || 145) - 25);
+    if (now - this.lastHealAt < minSpacing) return false;
+    // Cap to max 4 heals per ~1.05s to avoid Sploop.io Clown Hat
+    return this.recentHealTimes.length < 4;
+  }
+
+  private performSafeHeal(): boolean {
+    const now = performance.now();
+    const settings = this.getSettings();
+    if (!this.canEatSafely(now, settings)) return false;
+    this.lastHealAt = now;
+    this.recentHealTimes.push(now);
+    this.lockAction(85);
+    this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+    return true;
+  }
+
   private startHealLoop(): void {
     if (this.healLoopActive) return;
     this.healLoopActive = true;
+
+    const settings0 = this.getSettings();
+    const hp0 = this.state.player.health;
+    const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
+    // Humanized initial reaction delay (never 0ms — instant 0ms eats trigger Clown Hat!)
+    const initialDelay = settings0.combat.legitMode
+      ? Math.floor(130 + Math.random() * 80)
+      : settings0.combat.antiClownHeal
+        ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32)
+        : Math.floor(70 + Math.random() * 25);
 
     const step = () => {
       const settings = this.getSettings();
@@ -98,31 +134,32 @@ export class CombatEngine {
       }
       const isLegit = settings.combat.legitMode;
       const shouldHeal = isLegit
-        ? settings.combat.legitAutoHeal && hp < 65
-        : settings.combat.autoHeal && hp < 100;
+        ? settings.combat.legitAutoHeal && hp <= 65
+        : settings.combat.autoHeal && hp <= 95;
 
       if (!shouldHeal) {
         this.healLoopActive = false;
         return;
       }
 
-      // Lock other non-survival combat actions briefly while eating food
-      this.lockAction(70);
-      this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+      this.performSafeHeal();
 
-      let delay = 160;
+      const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
+      const jitter = Math.floor((Math.random() - 0.5) * 36);
+      let nextDelay = cfgDelay + jitter;
       if (isLegit) {
-        delay = Math.floor(85 + Math.random() * 80);
-      } else if (hp < 36) {
-        delay = 45;
-      } else if (hp < 74) {
-        delay = 65;
-      } else if (hp < 90) {
-        delay = 115;
+        nextDelay = Math.floor(150 + Math.random() * 90);
+      } else if (hp < 40) {
+        nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
+      } else if (hp < 75) {
+        nextDelay = Math.max(125, cfgDelay - 10) + Math.floor(Math.random() * 28);
+      } else {
+        nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
       }
-      setTimeout(step, delay);
+      setTimeout(step, Math.max(95, nextDelay));
     };
-    step();
+
+    setTimeout(step, initialDelay);
   }
 
   /**
@@ -224,30 +261,39 @@ export class CombatEngine {
     this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap));
 
     // =========================================================================
-    // PRIORITY 1: SURVIVAL (Anti-Sync & AutoHeal) — always takes precedence
+    // PRIORITY 1: SURVIVAL (Anti-Sync & AutoHeal) — Anti-Clown spaced timing
     // =========================================================================
     if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
       this.state.flags.antiSyncCooldown = true;
-      this.lockAction(95);
-      this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-      if (hp <= 40) {
-        this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
-      }
+      this.lockAction(120);
+      // Space emergency heals (never 0ms double-eat, which triggers instant Clown Hat)
+      const firstDelay = settings.combat.antiClownHeal ? Math.floor(90 + Math.random() * 25) : 35;
+      setTimeout(() => {
+        if (!this.state.player.alive || this.state.player.health > 85) return;
+        this.performSafeHeal();
+        if (this.state.player.health <= 45) {
+          setTimeout(() => {
+            if (this.state.player.alive && this.state.player.health <= 70) {
+              this.performSafeHeal();
+            }
+          }, Math.floor(145 + Math.random() * 30));
+        }
+      }, firstDelay);
       this.notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
       setTimeout(() => {
         this.state.flags.antiSyncCooldown = false;
-      }, 240);
-      return; // Exclusive: do not run any other combat action on this tick
+      }, 420);
+      return;
     }
 
     if (isLegit) {
-      if (settings.combat.legitAutoHeal && hp < 65) {
+      if (settings.combat.legitAutoHeal && hp <= 65) {
         this.startHealLoop();
       }
       return;
     }
 
-    if (settings.combat.autoHeal && hp < 100) {
+    if (settings.combat.autoHeal && hp <= 95) {
       this.startHealLoop();
     } else if (hp >= 100) {
       this.state.flags.healthWarned = false;

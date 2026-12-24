@@ -4,6 +4,17 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.3] - 2026-12-24
+
+### Fixed
+- **Anti-Clown AutoHeal**: Fixed AutoHeal triggering Sploop.io's Clown Hat easily by eliminating 0ms instant eats and robotic 45ms/65ms spam. Added **Anti-Clown Heal Guard** (enabled by default) with humanized reaction delays (`95–155ms`), `±20ms` jitter, and a rolling rate cap of **max 4 heals per ~1.05s**.
+- **Anti-Sync Double-Eat Clowning**: Replaced 0ms back-to-back double food eats with safe spaced emergency heals (`90–115ms`, then `145–175ms` if still `<= 45 HP`).
+
+### Added
+- **AutoHeal Delay (ms) Slider** (`95–260ms`, default `145ms`) and **Anti-Clown Heal Guard** toggle in the Combat tab.
+
+---
+
 ## [2.3.2] - 2026-12-24
 
 ### Fixed

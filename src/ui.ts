@@ -862,6 +862,7 @@ export class ThalorUI {
           <div class="th-section-title">Core Automation</div>
           <div class="th-grid">
             ${sw("Auto Heal", "combat.autoHeal")}
+            ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}
             ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
@@ -880,7 +881,14 @@ export class ThalorUI {
             ${sw("Auto Boost Chase", "combat.autoBoostChase")}
             ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
           </div>
-          <div class="th-row" style="margin-top:12px;" data-search="target priority">
+          <div class="th-row" style="margin-top:12px;" data-search="auto heal delay clown speed">
+            <span class="th-label">AutoHeal Delay (ms)</span>
+            <div class="th-range-wrap">
+              <input type="range" class="th-range" min="95" max="260" step="5" data-range="combat.autoHealDelay">
+              <span class="th-range-val" data-range-val="combat.autoHealDelay"></span>
+            </div>
+          </div>
+          <div class="th-row" style="margin-top:8px;" data-search="target priority">
             <span class="th-label">Target Priority</span>
             <select class="th-select" data-select="combat.targetPriority">
               <option value="nearest">Nearest Enemy</option>

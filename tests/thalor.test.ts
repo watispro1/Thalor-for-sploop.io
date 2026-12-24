@@ -113,7 +113,8 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(Array.from(sent[0]!)).toEqual([ClientPacket.HAT, Hats.BERSERKER]);
     expect(Array.from(sent[1]!)).toEqual([ClientPacket.HAT, Hats.BERSERKER]);
 
-    // AutoHeal loop fires FOOD immediately when HP drops below 100
+    // AutoHeal must NOT eat at 0ms (prevents Clown Hat), and MUST eat after humanized reaction delay
+    vi.useFakeTimers();
     sent.length = 0;
     state.player.alive = true;
     state.player.health = 60;
@@ -124,8 +125,11 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       notify: () => {},
     });
     combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(false);
+    vi.advanceTimersByTime(220);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
     state.player.health = 100; // stop loop cleanly
+    vi.useRealTimers();
 
     // Insta-placing works on balanced and rage presets too
     for (const preset of ["balanced", "rage"] as const) {
@@ -354,9 +358,9 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     };
 
     combat.tick();
-    // Anti-Sync MUST win exclusively — no TRAP (7), SPIKE (4), or TURRET (10) placed on the same tick
+    // Anti-Sync MUST win exclusively — no TRAP (7), SPIKE (4), TURRET (10), or 0ms instant double-eat
     const placedSlots = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM).map((p) => p[1]);
-    expect(placedSlots.every((s) => s === ItemType.FOOD)).toBe(true);
+    expect(placedSlots.length).toBe(0);
 
     // Yield to manual LMB: with full HP and LMB held, Auto Placer / Turret must not hijack weapon
     sent.length = 0;

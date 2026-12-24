@@ -10,6 +10,8 @@ export interface ThalorSettings {
   keybinds: Record<string, string>;
   combat: {
     autoHeal: boolean;
+    antiClownHeal: boolean;
+    autoHealDelay: number;
     antiSync: boolean;
     autoBreakTrap: boolean;
     antiTrapRing: boolean;
@@ -135,6 +137,8 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
   },
   combat: {
     autoHeal: true,
+    antiClownHeal: true,
+    autoHealDelay: 145,
     antiSync: true,
     autoBreakTrap: false,
     antiTrapRing: true,

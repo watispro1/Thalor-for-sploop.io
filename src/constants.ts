@@ -1,4 +1,4 @@
-export const VERSION = "2.3.2";
+export const VERSION = "2.3.3";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.3.3",
+    date: "2026-12-24",
+    changes: [
+      "Fixed AutoHeal clowning easily: added Anti-Clown Heal Guard (on by default) with humanized reaction delay (never 0ms), jittered spacing (±20ms), and a rolling cap of max 4 heals per ~1.05s",
+      "Fixed Anti-Sync instant double-eat clowning by spacing emergency heals safely (90-115ms then 145-175ms)",
+      "Added AutoHeal Delay (ms) slider (95-260ms, default 145ms) and Anti-Clown Heal Guard toggle in Combat",
+    ],
+  },
   {
     version: "2.3.2",
     date: "2026-12-24",
