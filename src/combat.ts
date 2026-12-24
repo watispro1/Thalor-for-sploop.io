@@ -613,9 +613,8 @@ export class CombatEngine {
       const needsForce = !this.holdingAttack || needsWeapon;
       this.lastTrapSwingAt = now;
       if (needsForce) {
+        // selectSlot() now sends both SELECT_BY_ID and SELECT_ITEM([0, slot])
         this.protocol.selectSlot(breakSlot, true);
-        // Also send SELECT_ITEM(slot) when starting/recovering so native slot state always matches
-        this.protocol.sendRawBytes([0 /* SELECT_ITEM */, breakSlot]);
       }
       this.protocol.attack(breakAngle);
       this.holdingAttack = true;

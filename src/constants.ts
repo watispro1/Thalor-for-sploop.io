@@ -1,4 +1,4 @@
-export const VERSION = "2.7.1";
+export const VERSION = "2.7.2";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.7.2",
+    date: "2026-12-24",
+    changes: [
+      "Root-cause fix for trap/spike staying in your hand during fights: selectSlot() now matches Dsync Client and sends BOTH SELECT_BY_ID ([2, itemId]) AND SELECT_ITEM ([0, slotIndex]) when restoring primary or secondary weapons",
+      "Removed redundant extra SELECT_ITEM send from Trap Escape since selectSlot() now guarantees both packets",
+    ],
+  },
   {
     version: "2.7.1",
     date: "2026-12-24",

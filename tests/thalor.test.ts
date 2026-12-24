@@ -564,17 +564,19 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     state.itemBar.secondary = 4; // Musket
     state.mouse.angle = 0;
 
-    // With PRIMARY as main weapon, placing SPIKE at angle 1.2 restores PRIMARY and re-syncs ANGLE
+    // With PRIMARY as main weapon, placing SPIKE at angle 1.2 sends BOTH SELECT_BY_ID(17) and SELECT_ITEM(0), then re-syncs ANGLE
     state.mainWeapon = ItemType.PRIMARY;
     adapter.place(ItemType.SPIKE, 1.2);
-    expect(Array.from(sent[sent.length - 2]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+    expect(Array.from(sent[sent.length - 3]!)).toEqual([ClientPacket.SELECT_BY_ID, 17]);
+    expect(Array.from(sent[sent.length - 2]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
     expect(sent[sent.length - 1]![0]).toBe(ClientPacket.ANGLE);
 
-    // With SECONDARY as main weapon, placing SPIKE restores SECONDARY
+    // With SECONDARY as main weapon, placing SPIKE sends BOTH SELECT_BY_ID(4) and SELECT_ITEM(1)
     sent.length = 0;
     state.mainWeapon = ItemType.SECONDARY;
     adapter.place(ItemType.SPIKE, 0);
-    expect(Array.from(sent[sent.length - 1]!)).toEqual([ClientPacket.SELECT_BY_ID, 4]);
+    expect(Array.from(sent[sent.length - 2]!)).toEqual([ClientPacket.SELECT_BY_ID, 4]);
+    expect(Array.from(sent[sent.length - 1]!)).toEqual([ClientPacket.SELECT_ITEM, ItemType.SECONDARY]);
   });
 
   it("v2.4.0: Anti-Boost traps rushing enemies, AutoReplace matches type, AutoBreak ignores Bow/Musket", () => {

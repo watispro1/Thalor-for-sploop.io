@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.7.1
+// @version      2.7.2
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.7.1";
+  var VERSION = "2.7.2";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.7.2",
+      date: "2026-12-24",
+      changes: [
+        "Root-cause fix for trap/spike staying in your hand during fights: selectSlot() now matches Dsync Client and sends BOTH SELECT_BY_ID ([2, itemId]) AND SELECT_ITEM ([0, slotIndex]) when restoring primary or secondary weapons",
+        "Removed redundant extra SELECT_ITEM send from Trap Escape since selectSlot() now guarantees both packets"
+      ]
+    },
     {
       version: "2.7.1",
       date: "2026-12-24",
@@ -4233,12 +4241,14 @@
       if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
+        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
         this.state.player.weapon = this.state.itemBar.primary;
         return;
       }
       if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
+        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.SECONDARY]);
         this.state.player.weapon = this.state.itemBar.secondary;
         return;
       }
@@ -5153,7 +5163,6 @@
         this.lastTrapSwingAt = now;
         if (needsForce) {
           this.protocol.selectSlot(breakSlot, true);
-          this.protocol.sendRawBytes([0, breakSlot]);
         }
         this.protocol.attack(breakAngle);
         this.holdingAttack = true;
