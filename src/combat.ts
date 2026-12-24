@@ -428,14 +428,16 @@ export class CombatEngine {
     if (!canAutoBreak) return; // still suppress all auto-placing while trapped
     const session = this.trapSession;
 
-    // Defensive trap toward a close enemy: max 2 per trap, ONLY if there is actually room.
-    // Never retries into a blocked spot.
+    // Defensive trap toward a close enemy: max 2 per trap, ONLY if no lethal spike,
+    // HP >= 45, we've already started breaking (260ms), and there is actually room.
     if (
       settings.combat.antiTrapRing &&
+      !lethalSpike &&
       enemy &&
       nearDist < 200 &&
       session.ringPlaced < CombatEngine.TRAP_RING_MAX &&
-      now - session.lastRingAt >= 450 &&
+      now - session.startedAt >= 260 &&
+      now - session.lastRingAt >= 480 &&
       this.state.player.health >= 45
     ) {
       session.lastRingAt = now;
@@ -449,20 +451,32 @@ export class CombatEngine {
       }
     }
 
-    // Let the player aim manually while they hold LMB / Fast Break (Demolist + heals keep running)
+    const breakSlot = this.getBreakSlot();
+    const breakId = breakSlot === ItemType.SECONDARY ? this.state.itemBar.secondary : this.state.itemBar.primary;
+
+    // If the player is holding LMB / Fast Break, let them aim manually — BUT still pull them
+    // off a trap/spike/food onto their break weapon so they don't keep holding a buildable.
     if (this.state.keysDown.lmb || this.state.flags.fastBreaking) {
+      if (this.state.player.weapon !== breakId) {
+        this.protocol.selectSlot(breakSlot, true);
+      }
       this.holdingAttack = false;
       return;
     }
 
-    // Hold the break weapon and keep the attack held so the weapon swings at its full speed.
+    // Force-select break weapon whenever not confirmed held or when (re-)starting a swing.
     // Re-sent every tick so the angle tracks the target and heals (which release attack) don't stop it.
     const target = lethalSpike || trap;
     const breakAngle = origin.angleTo(target);
-    if (now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS || !this.holdingAttack) {
-      const needsForce = !this.holdingAttack;
+    const needsWeapon = this.state.player.weapon !== breakId;
+    if (now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
+      const needsForce = !this.holdingAttack || needsWeapon;
       this.lastTrapSwingAt = now;
-      this.protocol.selectSlot(this.getBreakSlot(), needsForce);
+      if (needsForce) {
+        this.protocol.selectSlot(breakSlot, true);
+        // Also send SELECT_ITEM(slot) when starting/recovering so native slot state always matches
+        this.protocol.sendRawBytes([0 /* SELECT_ITEM */, breakSlot]);
+      }
       this.protocol.attack(breakAngle);
       this.holdingAttack = true;
     } else {
@@ -816,10 +830,17 @@ export class CombatEngine {
 
   startMacro(id: string, action: () => void, getIntervalMs: () => number): void {
     if (this.activeMacros.has(id)) return;
-    action();
+    const runIfAllowed = () => {
+      // While trapped, suppress placement macros (spike/trap/wall/etc.) so they never pull you off your break weapon
+      if (this.isTrapped() && id !== "heal" && this.getSettings().combat.autoBreakTrap && !this.getSettings().combat.legitMode) {
+        return;
+      }
+      action();
+    };
+    runIfAllowed();
     const timer = setInterval(() => {
       if (!this.activeMacros.has(id)) return;
-      action();
+      runIfAllowed();
     }, Math.max(16, getIntervalMs()));
     this.activeMacros.set(id, timer);
   }

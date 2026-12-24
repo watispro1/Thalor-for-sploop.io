@@ -1,4 +1,4 @@
-export const VERSION = "2.4.2";
+export const VERSION = "2.4.3";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.3",
+    date: "2026-12-24",
+    changes: [
+      "Fixed getting stuck holding a trap or spike inside an enemy trap: selecting any non-weapon slot (food/wall/spike/trap) now clears the cached weapon ID so Thalor immediately knows to switch back to primary/Hammer",
+      "Trap Escape now pulls you off a trap/spike onto your break weapon even while holding LMB, and sends both SELECT_BY_ID and SELECT_ITEM when starting/recovering so native slot state stays synced",
+      "Placement macros (spike, trap, wall, windmill, platform, turret, spawn) automatically pause while trapped so holding V/F never interrupts breaking out (heal macro Q still works)",
+      "Anti-Trap Ring now waits 260ms after entering a trap and skips completely when a lethal enemy spike is nearby so breaking out always comes first",
+    ],
+  },
   {
     version: "2.4.2",
     date: "2026-12-24",

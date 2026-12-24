@@ -4,6 +4,16 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.3] - 2026-12-24
+
+### Fixed
+- **Stuck holding trap/spike in enemy trap**: `selectSlot()` and `observeOutgoingRaw()` now clear `state.player.weapon = -1` whenever a non-weapon slot (food, wall, spike, trap, etc.) is selected, so Trap Escape immediately detects you aren't holding a weapon and swaps back to primary/Hammer.
+- **Force-switch even while holding LMB**: Trap Escape now pulls you off a trap/spike onto your break weapon even while LMB is held, and sends both `SELECT_BY_ID` and `SELECT_ITEM` when starting or recovering so native slot state stays in sync.
+- **Placement macros paused while trapped**: Holding `V`, `F`, `E`, `N`, `H`, `R`, or `P` when stepping into a trap no longer interrupts Auto Break (the `Q` heal macro still works normally).
+- **Anti-Trap Ring priority**: Waits `260ms` after entering a trap and skips completely if a lethal enemy spike is nearby.
+
+---
+
 ## [2.4.2] - 2026-12-24
 
 ### Added

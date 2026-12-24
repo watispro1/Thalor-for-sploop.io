@@ -408,6 +408,9 @@ export class SploopProtocolAdapter {
         } else if (op === ClientPacket.SELECT_ITEM) {
           if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
             this.state.mainWeapon = val;
+          } else {
+            // Non-weapon slot selected (food/wall/spike/trap/etc.) — clear cached weapon ID
+            this.state.player.weapon = -1;
           }
         } else if (op === ClientPacket.MOVE) {
           this.multiboxHooks.onMove?.(val);
@@ -570,6 +573,7 @@ export class SploopProtocolAdapter {
       this.state.player.weapon = this.state.itemBar.secondary;
       return;
     }
+    this.state.player.weapon = -1;
     this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
   }
 

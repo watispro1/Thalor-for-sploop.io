@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.2
+// @version      2.4.3
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,20 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.2";
+  var VERSION = "2.4.3";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.3",
+      date: "2026-12-24",
+      changes: [
+        "Fixed getting stuck holding a trap or spike inside an enemy trap: selecting any non-weapon slot (food/wall/spike/trap) now clears the cached weapon ID so Thalor immediately knows to switch back to primary/Hammer",
+        "Trap Escape now pulls you off a trap/spike onto your break weapon even while holding LMB, and sends both SELECT_BY_ID and SELECT_ITEM when starting/recovering so native slot state stays synced",
+        "Placement macros (spike, trap, wall, windmill, platform, turret, spawn) automatically pause while trapped so holding V/F never interrupts breaking out (heal macro Q still works)",
+        "Anti-Trap Ring now waits 260ms after entering a trap and skips completely when a lethal enemy spike is nearby so breaking out always comes first"
+      ]
+    },
     {
       version: "2.4.2",
       date: "2026-12-24",
@@ -3998,6 +4008,8 @@
           } else if (op === ClientPacket.SELECT_ITEM) {
             if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
               this.state.mainWeapon = val;
+            } else {
+              this.state.player.weapon = -1;
             }
           } else if (op === ClientPacket.MOVE) {
             this.multiboxHooks.onMove?.(val);
@@ -4143,6 +4155,7 @@
         this.state.player.weapon = this.state.itemBar.secondary;
         return;
       }
+      this.state.player.weapon = -1;
       this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
     }
     restoreWeapon(force = true) {
@@ -4895,7 +4908,7 @@
       }
       if (!canAutoBreak) return;
       const session = this.trapSession;
-      if (settings.combat.antiTrapRing && enemy && nearDist < 200 && session.ringPlaced < _CombatEngine.TRAP_RING_MAX && now - session.lastRingAt >= 450 && this.state.player.health >= 45) {
+      if (settings.combat.antiTrapRing && !lethalSpike && enemy && nearDist < 200 && session.ringPlaced < _CombatEngine.TRAP_RING_MAX && now - session.startedAt >= 260 && now - session.lastRingAt >= 480 && this.state.player.health >= 45) {
         session.lastRingAt = now;
         const angle = this.findFreePlacementAngle(origin, nearAngle, 0.75);
         if (angle === null) {
@@ -4906,16 +4919,25 @@
           this.holdingAttack = false;
         }
       }
+      const breakSlot = this.getBreakSlot();
+      const breakId = breakSlot === ItemType.SECONDARY ? this.state.itemBar.secondary : this.state.itemBar.primary;
       if (this.state.keysDown.lmb || this.state.flags.fastBreaking) {
+        if (this.state.player.weapon !== breakId) {
+          this.protocol.selectSlot(breakSlot, true);
+        }
         this.holdingAttack = false;
         return;
       }
       const target = lethalSpike || trap;
       const breakAngle = origin.angleTo(target);
-      if (now - this.lastTrapSwingAt >= _CombatEngine.TRAP_SWING_MS || !this.holdingAttack) {
-        const needsForce = !this.holdingAttack;
+      const needsWeapon = this.state.player.weapon !== breakId;
+      if (now - this.lastTrapSwingAt >= _CombatEngine.TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
+        const needsForce = !this.holdingAttack || needsWeapon;
         this.lastTrapSwingAt = now;
-        this.protocol.selectSlot(this.getBreakSlot(), needsForce);
+        if (needsForce) {
+          this.protocol.selectSlot(breakSlot, true);
+          this.protocol.sendRawBytes([0, breakSlot]);
+        }
         this.protocol.attack(breakAngle);
         this.holdingAttack = true;
       } else {
@@ -5176,10 +5198,16 @@
     }
     startMacro(id, action, getIntervalMs) {
       if (this.activeMacros.has(id)) return;
-      action();
+      const runIfAllowed = () => {
+        if (this.isTrapped() && id !== "heal" && this.getSettings().combat.autoBreakTrap && !this.getSettings().combat.legitMode) {
+          return;
+        }
+        action();
+      };
+      runIfAllowed();
       const timer = setInterval(() => {
         if (!this.activeMacros.has(id)) return;
-        action();
+        runIfAllowed();
       }, Math.max(16, getIntervalMs()));
       this.activeMacros.set(id, timer);
     }
