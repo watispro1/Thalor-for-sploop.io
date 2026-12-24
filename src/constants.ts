@@ -16,8 +16,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       "Added Auto Updater: checks GitHub on startup + manual Check button + in-menu Update Available banner with 1-click install",
       "Added Multibox (BETA): zero-server BroadcastChannel sync across Sploop.io tabs with Master/Slave roles, Follow Master Position, Movement/Aim/Attack/Placement/Hat/Chat sync, live peer counter, and Test Sync Ping",
       "Added Combat features: Auto Jungle on Low HP, Auto Boost Chase, Auto Turret, Anti-Fireball, and Spike Circle (360° Cage) hotkey",
-      "Added Visuals features: Keystrokes HUD (WASD + LMB/RMB), Coordinates & Biome HUD, Damage Vignette flash, Smooth Camera Zoom (+ Reverse Zoom), Radar Size & Range sliders, and 2 new themes (Midnight Sakura, Arctic Frost)",
-      "Added Misc features: Auto Upgrade Path (Katana+Musket, Naginata+Musket, Stick+Shield), Auto Spawn Delay slider, Anti-AFK, Streamer/Privacy Mode, Hide Game Chat, and new chat commands (!multibox, !update, !coords, !zoom)",
+      "Added Visuals features: Keystrokes HUD (WASD + LMB/RMB), accurate Sploop.io Coordinates & Biome HUD (snow/plains/river/desert), color-coded FPS & Ping, Damage Vignette flash, Smooth Camera Zoom (+ Reverse Zoom), Radar Size & Range sliders, Reset HUD Positions button, and 2 new themes (Midnight Sakura, Arctic Frost)",
+      "Added Misc features: Auto Upgrade Path (Katana+Musket, Naginata+Musket, Stick+Shield), Auto Spawn Delay slider, Anti-AFK, Streamer/Privacy Mode, Hide Game Chat, exact KILL_UPDATE/KILLED name parsing, and lowercase // & ! chat commands (//multibox, //update, //coords, //zoom, //preset, //theme, //debug, //help)",
     ],
   },
   {

@@ -128,111 +128,96 @@ function bootstrap(): void {
     }
   }, 10000);
 
-  // 6. Register Chat Commands via sploop.io-api's CommandRouter
-  api.commands.register({
-    name: "preset",
-    permission: "self",
-    description: "Switch preset (balanced | rage | legit)",
-    handler: ([name]) => {
-      if (name === "balanced" || name === "rage" || name === "legit") {
-        applyPreset(settings, name as PresetName);
-        persist();
-        ui.syncAllUi();
-        notify("info", "Preset", `Switched to ${name} via chat command.`, 2500);
-      }
-    },
-  });
-
-  api.commands.register({
-    name: "theme",
-    permission: "self",
-    description: "Switch theme",
-    handler: ([name]) => {
-      if (name && name in THEMES) {
-        settings.visuals.theme = name;
-        persist();
-        ui.applyTheme();
-        ui.syncAllUi();
-        notify("info", "Theme", `Theme changed to ${THEMES[name]!.name}.`, 2500);
-      }
-    },
-  });
-
-  api.commands.register({
-    name: "multibox",
-    permission: "self",
-    description: "Control multibox (master | slave | off)",
-    handler: ([arg]) => {
-      if (arg === "off") {
-        settings.multibox.enabled = false;
-      } else if (arg === "master" || arg === "slave") {
-        settings.multibox.enabled = true;
-        settings.multibox.role = arg;
-      }
-      persist();
-      multibox.syncChannel();
-      ui.syncAllUi();
-      notify("info", "Multibox (BETA)", settings.multibox.enabled ? `Active as ${settings.multibox.role}` : "Disabled", 2500);
-    },
-  });
-
-  api.commands.register({
-    name: "update",
-    permission: "self",
-    description: "Check GitHub for Thalor updates",
-    handler: () => {
-      void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
-    },
-  });
-
-  api.commands.register({
-    name: "coords",
-    permission: "self",
-    description: "Show current coordinates & biome",
-    handler: () => {
-      const b = getBiomeName(state.player.y);
-      notify("info", "Location", `X: ${Math.round(state.player.x)}, Y: ${Math.round(state.player.y)} (${b})`, 3000);
-    },
-  });
-
-  api.commands.register({
-    name: "zoom",
-    permission: "self",
-    description: "Set or reset camera zoom",
-    handler: ([val]) => {
-      if (!val || val === "reset") {
-        state.zoom.target = 1;
-      } else {
-        const n = parseFloat(val);
-        if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
-      }
-      notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2000);
-    },
-  });
-
-  api.commands.register({
-    name: "debug",
-    permission: "self",
-    description: "Toggle modder debug overlays",
-    handler: () => {
-      const next = !settings.debug.showHitboxes;
-      settings.debug.showHitboxes = next;
-      settings.debug.showRangeRings = next;
-      settings.debug.showEntityLabels = next;
-      settings.debug.showVelocityVectors = next;
+  // 6. Register Chat Commands via sploop.io-api's CommandRouter (supports both ! and lowercase // prefixes)
+  const runPresetCmd = (raw?: string) => {
+    const name = raw?.toLowerCase();
+    if (name === "balanced" || name === "rage" || name === "legit") {
+      applyPreset(settings, name as PresetName);
       persist();
       ui.syncAllUi();
-      notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
-    },
-  });
+      notify("info", "Preset", `Switched to ${name} via chat command.`, 2500);
+    }
+  };
+  const runThemeCmd = (raw?: string) => {
+    const name = raw?.toLowerCase();
+    if (name && name in THEMES) {
+      settings.visuals.theme = name;
+      persist();
+      ui.applyTheme();
+      ui.syncAllUi();
+      notify("info", "Theme", `Theme changed to ${THEMES[name]!.name}.`, 2500);
+    }
+  };
+  const runMultiboxCmd = (raw?: string) => {
+    const arg = raw?.toLowerCase();
+    if (arg === "off") {
+      settings.multibox.enabled = false;
+    } else if (arg === "master" || arg === "slave") {
+      settings.multibox.enabled = true;
+      settings.multibox.role = arg;
+    }
+    persist();
+    multibox.syncChannel();
+    ui.syncAllUi();
+    notify("info", "Multibox (BETA)", settings.multibox.enabled ? `Active as ${settings.multibox.role}` : "Disabled", 2500);
+  };
+  const runUpdateCmd = () => {
+    void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
+  };
+  const runCoordsCmd = () => {
+    const b = getBiomeName(state.player.y);
+    notify("info", "Location", `x: ${Math.round(state.player.x)}, y: ${Math.round(state.player.y)} (${b})`, 3000);
+  };
+  const runZoomCmd = (raw?: string) => {
+    const val = raw?.toLowerCase();
+    if (!val || val === "reset") {
+      state.zoom.target = 1;
+    } else {
+      const n = parseFloat(val);
+      if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
+    }
+    notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2000);
+  };
+  const runDebugCmd = () => {
+    const next = !settings.debug.showHitboxes;
+    settings.debug.showHitboxes = next;
+    settings.debug.showRangeRings = next;
+    settings.debug.showEntityLabels = next;
+    settings.debug.showVelocityVectors = next;
+    persist();
+    ui.syncAllUi();
+    notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
+  };
+  const runHelpCmd = () => {
+    notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug", 4500);
+  };
 
-  api.commands.register({
-    name: "help",
-    permission: "self",
-    description: "List Thalor chat commands",
-    handler: () => {
-      notify("info", "Thalor Commands", "!preset | !theme | !multibox | !update | !coords | !zoom | !debug", 4500);
-    },
+  api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
+  api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
+  api.commands.register({ name: "multibox", permission: "self", description: "Control multibox", handler: ([a]) => runMultiboxCmd(a) });
+  api.commands.register({ name: "update", permission: "self", description: "Check updates", handler: () => runUpdateCmd() });
+  api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
+  api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
+  api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
+  api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
+
+  // Also support lowercase // prefix commands in chat (e.g. //preset rage, //coords)
+  api.events.on("chat:message", (msg) => {
+    if (!msg || typeof msg !== "object" || !("text" in msg)) return;
+    const m = msg as { senderId?: number; text?: string };
+    if (m.senderId !== state.player.id || typeof m.text !== "string") return;
+    const trimmed = m.text.trim();
+    if (!trimmed.startsWith("//")) return;
+    const [cmdRaw, ...args] = trimmed.slice(2).trim().split(/\s+/);
+    const cmd = (cmdRaw || "").toLowerCase();
+    if (cmd === "preset") runPresetCmd(args[0]);
+    else if (cmd === "theme") runThemeCmd(args[0]);
+    else if (cmd === "multibox") runMultiboxCmd(args[0]);
+    else if (cmd === "update") runUpdateCmd();
+    else if (cmd === "coords") runCoordsCmd();
+    else if (cmd === "zoom") runZoomCmd(args[0]);
+    else if (cmd === "debug") runDebugCmd();
+    else if (cmd === "help") runHelpCmd();
   });
 
   // 7. Start sploop.io-api at document-start

@@ -2520,8 +2520,8 @@
         "Added Auto Updater: checks GitHub on startup + manual Check button + in-menu Update Available banner with 1-click install",
         "Added Multibox (BETA): zero-server BroadcastChannel sync across Sploop.io tabs with Master/Slave roles, Follow Master Position, Movement/Aim/Attack/Placement/Hat/Chat sync, live peer counter, and Test Sync Ping",
         "Added Combat features: Auto Jungle on Low HP, Auto Boost Chase, Auto Turret, Anti-Fireball, and Spike Circle (360\xB0 Cage) hotkey",
-        "Added Visuals features: Keystrokes HUD (WASD + LMB/RMB), Coordinates & Biome HUD, Damage Vignette flash, Smooth Camera Zoom (+ Reverse Zoom), Radar Size & Range sliders, and 2 new themes (Midnight Sakura, Arctic Frost)",
-        "Added Misc features: Auto Upgrade Path (Katana+Musket, Naginata+Musket, Stick+Shield), Auto Spawn Delay slider, Anti-AFK, Streamer/Privacy Mode, Hide Game Chat, and new chat commands (!multibox, !update, !coords, !zoom)"
+        "Added Visuals features: Keystrokes HUD (WASD + LMB/RMB), accurate Sploop.io Coordinates & Biome HUD (snow/plains/river/desert), color-coded FPS & Ping, Damage Vignette flash, Smooth Camera Zoom (+ Reverse Zoom), Radar Size & Range sliders, Reset HUD Positions button, and 2 new themes (Midnight Sakura, Arctic Frost)",
+        "Added Misc features: Auto Upgrade Path (Katana+Musket, Naginata+Musket, Stick+Shield), Auto Spawn Delay slider, Anti-AFK, Streamer/Privacy Mode, Hide Game Chat, exact KILL_UPDATE/KILLED name parsing, and lowercase // & ! chat commands (//multibox, //update, //coords, //zoom, //preset, //theme, //debug, //help)"
       ]
     },
     {
@@ -2751,6 +2751,7 @@
         shotSyncCooldown: false,
         healCooldown: false,
         antiSyncCooldown: false,
+        antiTrapRingCooldown: false,
         autoPlacerCooldown: false,
         autoTurretCooldown: false,
         antiFireballCooldown: false,
@@ -2761,8 +2762,8 @@
         ppsWarned: false,
         damageFlashUntil: 0,
         lastInputTime: Date.now(),
-        lastMoveX: 0,
-        lastMoveY: 0,
+        lastMoveX: -1,
+        lastMoveY: -1,
         lastTickTime: performance.now()
       },
       packetLog: [],
@@ -2798,10 +2799,10 @@
     return raw.length > maxBytes ? `${hex} ...` : hex;
   }
   function getBiomeName(y) {
-    if (y >= 4550 && y <= 5450) return "River";
-    if (y < 2400) return "Snow";
-    if (y > 7600) return "Desert";
-    return "Plains";
+    if (y < 2e3) return "snow";
+    if (y > 8e3 && y < 9e3) return "river";
+    if (y >= 9e3) return "desert";
+    return "plains";
   }
   function recordOwnedWeapon(state, itemId) {
     if (typeof itemId !== "number" || itemId < 0) return;
@@ -3130,6 +3131,8 @@
           this.state.flags.inJungleRegen = false;
           this.state.flags.inBoostChase = false;
           this.state.flags.bedPlacedThisLife = false;
+          this.state.flags.lastMoveX = -1;
+          this.state.flags.lastMoveY = -1;
           if (settings.combat.equipLastHat && this.state.player.savedHat) {
             setTimeout(() => {
               if (this.state.player.alive) this.equipHat(this.state.player.savedHat, true);
@@ -3209,10 +3212,19 @@
           }
           break;
         }
+        case ServerPacket.KILL_UPDATE: {
+          if (isString && Array.isArray(jsonArr[1]) && typeof jsonArr[1][0] === "number") {
+            this.state.player.kills = Number(jsonArr[1][0]);
+          }
+          break;
+        }
         case ServerPacket.KILLED: {
-          this.state.player.kills++;
+          const rawVictim = isString && typeof jsonArr[1] === "string" ? jsonArr[1].replace(/^Killed\s+/i, "").trim() : "";
+          if (!rawVictim) {
+            this.state.player.kills++;
+          }
           if (settings.misc.killChat && !settings.combat.legitMode) {
-            const victimName = this.state.nearestEnemy?.name || "player";
+            const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
             const msg = (settings.misc.killMessage || "{KILL} down!").replace(/\{KILL\}/g, String(this.state.player.kills)).replace(/\{NAME\}/g, victimName);
             this.chat(msg);
           }
@@ -3383,7 +3395,7 @@
 
   // src/combat.ts
   function isInRiver(y) {
-    return y >= 4550 && y <= 5450;
+    return y > 8050 && y < 8950;
   }
   function predictTargetPosition(player, target, projectileSpeed = 28) {
     const origin = new Vec2(player.x, player.y);
@@ -3546,9 +3558,13 @@
               1800
             );
           }
-          if (settings.combat.antiTrapRing && enemy && nearDist < 220) {
+          if (settings.combat.antiTrapRing && enemy && nearDist < 220 && !this.state.flags.antiTrapRingCooldown) {
+            this.state.flags.antiTrapRingCooldown = true;
             this.protocol.place(ItemType.TRAP, nearAngle);
             this.protocol.place(ItemType.SPIKE, nearAngle + 0.55);
+            setTimeout(() => {
+              this.state.flags.antiTrapRingCooldown = false;
+            }, 160);
           }
           const breakSlot = !settings.combat.musketSync && hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY;
           this.protocol.selectSlot(breakSlot);
@@ -3619,22 +3635,27 @@
         }
       }
       if (settings.combat.autoMill && !this.state.flags.autoMillCooldown) {
-        const moved = Math.hypot(
-          this.state.player.x - this.state.flags.lastMoveX,
-          this.state.player.y - this.state.flags.lastMoveY
-        );
-        if (moved > 85) {
-          this.state.flags.autoMillCooldown = true;
-          const backAngle = Math.atan2(
-            this.state.flags.lastMoveY - this.state.player.y,
-            this.state.flags.lastMoveX - this.state.player.x
-          );
+        if (this.state.flags.lastMoveX < 0 || this.state.flags.lastMoveY < 0) {
           this.state.flags.lastMoveX = this.state.player.x;
           this.state.flags.lastMoveY = this.state.player.y;
-          this.protocol.place(ItemType.WINDMILL, backAngle);
-          setTimeout(() => {
-            this.state.flags.autoMillCooldown = false;
-          }, 350);
+        } else {
+          const moved = Math.hypot(
+            this.state.player.x - this.state.flags.lastMoveX,
+            this.state.player.y - this.state.flags.lastMoveY
+          );
+          if (moved > 85) {
+            this.state.flags.autoMillCooldown = true;
+            const backAngle = Math.atan2(
+              this.state.flags.lastMoveY - this.state.player.y,
+              this.state.flags.lastMoveX - this.state.player.x
+            );
+            this.state.flags.lastMoveX = this.state.player.x;
+            this.state.flags.lastMoveY = this.state.player.y;
+            this.protocol.place(ItemType.WINDMILL, backAngle);
+            setTimeout(() => {
+              this.state.flags.autoMillCooldown = false;
+            }, 350);
+          }
         }
       }
       if (settings.misc.autoChat && !this.state.flags.autoChatCooldown) {
@@ -4816,7 +4837,7 @@
         <span id="th-kills">Kills: 0</span>
         <span id="th-hat-cur">Hat: None</span>
       </div>
-      <div class="th-hud-coords" id="th-coords">X: 0 Y: 0 &bull; Plains</div>
+      <div class="th-hud-coords" id="th-coords">spawn to track coords</div>
       <div class="th-hat-cd-wrap">
         <div class="th-hat-cd-lbl"><span>Hat Cooldown</span><span id="th-hat-cd-txt">READY</span></div>
         <div class="th-hat-cd-bg"><div class="th-hat-cd-fill" id="th-hat-cd-bar"></div></div>
@@ -5065,6 +5086,9 @@
             ${sw("Predictive Lead Dot", "visuals.leadIndicator")}
             ${sw("Custom Crosshair", "visuals.customCrosshair")}
           </div>
+          <div style="margin-top:10px;">
+            <button class="th-btn secondary" id="th-reset-hud-btn">Reset HUD Positions</button>
+          </div>
         </div>
         <div class="th-section">
           <div class="th-section-title">Camera &amp; Radar</div>
@@ -5178,7 +5202,7 @@
       return `
       <div class="th-page" data-page="misc">
         <h2>Misc</h2>
-        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, chat commands (!preset, !theme, !debug, !multibox, !update, !coords, !zoom), and backup.</div>
+        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, lowercase chat commands (//preset, //theme, //debug, //multibox, //update, //coords, //zoom, //help), and backup.</div>
         <div class="th-section">
           <div class="th-section-title">Auto Updater</div>
           <div class="th-grid">
@@ -5433,6 +5457,22 @@
           this.persistSettings();
         });
       });
+      root.querySelector("#th-reset-hud-btn")?.addEventListener("click", () => {
+        const s = this.getSettings();
+        s.visuals.hudPos = { x: 14, y: 14 };
+        s.visuals.targetPos = { x: null, y: null };
+        if (this.statusHud) {
+          this.statusHud.style.left = "14px";
+          this.statusHud.style.top = "14px";
+        }
+        if (this.targetHud) {
+          this.targetHud.style.left = "50%";
+          this.targetHud.style.top = "14px";
+          this.targetHud.style.transform = "translateX(-50%)";
+        }
+        this.persistSettings();
+        this.notify("info", "HUD Reset", "Restored default HUD positions.", 2e3);
+      });
       root.querySelector("#th-mb-ping-btn")?.addEventListener("click", () => this.multibox.sendTestPing());
       root.querySelector("#th-check-update-btn")?.addEventListener("click", async () => {
         const txt = this.$("#th-update-status-txt");
@@ -5559,17 +5599,29 @@
         const el = this.$(sel);
         if (el) el.textContent = txt;
       };
-      setText("#th-fps", `FPS: ${this.state.stats.fps}`);
+      const fpsEl = this.$("#th-fps");
+      if (fpsEl) {
+        fpsEl.textContent = `FPS: ${this.state.stats.fps}`;
+        fpsEl.style.color = this.state.stats.fps >= 50 ? "#4ade80" : this.state.stats.fps >= 30 ? "#f59e0b" : "#ef4444";
+      }
+      const pingEl = this.$("#th-ping");
+      if (pingEl) {
+        pingEl.textContent = `Ping: ${this.state.stats.ping}ms`;
+        pingEl.style.color = this.state.stats.ping < 60 ? "#4ade80" : this.state.stats.ping < 130 ? "#f59e0b" : "#ef4444";
+      }
       setText("#th-cps", `CPS: ${cps}`);
       setText("#th-pps", `PPS: ${pps}`);
-      setText("#th-ping", `Ping: ${this.state.stats.ping}ms`);
       setText("#th-kills", `Kills: ${this.state.player.kills}`);
       setText("#th-hat-cur", `Hat: ${HAT_NAMES[this.state.player.currentHat] || "None"}`);
       if (settings.visuals.coordsHud) {
-        const biome = getBiomeName(this.state.player.y);
-        const zoomStr = settings.visuals.smoothZoom ? ` \u2022 ${Math.round(this.state.zoom.current * 100)}%` : "";
-        const coordTxt = settings.misc.streamerMode ? `Biome: ${biome}${zoomStr}` : `X:${Math.round(this.state.player.x)} Y:${Math.round(this.state.player.y)} \u2022 ${biome}${zoomStr}`;
-        setText("#th-coords", coordTxt);
+        if (!this.state.player.alive) {
+          setText("#th-coords", "spawn to track coords");
+        } else {
+          const biome = getBiomeName(this.state.player.y);
+          const zoomStr = settings.visuals.smoothZoom ? ` \u2022 ${Math.round(this.state.zoom.current * 100)}%` : "";
+          const coordTxt = settings.misc.streamerMode ? `biome: ${biome}${zoomStr}` : `x: ${Math.round(this.state.player.x)}  y: ${Math.round(this.state.player.y)} \u2022 ${biome}${zoomStr}`;
+          setText("#th-coords", coordTxt);
+        }
       }
       const modeEl = this.$("#th-hud-mode");
       if (modeEl) {
@@ -5838,103 +5890,92 @@
         protocol.sendAngle(state.mouse.angle + (Math.random() - 0.5) * 0.25);
       }
     }, 1e4);
-    api.commands.register({
-      name: "preset",
-      permission: "self",
-      description: "Switch preset (balanced | rage | legit)",
-      handler: ([name]) => {
-        if (name === "balanced" || name === "rage" || name === "legit") {
-          applyPreset(settings, name);
-          persist();
-          ui.syncAllUi();
-          notify("info", "Preset", `Switched to ${name} via chat command.`, 2500);
-        }
-      }
-    });
-    api.commands.register({
-      name: "theme",
-      permission: "self",
-      description: "Switch theme",
-      handler: ([name]) => {
-        if (name && name in THEMES) {
-          settings.visuals.theme = name;
-          persist();
-          ui.applyTheme();
-          ui.syncAllUi();
-          notify("info", "Theme", `Theme changed to ${THEMES[name].name}.`, 2500);
-        }
-      }
-    });
-    api.commands.register({
-      name: "multibox",
-      permission: "self",
-      description: "Control multibox (master | slave | off)",
-      handler: ([arg]) => {
-        if (arg === "off") {
-          settings.multibox.enabled = false;
-        } else if (arg === "master" || arg === "slave") {
-          settings.multibox.enabled = true;
-          settings.multibox.role = arg;
-        }
-        persist();
-        multibox.syncChannel();
-        ui.syncAllUi();
-        notify("info", "Multibox (BETA)", settings.multibox.enabled ? `Active as ${settings.multibox.role}` : "Disabled", 2500);
-      }
-    });
-    api.commands.register({
-      name: "update",
-      permission: "self",
-      description: "Check GitHub for Thalor updates",
-      handler: () => {
-        void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
-      }
-    });
-    api.commands.register({
-      name: "coords",
-      permission: "self",
-      description: "Show current coordinates & biome",
-      handler: () => {
-        const b = getBiomeName(state.player.y);
-        notify("info", "Location", `X: ${Math.round(state.player.x)}, Y: ${Math.round(state.player.y)} (${b})`, 3e3);
-      }
-    });
-    api.commands.register({
-      name: "zoom",
-      permission: "self",
-      description: "Set or reset camera zoom",
-      handler: ([val]) => {
-        if (!val || val === "reset") {
-          state.zoom.target = 1;
-        } else {
-          const n = parseFloat(val);
-          if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
-        }
-        notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2e3);
-      }
-    });
-    api.commands.register({
-      name: "debug",
-      permission: "self",
-      description: "Toggle modder debug overlays",
-      handler: () => {
-        const next = !settings.debug.showHitboxes;
-        settings.debug.showHitboxes = next;
-        settings.debug.showRangeRings = next;
-        settings.debug.showEntityLabels = next;
-        settings.debug.showVelocityVectors = next;
+    const runPresetCmd = (raw) => {
+      const name = raw?.toLowerCase();
+      if (name === "balanced" || name === "rage" || name === "legit") {
+        applyPreset(settings, name);
         persist();
         ui.syncAllUi();
-        notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
+        notify("info", "Preset", `Switched to ${name} via chat command.`, 2500);
       }
-    });
-    api.commands.register({
-      name: "help",
-      permission: "self",
-      description: "List Thalor chat commands",
-      handler: () => {
-        notify("info", "Thalor Commands", "!preset | !theme | !multibox | !update | !coords | !zoom | !debug", 4500);
+    };
+    const runThemeCmd = (raw) => {
+      const name = raw?.toLowerCase();
+      if (name && name in THEMES) {
+        settings.visuals.theme = name;
+        persist();
+        ui.applyTheme();
+        ui.syncAllUi();
+        notify("info", "Theme", `Theme changed to ${THEMES[name].name}.`, 2500);
       }
+    };
+    const runMultiboxCmd = (raw) => {
+      const arg = raw?.toLowerCase();
+      if (arg === "off") {
+        settings.multibox.enabled = false;
+      } else if (arg === "master" || arg === "slave") {
+        settings.multibox.enabled = true;
+        settings.multibox.role = arg;
+      }
+      persist();
+      multibox.syncChannel();
+      ui.syncAllUi();
+      notify("info", "Multibox (BETA)", settings.multibox.enabled ? `Active as ${settings.multibox.role}` : "Disabled", 2500);
+    };
+    const runUpdateCmd = () => {
+      void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
+    };
+    const runCoordsCmd = () => {
+      const b = getBiomeName(state.player.y);
+      notify("info", "Location", `x: ${Math.round(state.player.x)}, y: ${Math.round(state.player.y)} (${b})`, 3e3);
+    };
+    const runZoomCmd = (raw) => {
+      const val = raw?.toLowerCase();
+      if (!val || val === "reset") {
+        state.zoom.target = 1;
+      } else {
+        const n = parseFloat(val);
+        if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
+      }
+      notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2e3);
+    };
+    const runDebugCmd = () => {
+      const next = !settings.debug.showHitboxes;
+      settings.debug.showHitboxes = next;
+      settings.debug.showRangeRings = next;
+      settings.debug.showEntityLabels = next;
+      settings.debug.showVelocityVectors = next;
+      persist();
+      ui.syncAllUi();
+      notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
+    };
+    const runHelpCmd = () => {
+      notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug", 4500);
+    };
+    api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
+    api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
+    api.commands.register({ name: "multibox", permission: "self", description: "Control multibox", handler: ([a]) => runMultiboxCmd(a) });
+    api.commands.register({ name: "update", permission: "self", description: "Check updates", handler: () => runUpdateCmd() });
+    api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
+    api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
+    api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
+    api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
+    api.events.on("chat:message", (msg) => {
+      if (!msg || typeof msg !== "object" || !("text" in msg)) return;
+      const m = msg;
+      if (m.senderId !== state.player.id || typeof m.text !== "string") return;
+      const trimmed = m.text.trim();
+      if (!trimmed.startsWith("//")) return;
+      const [cmdRaw, ...args] = trimmed.slice(2).trim().split(/\s+/);
+      const cmd = (cmdRaw || "").toLowerCase();
+      if (cmd === "preset") runPresetCmd(args[0]);
+      else if (cmd === "theme") runThemeCmd(args[0]);
+      else if (cmd === "multibox") runMultiboxCmd(args[0]);
+      else if (cmd === "update") runUpdateCmd();
+      else if (cmd === "coords") runCoordsCmd();
+      else if (cmd === "zoom") runZoomCmd(args[0]);
+      else if (cmd === "debug") runDebugCmd();
+      else if (cmd === "help") runHelpCmd();
     });
     api.start();
     installSpinningSpikesHook(getSettings);

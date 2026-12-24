@@ -112,6 +112,7 @@ export interface ThalorState {
     shotSyncCooldown: boolean;
     healCooldown: boolean;
     antiSyncCooldown: boolean;
+    antiTrapRingCooldown: boolean;
     autoPlacerCooldown: boolean;
     autoTurretCooldown: boolean;
     antiFireballCooldown: boolean;
@@ -192,6 +193,7 @@ export function createInitialState(): ThalorState {
       shotSyncCooldown: false,
       healCooldown: false,
       antiSyncCooldown: false,
+      antiTrapRingCooldown: false,
       autoPlacerCooldown: false,
       autoTurretCooldown: false,
       antiFireballCooldown: false,
@@ -202,8 +204,8 @@ export function createInitialState(): ThalorState {
       ppsWarned: false,
       damageFlashUntil: 0,
       lastInputTime: Date.now(),
-      lastMoveX: 0,
-      lastMoveY: 0,
+      lastMoveX: -1,
+      lastMoveY: -1,
       lastTickTime: performance.now(),
     },
     packetLog: [],
@@ -245,10 +247,11 @@ export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): strin
 }
 
 export function getBiomeName(y: number): string {
-  if (y >= 4550 && y <= 5450) return "River";
-  if (y < 2400) return "Snow";
-  if (y > 7600) return "Desert";
-  return "Plains";
+  // Sploop.io 10000x10000 map: Snow (top <2000), Plains (2000..8000), River (8000..9000), Desert (bottom >=9000)
+  if (y < 2000) return "snow";
+  if (y > 8000 && y < 9000) return "river";
+  if (y >= 9000) return "desert";
+  return "plains";
 }
 
 export function recordOwnedWeapon(state: ThalorState, itemId: number): void {
@@ -651,6 +654,8 @@ export class SploopProtocolAdapter {
         this.state.flags.inJungleRegen = false;
         this.state.flags.inBoostChase = false;
         this.state.flags.bedPlacedThisLife = false;
+        this.state.flags.lastMoveX = -1;
+        this.state.flags.lastMoveY = -1;
 
         if (settings.combat.equipLastHat && this.state.player.savedHat) {
           setTimeout(() => {
@@ -739,10 +744,22 @@ export class SploopProtocolAdapter {
         break;
       }
 
+      case ServerPacket.KILL_UPDATE: {
+        if (isString && Array.isArray(jsonArr![1]) && typeof (jsonArr![1] as unknown[])[0] === "number") {
+          this.state.player.kills = Number((jsonArr![1] as number[])[0]);
+        }
+        break;
+      }
+
       case ServerPacket.KILLED: {
-        this.state.player.kills++;
+        const rawVictim = isString && typeof jsonArr![1] === "string"
+          ? jsonArr![1].replace(/^Killed\s+/i, "").trim()
+          : "";
+        if (!rawVictim) {
+          this.state.player.kills++;
+        }
         if (settings.misc.killChat && !settings.combat.legitMode) {
-          const victimName = this.state.nearestEnemy?.name || "player";
+          const victimName = rawVictim || this.state.nearestEnemy?.name || "player";
           const msg = (settings.misc.killMessage || "{KILL} down!")
             .replace(/\{KILL\}/g, String(this.state.player.kills))
             .replace(/\{NAME\}/g, victimName);

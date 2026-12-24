@@ -5,7 +5,8 @@ import { hasSecondaryWeapon, isAlly } from "./protocol.js";
 import type { ThalorSettings } from "./settings.js";
 
 export function isInRiver(y: number): boolean {
-  return y >= 4550 && y <= 5450;
+  // Exact Sploop.io river Y-band (matches Dsync Client)
+  return y > 8050 && y < 8950;
 }
 
 export function predictTargetPosition(
@@ -224,9 +225,13 @@ export class CombatEngine {
           );
         }
 
-        if (settings.combat.antiTrapRing && enemy && nearDist < 220) {
+        if (settings.combat.antiTrapRing && enemy && nearDist < 220 && !this.state.flags.antiTrapRingCooldown) {
+          this.state.flags.antiTrapRingCooldown = true;
           this.protocol.place(ItemType.TRAP, nearAngle);
           this.protocol.place(ItemType.SPIKE, nearAngle + 0.55);
+          setTimeout(() => {
+            this.state.flags.antiTrapRingCooldown = false;
+          }, 160);
         }
 
         const breakSlot =
@@ -342,22 +347,27 @@ export class CombatEngine {
 
     // 13. Auto Mill
     if (settings.combat.autoMill && !this.state.flags.autoMillCooldown) {
-      const moved = Math.hypot(
-        this.state.player.x - this.state.flags.lastMoveX,
-        this.state.player.y - this.state.flags.lastMoveY,
-      );
-      if (moved > 85) {
-        this.state.flags.autoMillCooldown = true;
-        const backAngle = Math.atan2(
-          this.state.flags.lastMoveY - this.state.player.y,
-          this.state.flags.lastMoveX - this.state.player.x,
-        );
+      if (this.state.flags.lastMoveX < 0 || this.state.flags.lastMoveY < 0) {
         this.state.flags.lastMoveX = this.state.player.x;
         this.state.flags.lastMoveY = this.state.player.y;
-        this.protocol.place(ItemType.WINDMILL, backAngle);
-        setTimeout(() => {
-          this.state.flags.autoMillCooldown = false;
-        }, 350);
+      } else {
+        const moved = Math.hypot(
+          this.state.player.x - this.state.flags.lastMoveX,
+          this.state.player.y - this.state.flags.lastMoveY,
+        );
+        if (moved > 85) {
+          this.state.flags.autoMillCooldown = true;
+          const backAngle = Math.atan2(
+            this.state.flags.lastMoveY - this.state.player.y,
+            this.state.flags.lastMoveX - this.state.player.x,
+          );
+          this.state.flags.lastMoveX = this.state.player.x;
+          this.state.flags.lastMoveY = this.state.player.y;
+          this.protocol.place(ItemType.WINDMILL, backAngle);
+          setTimeout(() => {
+            this.state.flags.autoMillCooldown = false;
+          }, 350);
+        }
       }
     }
 

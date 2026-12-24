@@ -214,11 +214,11 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(res.remoteVersion).toBe("2.3.0");
   });
 
-  it("handles Multibox (BETA) slave sync and biome detection", () => {
-    expect(getBiomeName(1500)).toBe("Snow");
-    expect(getBiomeName(5000)).toBe("River");
-    expect(getBiomeName(8500)).toBe("Desert");
-    expect(getBiomeName(3500)).toBe("Plains");
+  it("handles Multibox (BETA) slave sync and accurate Sploop.io biome detection", () => {
+    expect(getBiomeName(1500)).toBe("snow");
+    expect(getBiomeName(5000)).toBe("plains");
+    expect(getBiomeName(8500)).toBe("river");
+    expect(getBiomeName(9400)).toBe("desert");
 
     const api = createSploopAPI({ autoMountUi: false });
     const state = createInitialState();

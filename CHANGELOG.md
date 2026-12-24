@@ -18,14 +18,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - **Auto Turret**, **Anti-Fireball Platform**, and **Spike Circle (360° Cage)** hotkey (`L` by default).
 - **New Visuals & HUD**:
   - **Keystrokes HUD (`W A S D` + `LMB / RMB`)** inside Shadow DOM.
-  - **Coordinates & Biome Readout** (`Snow` / `River` / `Desert` / `Plains`) + Zoom `%` in Status HUD.
+  - **Accurate Coordinates & Biome Readout** (`snow < 2000`, `plains 2000–8000`, `river 8000–9000`, `desert >= 9000`) in clean lowercase + Zoom `%` in Status HUD, with pre-spawn placeholder (`spawn to track coords`).
+  - **Color-Coded FPS & Ping** in Status HUD and a 1-click **Reset HUD Positions** button in Visuals.
   - **Damage Vignette Flash** (red screen-edge pulse when taking damage).
   - **Smooth Wheel Zoom** (+ Reverse Zoom option) and configurable **Radar Size & Range** sliders.
   - **2 New Themes**: *Midnight Sakura* and *Arctic Frost* (7 total).
 - **New Misc Features**:
   - **Auto Upgrade Path** (`Katana + Musket`, `Naginata + Musket`, `Stick + Shield`).
   - **Auto Spawn Delay** slider (`100ms`–`2000ms`), **Anti-AFK Nudge**, **Streamer / Privacy Mode**, and **Hide Game Chat Box**.
-  - **New Chat Commands**: `!multibox <master|slave|off>`, `!update`, `!coords`, and `!zoom <reset|value>`.
+  - **Exact Kill Tracking**: Parses `KILL_UPDATE` (`22`) and `KILLED` (`28`) victim names accurately for Kill Chat `{NAME}` / `{KILL}`.
+  - **Lowercase `//` & `!` Chat Commands**: `//multibox <master|slave|off>`, `//update`, `//coords`, `//zoom <reset|value>`, `//preset`, `//theme`, `//debug`, `//help`.
+- **Reliability Fixes**:
+  - Fixed Auto Scuba river detection to match Sploop.io's actual `8050–8950` Y-band.
+  - Fixed Auto Mill false placement on spawn by initializing `lastMoveX`/`lastMoveY` on first position update.
+  - Throttled Anti-Trap Defense Ring (`160ms` cooldown) so it doesn't spam packets or interrupt weapon swings.
 
 ---
 
