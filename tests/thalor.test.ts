@@ -572,4 +572,75 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.place(ItemType.SPIKE, 0);
     expect(Array.from(sent[sent.length - 1]!)).toEqual([ClientPacket.SELECT_BY_ID, 4]);
   });
+
+  it("v2.4.0: Anti-Boost traps rushing enemies, AutoReplace matches type, AutoBreak ignores Bow/Musket", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.antiSync = false;
+    settings.combat.antiBoost = true;
+    settings.combat.autoReplacer = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.itemBar.primary = 17; // Katana
+    state.itemBar.secondary = 4; // Musket
+
+    // 1) Anti-Boost: rushing enemy approaching fast triggers TRAP placement
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1240, y: 5000, vx: -20, vy: 0, dir: Math.PI,
+      weapon: 17, hat: Hats.BOOST, team: 0, health: 100, alive: true,
+    };
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+
+    // 2) AutoBreak with Musket (4) or Bow (26) secondary MUST use primary (17), never secondary
+    for (const rangedId of [4, 26]) {
+      sent.length = 0;
+      state.itemBar.secondary = rangedId;
+      state.player.weapon = rangedId;
+      state.entities.set(700, {
+        id: 700, sid: 99, type: RawEntityType.TRAP, x: 1010, y: 5000, vx: 0, vy: 0, dir: 0,
+        weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+      });
+      combat.tick();
+      expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 17)).toBe(true);
+      expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === rangedId)).toBe(false);
+      state.entities.delete(700);
+      combat.tick();
+    }
+
+    // 3) AutoReplace matches destroyed ally SPIKE with SPIKE (not TRAP)
+    sent.length = 0;
+    state.flags.breakingTrap = false;
+    state.entities.set(800, {
+      id: 800, sid: 7, type: RawEntityType.SPIKE, x: 1090, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    const pkt = buildMoveUpdatePacket([
+      { type: RawEntityType.SPIKE, sid: 7, id: 800, x: 1090, y: 5000, flags: 2 },
+    ]);
+    adapter.handleIncomingRaw(pkt);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
+  });
 });

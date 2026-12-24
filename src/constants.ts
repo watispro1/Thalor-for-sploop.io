@@ -1,4 +1,4 @@
-export const VERSION = "2.3.6";
+export const VERSION = "2.4.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.0",
+    date: "2026-12-24",
+    changes: [
+      "Added Anti-Boost Trap (Combat toggle, enabled in Rage preset): detects high-speed rushing enemies (closing velocity or Boost Hat) and drops a trap along their predicted path at a free angle",
+      "Upgraded AutoReplace: matches the destroyed ally building type (Spike -> Spike, Trap -> Trap), skips non-buildings, and pauses while trapped",
+      "Upgraded Smart Autoplace: velocity-predicted trap intercepts for moving enemies and cleanest free spike placement around trapped enemies",
+      "Fixed Auto Break My Obj to strictly use primary weapon when secondary is Bow/Crossbow/Musket/Pearl (only Hammer secondary is used for breaking)",
+    ],
+  },
   {
     version: "2.3.6",
     date: "2026-12-24",

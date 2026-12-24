@@ -348,7 +348,7 @@ export class CombatEngine {
     return best;
   }
 
-  /** Best weapon slot for breaking structures: Hammer secondary if owned, otherwise primary. */
+  /** Best weapon slot for breaking structures: Hammer (15) only — never Bow/Musket/Crossbow/Pearl. */
   private getBreakSlot(): number {
     const sec = this.state.itemBar.secondary;
     return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
@@ -551,7 +551,7 @@ export class CombatEngine {
     if (this.isActionLocked(now)) return;
 
     // =========================================================================
-    // PRIORITY 3: ANTI-FIREBALL
+    // PRIORITY 3: ANTI-FIREBALL & ANTI-BOOST
     // =========================================================================
     if (settings.combat.antiFireball && !this.state.flags.antiFireballCooldown) {
       for (const ent of this.state.entities.values()) {
@@ -564,6 +564,34 @@ export class CombatEngine {
           setTimeout(() => {
             this.state.flags.antiFireballCooldown = false;
           }, 420);
+          return;
+        }
+      }
+    }
+
+    if (
+      settings.combat.antiBoost &&
+      enemy &&
+      nearDist <= 340 &&
+      nearDist >= 75 &&
+      !this.state.flags.antiBoostCooldown
+    ) {
+      // Velocity component pointing directly toward the player
+      const toMeX = (origin.x - enemy.x) / nearDist;
+      const toMeY = (origin.y - enemy.y) / nearDist;
+      const closingSpeed = (enemy.vx || 0) * toMeX + (enemy.vy || 0) * toMeY;
+      const isBoostRushing = closingSpeed >= 12 || (enemy.hat === Hats.BOOST && nearDist <= 240);
+      if (isBoostRushing) {
+        const pred = predictTargetPosition(this.state.player, enemy, 24);
+        const interceptAngle = origin.angleTo(pred);
+        const freeAngle = this.findFreePlacementAngle(origin, interceptAngle, 0.85);
+        if (freeAngle !== null) {
+          this.state.flags.antiBoostCooldown = true;
+          this.lockAction(130);
+          this.protocol.place(ItemType.TRAP, freeAngle);
+          setTimeout(() => {
+            this.state.flags.antiBoostCooldown = false;
+          }, 520);
           return;
         }
       }
@@ -631,8 +659,6 @@ export class CombatEngine {
       nearDist <= 200 &&
       !this.state.flags.autoPlacerCooldown
     ) {
-      this.state.flags.autoPlacerCooldown = true;
-      this.lockAction(130);
       let enemyInMyTrap = false;
       for (const ent of this.state.entities.values()) {
         if (ent.type === RawEntityType.TRAP && isAlly(this.state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 60) {
@@ -641,16 +667,31 @@ export class CombatEngine {
         }
       }
       if (enemyInMyTrap) {
-        const angle = this.findFreePlacementAngle(origin, nearAngle + (Math.random() - 0.5) * 0.4, 1.0);
-        if (angle !== null) this.protocol.place(ItemType.SPIKE, angle);
+        // Smart Autoplace: pick the cleanest free spike angle around a trapped enemy
+        const angle = this.findFreePlacementAngle(origin, nearAngle, 1.05);
+        if (angle !== null) {
+          this.state.flags.autoPlacerCooldown = true;
+          this.lockAction(130);
+          this.protocol.place(ItemType.SPIKE, angle);
+          setTimeout(() => {
+            this.state.flags.autoPlacerCooldown = false;
+          }, Math.max(90, 1000 / settings.combat.placementCps));
+          return;
+        }
       } else {
-        const angle = this.findFreePlacementAngle(origin, nearAngle, 0.8);
-        if (angle !== null) this.protocol.place(ItemType.TRAP, angle);
+        // Smart Autoplace: velocity-predicted trap intercept
+        const pred = predictTargetPosition(this.state.player, enemy, 24);
+        const angle = this.findFreePlacementAngle(origin, origin.angleTo(pred), 0.8);
+        if (angle !== null) {
+          this.state.flags.autoPlacerCooldown = true;
+          this.lockAction(130);
+          this.protocol.place(ItemType.TRAP, angle);
+          setTimeout(() => {
+            this.state.flags.autoPlacerCooldown = false;
+          }, Math.max(90, 1000 / settings.combat.placementCps));
+          return;
+        }
       }
-      setTimeout(() => {
-        this.state.flags.autoPlacerCooldown = false;
-      }, Math.max(90, 1000 / settings.combat.placementCps));
-      return;
     }
 
     if (
@@ -716,7 +757,7 @@ export class CombatEngine {
           ent.type === RawEntityType.WOOD_SPIKE;
         if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
           this.lockAction(200);
-          this.protocol.selectSlot(hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
+          this.protocol.selectSlot(this.getBreakSlot(), true);
           this.protocol.hit(origin.angleTo(ent));
           this.protocol.restoreWeapon(true);
           return;

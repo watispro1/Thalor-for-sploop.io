@@ -871,6 +871,7 @@ export class ThalorUI {
             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
             ${sw("Auto Turret", "combat.autoTurret")}
             ${sw("Anti-Fireball Platform", "combat.antiFireball")}
+            ${sw("Anti-Boost Trap", "combat.antiBoost")}
             ${sw("Musket Sync", "combat.musketSync")}
             ${sw("Naginata Sync", "combat.naginataSync")}
             ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
@@ -1628,6 +1629,7 @@ export class ThalorUI {
       if (settings.combat.autoPlacer) active.push("Auto Placer");
       if (settings.combat.autoReplacer) active.push("Auto Replacer");
       if (settings.combat.autoTurret) active.push("Auto Turret");
+    if (settings.combat.antiBoost) active.push("Anti-Boost");
       if (settings.combat.musketSync) active.push("Musket Sync");
       if (settings.combat.naginataSync) active.push("Naginata Sync");
       if (settings.combat.autoJungle) active.push("Auto Jungle");

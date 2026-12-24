@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.3.6
+// @version      2.4.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,20 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.3.6";
+  var VERSION = "2.4.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.0",
+      date: "2026-12-24",
+      changes: [
+        "Added Anti-Boost Trap (Combat toggle, enabled in Rage preset): detects high-speed rushing enemies (closing velocity or Boost Hat) and drops a trap along their predicted path at a free angle",
+        "Upgraded AutoReplace: matches the destroyed ally building type (Spike -> Spike, Trap -> Trap), skips non-buildings, and pauses while trapped",
+        "Upgraded Smart Autoplace: velocity-predicted trap intercepts for moving enemies and cleanest free spike placement around trapped enemies",
+        "Fixed Auto Break My Obj to strictly use primary weapon when secondary is Bow/Crossbow/Musket/Pearl (only Hammer secondary is used for breaking)"
+      ]
+    },
     {
       version: "2.3.6",
       date: "2026-12-24",
@@ -3805,6 +3815,7 @@
         autoPlacerCooldown: false,
         autoTurretCooldown: false,
         antiFireballCooldown: false,
+        antiBoostCooldown: false,
         autoMillCooldown: false,
         autoChatCooldown: false,
         autoChatIndex: 0,
@@ -4421,16 +4432,22 @@
         const health = bytes[i + 13] / 255 * 100;
         if (flags & 2) {
           const oldEntity = this.state.entities.get(id);
-          if (settings.combat.autoReplacer && !settings.combat.legitMode && oldEntity && isAlly(this.state, oldEntity) && prevNearest && Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300) {
-            const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
-            this.place(ItemType.TRAP, replaceAngle);
-          }
+          this.state.entities.delete(id);
+          this.api.world.removeEntity(id);
           if (id === this.state.flags.trapId) {
             this.state.flags.trapId = null;
             this.state.flags.breakingTrap = false;
           }
-          this.state.entities.delete(id);
-          this.api.world.removeEntity(id);
+          if (settings.combat.autoReplacer && !settings.combat.legitMode && !this.state.flags.breakingTrap && oldEntity && oldEntity.type !== RawEntityType.PLAYER && oldEntity.type !== RawEntityType.FIREBALL && isAlly(this.state, oldEntity) && prevNearest && Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300) {
+            const replaceItem = oldEntity.type === RawEntityType.SPIKE || oldEntity.type === RawEntityType.HARD_SPIKE || oldEntity.type === RawEntityType.WOOD_SPIKE ? ItemType.SPIKE : oldEntity.type === RawEntityType.TRAP ? ItemType.TRAP : null;
+            if (replaceItem !== null) {
+              const replaceDist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
+              if (replaceDist <= 155) {
+                const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
+                this.place(replaceItem, replaceAngle);
+              }
+            }
+          }
           continue;
         }
         const existing = this.state.entities.get(id);
@@ -4790,7 +4807,7 @@
       this.spikeTargetUntil = best ? now + 700 : 0;
       return best;
     }
-    /** Best weapon slot for breaking structures: Hammer secondary if owned, otherwise primary. */
+    /** Best weapon slot for breaking structures: Hammer (15) only — never Bow/Musket/Crossbow/Pearl. */
     getBreakSlot() {
       const sec = this.state.itemBar.secondary;
       return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
@@ -4955,6 +4972,26 @@
           }
         }
       }
+      if (settings.combat.antiBoost && enemy && nearDist <= 340 && nearDist >= 75 && !this.state.flags.antiBoostCooldown) {
+        const toMeX = (origin.x - enemy.x) / nearDist;
+        const toMeY = (origin.y - enemy.y) / nearDist;
+        const closingSpeed = (enemy.vx || 0) * toMeX + (enemy.vy || 0) * toMeY;
+        const isBoostRushing = closingSpeed >= 12 || enemy.hat === Hats.BOOST && nearDist <= 240;
+        if (isBoostRushing) {
+          const pred = predictTargetPosition(this.state.player, enemy, 24);
+          const interceptAngle = origin.angleTo(pred);
+          const freeAngle = this.findFreePlacementAngle(origin, interceptAngle, 0.85);
+          if (freeAngle !== null) {
+            this.state.flags.antiBoostCooldown = true;
+            this.lockAction(130);
+            this.protocol.place(ItemType.TRAP, freeAngle);
+            setTimeout(() => {
+              this.state.flags.antiBoostCooldown = false;
+            }, 520);
+            return;
+          }
+        }
+      }
       if (this.isUserBusy()) return;
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !this.state.flags.hitSyncCooldown) {
         this.state.flags.hitSyncCooldown = true;
@@ -4983,8 +5020,6 @@
         return;
       }
       if (settings.combat.autoPlacer && enemy && hp >= 65 && nearDist <= 200 && !this.state.flags.autoPlacerCooldown) {
-        this.state.flags.autoPlacerCooldown = true;
-        this.lockAction(130);
         let enemyInMyTrap = false;
         for (const ent of this.state.entities.values()) {
           if (ent.type === RawEntityType.TRAP && isAlly(this.state, ent) && Math.hypot(ent.x - enemy.x, ent.y - enemy.y) < 60) {
@@ -4993,16 +5028,29 @@
           }
         }
         if (enemyInMyTrap) {
-          const angle = this.findFreePlacementAngle(origin, nearAngle + (Math.random() - 0.5) * 0.4, 1);
-          if (angle !== null) this.protocol.place(ItemType.SPIKE, angle);
+          const angle = this.findFreePlacementAngle(origin, nearAngle, 1.05);
+          if (angle !== null) {
+            this.state.flags.autoPlacerCooldown = true;
+            this.lockAction(130);
+            this.protocol.place(ItemType.SPIKE, angle);
+            setTimeout(() => {
+              this.state.flags.autoPlacerCooldown = false;
+            }, Math.max(90, 1e3 / settings.combat.placementCps));
+            return;
+          }
         } else {
-          const angle = this.findFreePlacementAngle(origin, nearAngle, 0.8);
-          if (angle !== null) this.protocol.place(ItemType.TRAP, angle);
+          const pred = predictTargetPosition(this.state.player, enemy, 24);
+          const angle = this.findFreePlacementAngle(origin, origin.angleTo(pred), 0.8);
+          if (angle !== null) {
+            this.state.flags.autoPlacerCooldown = true;
+            this.lockAction(130);
+            this.protocol.place(ItemType.TRAP, angle);
+            setTimeout(() => {
+              this.state.flags.autoPlacerCooldown = false;
+            }, Math.max(90, 1e3 / settings.combat.placementCps));
+            return;
+          }
         }
-        setTimeout(() => {
-          this.state.flags.autoPlacerCooldown = false;
-        }, Math.max(90, 1e3 / settings.combat.placementCps));
-        return;
       }
       if (settings.combat.autoTurret && enemy && hp >= 70 && nearDist <= 300 && !this.state.flags.autoTurretCooldown) {
         const angle = this.findFreePlacementAngle(origin, nearAngle, 0.9);
@@ -5052,7 +5100,7 @@
           const isTrapOrSpike = ent.type === RawEntityType.TRAP || ent.type === RawEntityType.SPIKE || ent.type === RawEntityType.HARD_SPIKE || ent.type === RawEntityType.WOOD_SPIKE;
           if (isTrapOrSpike && origin.distanceTo(ent) <= 150) {
             this.lockAction(200);
-            this.protocol.selectSlot(hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY, true);
+            this.protocol.selectSlot(this.getBreakSlot(), true);
             this.protocol.hit(origin.angleTo(ent));
             this.protocol.restoreWeapon(true);
             return;
@@ -5621,6 +5669,7 @@
       autoBreakMyObj: false,
       autoTurret: false,
       antiFireball: false,
+      antiBoost: false,
       musketSync: false,
       naginataSync: false,
       predictiveAim: true,
@@ -5764,6 +5813,7 @@
         autoReplacer: true,
         autoTurret: true,
         antiFireball: true,
+        antiBoost: true,
         musketSync: true,
         naginataSync: true,
         predictiveAim: true,
@@ -5786,6 +5836,7 @@
         autoReplacer: false,
         autoTurret: false,
         antiFireball: false,
+        antiBoost: false,
         musketSync: false,
         naginataSync: false,
         autoBoostChase: false
@@ -6571,6 +6622,7 @@
             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
             ${sw("Auto Turret", "combat.autoTurret")}
             ${sw("Anti-Fireball Platform", "combat.antiFireball")}
+            ${sw("Anti-Boost Trap", "combat.antiBoost")}
             ${sw("Musket Sync", "combat.musketSync")}
             ${sw("Naginata Sync", "combat.naginataSync")}
             ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
@@ -7266,6 +7318,7 @@
         if (settings.combat.autoPlacer) active.push("Auto Placer");
         if (settings.combat.autoReplacer) active.push("Auto Replacer");
         if (settings.combat.autoTurret) active.push("Auto Turret");
+        if (settings.combat.antiBoost) active.push("Anti-Boost");
         if (settings.combat.musketSync) active.push("Musket Sync");
         if (settings.combat.naginataSync) active.push("Naginata Sync");
         if (settings.combat.autoJungle) active.push("Auto Jungle");

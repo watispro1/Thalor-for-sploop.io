@@ -4,6 +4,20 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0] - 2026-12-24
+
+### Added
+- **Anti-Boost Trap**: Detects high-speed rushing enemies (closing velocity toward you >= 12 or wearing Boost Hat within 240px) and automatically places a trap along their predicted approach angle using free-spot clearance checking. Toggle in Combat tab (enabled by default in Rage preset).
+
+### Changed
+- **Upgraded AutoReplace**: Replaces destroyed ally buildings with the **matching type** (`SPIKE` → `SPIKE`, `TRAP` → `TRAP`), skips non-building entities, ignores distant (>155px) destructions, and pauses while trapped.
+- **Upgraded Smart Autoplace**: Uses velocity-predicted trap intercepts for moving enemies and picks the cleanest free spike angle around trapped enemies.
+
+### Fixed
+- **Auto Break My Obj weapon selection**: Now uses `getBreakSlot()` so breaking never switches to Bow, Crossbow, Musket, or Pearl — only Hammer (`15`) secondary or your primary weapon.
+
+---
+
 ## [2.3.6] - 2026-12-24
 
 ### Fixed

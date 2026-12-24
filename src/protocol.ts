@@ -116,6 +116,7 @@ export interface ThalorState {
     autoPlacerCooldown: boolean;
     autoTurretCooldown: boolean;
     antiFireballCooldown: boolean;
+    antiBoostCooldown: boolean;
     autoMillCooldown: boolean;
     autoChatCooldown: boolean;
     autoChatIndex: number;
@@ -198,6 +199,7 @@ export function createInitialState(): ThalorState {
       autoPlacerCooldown: false,
       autoTurretCooldown: false,
       antiFireballCooldown: false,
+    antiBoostCooldown: false,
       autoMillCooldown: false,
       autoChatCooldown: false,
       autoChatIndex: 0,
@@ -943,24 +945,41 @@ export class SploopProtocolAdapter {
 
       if (flags & 2) {
         const oldEntity = this.state.entities.get(id);
-        if (
-          settings.combat.autoReplacer &&
-          !settings.combat.legitMode &&
-          oldEntity &&
-          isAlly(this.state, oldEntity) &&
-          prevNearest &&
-          Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300
-        ) {
-          const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
-          this.place(ItemType.TRAP, replaceAngle);
-        }
+        this.state.entities.delete(id);
+        this.api.world.removeEntity(id);
         if (id === this.state.flags.trapId) {
           // Trap destroyed — CombatEngine's hat arbiter restores the saved hat (respecting cooldown)
           this.state.flags.trapId = null;
           this.state.flags.breakingTrap = false;
         }
-        this.state.entities.delete(id);
-        this.api.world.removeEntity(id);
+        // Upgraded AutoReplace: match destroyed building type (Trap -> Trap, Spike -> Spike), skip when trapped
+        if (
+          settings.combat.autoReplacer &&
+          !settings.combat.legitMode &&
+          !this.state.flags.breakingTrap &&
+          oldEntity &&
+          oldEntity.type !== RawEntityType.PLAYER &&
+          oldEntity.type !== RawEntityType.FIREBALL &&
+          isAlly(this.state, oldEntity) &&
+          prevNearest &&
+          Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300
+        ) {
+          const replaceItem =
+            oldEntity.type === RawEntityType.SPIKE ||
+            oldEntity.type === RawEntityType.HARD_SPIKE ||
+            oldEntity.type === RawEntityType.WOOD_SPIKE
+              ? ItemType.SPIKE
+              : oldEntity.type === RawEntityType.TRAP
+                ? ItemType.TRAP
+                : null;
+          if (replaceItem !== null) {
+            const replaceDist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
+            if (replaceDist <= 155) {
+              const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
+              this.place(replaceItem, replaceAngle);
+            }
+          }
+        }
         continue;
       }
 

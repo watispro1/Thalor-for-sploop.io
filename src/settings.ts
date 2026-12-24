@@ -20,6 +20,7 @@ export interface ThalorSettings {
     autoBreakMyObj: boolean;
     autoTurret: boolean;
     antiFireball: boolean;
+    antiBoost: boolean;
     musketSync: boolean;
     naginataSync: boolean;
     predictiveAim: boolean;
@@ -147,6 +148,7 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     autoBreakMyObj: false,
     autoTurret: false,
     antiFireball: false,
+    antiBoost: false,
     musketSync: false,
     naginataSync: false,
     predictiveAim: true,
@@ -303,6 +305,7 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       autoReplacer: true,
       autoTurret: true,
       antiFireball: true,
+      antiBoost: true,
       musketSync: true,
       naginataSync: true,
       predictiveAim: true,
@@ -325,6 +328,7 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       autoReplacer: false,
       autoTurret: false,
       antiFireball: false,
+      antiBoost: false,
       musketSync: false,
       naginataSync: false,
       autoBoostChase: false,
