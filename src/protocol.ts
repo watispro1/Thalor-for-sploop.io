@@ -299,6 +299,18 @@ export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefi
   return false;
 }
 
+export function isSploopGameSocketUrl(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "sploop.io" || host.endsWith(".sploop.io");
+  } catch {
+    return false;
+  }
+}
+
 export function isEnemyInAllyTrap(state: ThalorState, enemy: TrackedEntity | null | undefined): boolean {
   if (!enemy) return false;
   for (const ent of state.entities.values()) {
@@ -329,6 +341,7 @@ export class SploopProtocolAdapter {
   private readonly ownedHats = new Set<number>();
   private lastSentAngle = Number.NaN;
   private multiboxHooks: MultiboxBroadcastHooks = {};
+  private outgoingChatCommandHandler: ((text: string) => boolean) | null = null;
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
   private readonly attachedSockets = new WeakSet<WebSocket>();
@@ -352,6 +365,27 @@ export class SploopProtocolAdapter {
     this.multiboxHooks = hooks;
   }
 
+  /**
+   * Registers a handler for outgoing chat packets (ClientPacket.CHAT = 7).
+   * Return true to swallow the packet so commands (//preset, !theme, etc.) are never sent to public chat.
+   */
+  setOutgoingChatCommandHandler(handler: (text: string) => boolean): void {
+    this.outgoingChatCommandHandler = handler;
+  }
+
+  /** Returns true if an outgoing WebSocket payload is a Thalor chat command and should be blocked. */
+  shouldBlockOutgoingSend(data: string | ArrayBufferLike | Blob | ArrayBufferView): boolean {
+    if (!this.outgoingChatCommandHandler) return false;
+    let bytes: Uint8Array | null = null;
+    if (data instanceof Uint8Array) bytes = data;
+    else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+    else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+    if (!bytes || bytes.length < 2 || bytes[0] !== ClientPacket.CHAT) return false;
+    const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+    if (!text) return false;
+    return this.outgoingChatCommandHandler(text);
+  }
+
   isConnected(): boolean {
     if (this.gameWs && this.gameWs.readyState === 1) return true;
     return this.api.socket.isConnected();
@@ -369,7 +403,7 @@ export class SploopProtocolAdapter {
       data: string | ArrayBufferLike | Blob | ArrayBufferView,
     ): void {
       if (this.readyState === 1) {
-        const isSploopUrl = !this.url || /sploop\.io|ws|wss/i.test(this.url);
+        const isSploopUrl = isSploopGameSocketUrl(this.url);
         if (isSploopUrl && !adapter.attachedSockets.has(this)) {
           adapter.attachedSockets.add(this);
           this.addEventListener("message", (ev: MessageEvent) => {
@@ -404,6 +438,10 @@ export class SploopProtocolAdapter {
             adapter.gameWs = this;
           } else if (this !== adapter.gameWs && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
             adapter.gameWs = this;
+          }
+          // Intercept Thalor chat commands before they hit the server so other players never see them
+          if (adapter.shouldBlockOutgoingSend(data)) {
+            return;
           }
           adapter.observeOutgoingRaw(data);
         }

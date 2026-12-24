@@ -9,6 +9,7 @@ import {
   getBiomeName,
   hasSecondaryWeapon,
   isEnemyInAllyTrap,
+  isSploopGameSocketUrl,
   recordOwnedWeapon,
   SploopProtocolAdapter,
 } from "../src/protocol.js";
@@ -1552,5 +1553,35 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     combat.tick();
     expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.CRYSTAL)).toBe(false);
     vi.useRealTimers();
+  });
+
+  it("v2.12.1: validates Sploop game socket hostnames and blocks outgoing chat commands", () => {
+    expect(isSploopGameSocketUrl("wss://sfra2bis.sploop.io:443/ws")).toBe(true);
+    expect(isSploopGameSocketUrl("wss://sploop.io/")).toBe(true);
+    expect(isSploopGameSocketUrl("wss://analytics.example.com/ws")).toBe(false);
+    expect(isSploopGameSocketUrl("ws://localhost:8080/ws")).toBe(false);
+    expect(isSploopGameSocketUrl("https://sploop.io/")).toBe(false);
+    expect(isSploopGameSocketUrl(undefined)).toBe(false);
+
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const ran: string[] = [];
+    adapter.setOutgoingChatCommandHandler((text) => {
+      if (text.startsWith("//")) {
+        ran.push(text);
+        return true;
+      }
+      return false;
+    });
+
+    const cmdPkt = new Uint8Array([ClientPacket.CHAT, ...new TextEncoder().encode("//preset rage")]);
+    const normalPkt = new Uint8Array([ClientPacket.CHAT, ...new TextEncoder().encode("gg")]);
+    expect(adapter.shouldBlockOutgoingSend(cmdPkt)).toBe(true);
+    expect(ran).toEqual(["//preset rage"]);
+    expect(adapter.shouldBlockOutgoingSend(normalPkt)).toBe(false);
   });
 });

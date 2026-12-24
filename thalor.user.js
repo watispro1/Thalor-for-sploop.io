@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.12.0
+// @version      2.12.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,21 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.12.0";
+  var VERSION = "2.12.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.12.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed WebSocket detection: replaced overly broad /sploop.io|ws|wss/i regex with strict game hostname validation (sploop.io / *.sploop.io over ws/wss) so unrelated page sockets can never hijack gameWs",
+        "Blocked outgoing Thalor chat commands (//preset, //theme, //profile, //bug, !help, etc.) before they reach the server so other players never see them in public chat",
+        "Switched sploop.io-api dependency from local file:../sploop.io-api to npm ^2.0.0 for portable builds",
+        "Upgraded vitest (^4) and happy-dom (^21.0.4), clearing all critical and high npm audit vulnerabilities",
+        "Added GitHub Actions CI workflow (.github/workflows/ci.yml) running typecheck, tests, build, and syntax check"
+      ]
+    },
     {
       version: "2.12.0",
       date: "2026-12-24",
@@ -4060,6 +4071,17 @@
     if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
     return false;
   }
+  function isSploopGameSocketUrl(url) {
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
+      const host = parsed.hostname.toLowerCase();
+      return host === "sploop.io" || host.endsWith(".sploop.io");
+    } catch {
+      return false;
+    }
+  }
   function isEnemyInAllyTrap(state, enemy) {
     if (!enemy) return false;
     for (const ent of state.entities.values()) {
@@ -4080,6 +4102,7 @@
     ownedHats = /* @__PURE__ */ new Set();
     lastSentAngle = Number.NaN;
     multiboxHooks = {};
+    outgoingChatCommandHandler = null;
     gameWs = null;
     nativeSend = null;
     attachedSockets = /* @__PURE__ */ new WeakSet();
@@ -4094,6 +4117,25 @@
     setMultiboxHooks(hooks) {
       this.multiboxHooks = hooks;
     }
+    /**
+     * Registers a handler for outgoing chat packets (ClientPacket.CHAT = 7).
+     * Return true to swallow the packet so commands (//preset, !theme, etc.) are never sent to public chat.
+     */
+    setOutgoingChatCommandHandler(handler) {
+      this.outgoingChatCommandHandler = handler;
+    }
+    /** Returns true if an outgoing WebSocket payload is a Thalor chat command and should be blocked. */
+    shouldBlockOutgoingSend(data) {
+      if (!this.outgoingChatCommandHandler) return false;
+      let bytes = null;
+      if (data instanceof Uint8Array) bytes = data;
+      else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
+      else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      if (!bytes || bytes.length < 2 || bytes[0] !== ClientPacket.CHAT) return false;
+      const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+      if (!text) return false;
+      return this.outgoingChatCommandHandler(text);
+    }
     isConnected() {
       if (this.gameWs && this.gameWs.readyState === 1) return true;
       return this.api.socket.isConnected();
@@ -4106,7 +4148,7 @@
       this.nativeSend = origSend;
       WebSocket.prototype.send = function(data) {
         if (this.readyState === 1) {
-          const isSploopUrl = !this.url || /sploop\.io|ws|wss/i.test(this.url);
+          const isSploopUrl = isSploopGameSocketUrl(this.url);
           if (isSploopUrl && !adapter.attachedSockets.has(this)) {
             adapter.attachedSockets.add(this);
             this.addEventListener("message", (ev) => {
@@ -4140,6 +4182,9 @@
               adapter.gameWs = this;
             } else if (this !== adapter.gameWs && (data instanceof Uint8Array || data instanceof ArrayBuffer || ArrayBuffer.isView(data))) {
               adapter.gameWs = this;
+            }
+            if (adapter.shouldBlockOutgoingSend(data)) {
+              return;
             }
             adapter.observeOutgoingRaw(data);
           }
@@ -8637,26 +8682,59 @@ _(truncated)_` : rawBody;
     api.commands.register({ name: "profile", permission: "self", description: "Load config profile 1-3", handler: ([a]) => runProfileCmd(a) });
     api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
     api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
-    api.events.on("chat:message", (msg) => {
-      if (!msg || typeof msg !== "object" || !("text" in msg)) return;
-      const m = msg;
-      if (m.senderId !== state.player.id || typeof m.text !== "string") return;
-      const trimmed = m.text.trim();
-      if (!trimmed.startsWith("//")) return;
-      const [cmdRaw, ...args] = trimmed.slice(2).trim().split(/\s+/);
+    const dispatchThalorCommand = (rawText) => {
+      const trimmed = rawText.trim();
+      const prefix = trimmed.startsWith("//") ? "//" : trimmed.startsWith("!") ? "!" : null;
+      if (!prefix) return false;
+      const [cmdRaw, ...args] = trimmed.slice(prefix.length).trim().split(/\s+/);
       const cmd = (cmdRaw || "").toLowerCase();
-      if (cmd === "preset") runPresetCmd(args[0]);
-      else if (cmd === "theme") runThemeCmd(args[0]);
-      else if (cmd === "multibox") runMultiboxCmd(args[0]);
-      else if (cmd === "update") runUpdateCmd();
-      else if (cmd === "coords") runCoordsCmd();
-      else if (cmd === "zoom") runZoomCmd(args[0]);
-      else if (cmd === "debug") runDebugCmd();
-      else if (cmd === "bug") runBugCmd();
-      else if (cmd === "profile") runProfileCmd(args[0]);
-      else if (cmd === "status") runStatusCmd();
-      else if (cmd === "help") runHelpCmd();
-    });
+      if (cmd === "preset") {
+        runPresetCmd(args[0]);
+        return true;
+      }
+      if (cmd === "theme") {
+        runThemeCmd(args[0]);
+        return true;
+      }
+      if (cmd === "multibox") {
+        runMultiboxCmd(args[0]);
+        return true;
+      }
+      if (cmd === "update") {
+        runUpdateCmd();
+        return true;
+      }
+      if (cmd === "coords") {
+        runCoordsCmd();
+        return true;
+      }
+      if (cmd === "zoom") {
+        runZoomCmd(args[0]);
+        return true;
+      }
+      if (cmd === "debug") {
+        runDebugCmd();
+        return true;
+      }
+      if (cmd === "bug") {
+        runBugCmd();
+        return true;
+      }
+      if (cmd === "profile") {
+        runProfileCmd(args[0]);
+        return true;
+      }
+      if (cmd === "status") {
+        runStatusCmd();
+        return true;
+      }
+      if (cmd === "help") {
+        runHelpCmd();
+        return true;
+      }
+      return false;
+    };
+    protocol.setOutgoingChatCommandHandler(dispatchThalorCommand);
     api.start();
     installSpinningSpikesHook(getSettings);
     multibox.syncChannel();

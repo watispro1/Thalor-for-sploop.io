@@ -4,6 +4,19 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.12.1] - 2026-12-24
+
+### Fixed
+- **Strict game WebSocket detection**: Replaced `/sploop\.io|ws|wss/i` with `isSploopGameSocketUrl()` checking `ws:`/`wss:` and hostname `sploop.io` / `*.sploop.io` so unrelated sockets on the page can never take over `gameWs`.
+- **Private chat commands**: Outgoing `ClientPacket.CHAT` frames matching Thalor commands (`//...` or `!...`) are now intercepted and blocked in `WebSocket.prototype.send` before hitting the server, so other players never see them in public chat.
+- **Portable dependency**: Switched `sploop.io-api` from `file:../sploop.io-api` to `^2.0.0` from npm.
+
+### Chore / Security
+- **Dev dependencies upgraded**: Bumped `vitest` to `^4.0.0` and `happy-dom` to `^21.0.4`, resolving all critical, high, and moderate `npm audit` advisories.
+- **GitHub Actions CI**: Added `.github/workflows/ci.yml` to run `typecheck`, `test`, `build`, and `node --check thalor.user.js` on every push and PR to `main`.
+
+---
+
 ## [2.12.0] - 2026-12-24
 
 ### Fixed — combat flow

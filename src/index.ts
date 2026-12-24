@@ -233,26 +233,28 @@ function bootstrap(): void {
   api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
-  api.events.on("chat:message", (msg) => {
-    if (!msg || typeof msg !== "object" || !("text" in msg)) return;
-    const m = msg as { senderId?: number; text?: string };
-    if (m.senderId !== state.player.id || typeof m.text !== "string") return;
-    const trimmed = m.text.trim();
-    if (!trimmed.startsWith("//")) return;
-    const [cmdRaw, ...args] = trimmed.slice(2).trim().split(/\s+/);
+  const dispatchThalorCommand = (rawText: string): boolean => {
+    const trimmed = rawText.trim();
+    const prefix = trimmed.startsWith("//") ? "//" : trimmed.startsWith("!") ? "!" : null;
+    if (!prefix) return false;
+    const [cmdRaw, ...args] = trimmed.slice(prefix.length).trim().split(/\s+/);
     const cmd = (cmdRaw || "").toLowerCase();
-    if (cmd === "preset") runPresetCmd(args[0]);
-    else if (cmd === "theme") runThemeCmd(args[0]);
-    else if (cmd === "multibox") runMultiboxCmd(args[0]);
-    else if (cmd === "update") runUpdateCmd();
-    else if (cmd === "coords") runCoordsCmd();
-    else if (cmd === "zoom") runZoomCmd(args[0]);
-    else if (cmd === "debug") runDebugCmd();
-    else if (cmd === "bug") runBugCmd();
-    else if (cmd === "profile") runProfileCmd(args[0]);
-    else if (cmd === "status") runStatusCmd();
-    else if (cmd === "help") runHelpCmd();
-  });
+    if (cmd === "preset") { runPresetCmd(args[0]); return true; }
+    if (cmd === "theme") { runThemeCmd(args[0]); return true; }
+    if (cmd === "multibox") { runMultiboxCmd(args[0]); return true; }
+    if (cmd === "update") { runUpdateCmd(); return true; }
+    if (cmd === "coords") { runCoordsCmd(); return true; }
+    if (cmd === "zoom") { runZoomCmd(args[0]); return true; }
+    if (cmd === "debug") { runDebugCmd(); return true; }
+    if (cmd === "bug") { runBugCmd(); return true; }
+    if (cmd === "profile") { runProfileCmd(args[0]); return true; }
+    if (cmd === "status") { runStatusCmd(); return true; }
+    if (cmd === "help") { runHelpCmd(); return true; }
+    return false;
+  };
+
+  // Block outgoing Thalor chat commands before they hit the server so other players never see them
+  protocol.setOutgoingChatCommandHandler(dispatchThalorCommand);
 
   // 7. Start sploop.io-api v2 at document-start
   api.start();
