@@ -930,6 +930,14 @@ export class ThalorUI {
           <div class="th-section-title">Core Automation</div>
           <div class="th-grid">
             ${sw("Auto Heal", "combat.autoHeal")}
+            <div class="th-row" data-search="heal mode lovey hybrid safe">
+              <span class="th-label">Heal Mode</span>
+              <select class="th-select" data-select="combat.healMode">
+                <option value="hybrid">Hybrid (Lovey + Anti-Clown)</option>
+                <option value="lovey">Lovey Fast (Max Speed)</option>
+                <option value="safe">Safe (Strict Anti-Shame)</option>
+              </select>
+            </div>
             ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}

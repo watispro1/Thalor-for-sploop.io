@@ -980,4 +980,54 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     state.player.health = 100;
     vi.useRealTimers();
   });
+
+  it("v2.6.0: Lovey damage-scaled heal curve and Dsync+ multi-spike free-angle trap kill", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.naginataSync = false;
+    settings.combat.musketSync = false;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    // Lovey damage-scaled delay curve
+    expect(combat.getLoveyHealDelay(75)).toBe(110);
+    expect(combat.getLoveyHealDelay(50)).toBe(77);
+    expect(combat.getLoveyHealDelay(20)).toBe(20);
+
+    // Dsync+ multi-spike free-angle trap kill around a trapped enemy
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1160, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(1500, {
+      id: 1500, sid: 7, type: RawEntityType.TRAP, x: 1150, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    combat.tick();
+    vi.advanceTimersByTime(100);
+    const spikesPlaced = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE).length;
+    expect(spikesPlaced).toBeGreaterThanOrEqual(2);
+    vi.useRealTimers();
+  });
 });

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.5.1
+// @version      2.6.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.5.1";
+  var VERSION = "2.6.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.6.0",
+      date: "2026-12-24",
+      changes: [
+        "Added Heal Mode selector in Combat: Hybrid (Lovey damage-scaled speed + Anti-Clown guard, new default), Lovey Fast (exact Lovey Mod damage-scaled speed & instant Anti-Sync), and Safe (strict anti-shame)",
+        "Upgraded Anti-Sync to Lovey-style 2-tier emergency healing (HP <= 65 single fast heal, HP <= 50 double emergency burst)",
+        "Upgraded AutoPlace to Dsync+: staggers up to 3 NON-overlapping free spikes around trapped enemies (with Berserker swap if ready) and adds velocity-predicted dual-trap intercept in non-standard placement modes"
+      ]
+    },
     {
       version: "2.5.1",
       date: "2026-12-24",
@@ -4745,9 +4754,34 @@
       this.recordDamageIfNew(now);
       return this.recentDamageTimes.length >= 2;
     }
+    /** Returns up to `count` distinct free placement angles around `base`, spaced >= minSep rad apart. */
+    findFreePlacementAngles(origin, base, count, maxSpread = 1.4, minSep = 0.45) {
+      const steps = [0, 0.48, -0.48, 0.96, -0.96, 1.38, -1.38, 1.85, -1.85, Math.PI];
+      const picked = [];
+      for (const off of steps) {
+        if (picked.length >= count) break;
+        if (Math.abs(off) > maxSpread) continue;
+        const cand = base + off;
+        if (!this.isPlacementFree(origin, cand)) continue;
+        const tooClose = picked.some((p) => {
+          const d = Math.abs(Math.atan2(Math.sin(cand - p), Math.cos(cand - p)));
+          return d < minSep;
+        });
+        if (!tooClose) picked.push(cand);
+      }
+      return picked;
+    }
+    /** Computes Lovey Mod damage-scaled heal delay (ms). */
+    getLoveyHealDelay(hp) {
+      const dmgTaken = Math.max(0, 100 - hp);
+      if (dmgTaken >= 70) return Math.max(20, 100 - dmgTaken);
+      if (dmgTaken >= 40) return 77;
+      return 110;
+    }
     /** ms until eating is safe (0 = safe now). */
     msUntilSafeEat(now, settings) {
-      if (!settings.combat.antiClownHeal) return 0;
+      const mode = settings.combat.healMode || "hybrid";
+      if (!settings.combat.antiClownHeal || mode === "lovey") return 0;
       this.recordDamageIfNew(now);
       const cutoff = now - 1050;
       while (this.recentHealTimes.length && this.recentHealTimes[0] < cutoff) {
@@ -4757,14 +4791,15 @@
         this.shameEstimate--;
         this.lastShameDecayAt = now;
       }
-      const minSpacing = Math.max(95, (Number(settings.combat.autoHealDelay) || 145) - 25);
+      const baseCfg = Number(settings.combat.autoHealDelay) || 145;
+      const minSpacing = mode === "hybrid" ? Math.max(70, Math.min(110, baseCfg - 45)) : Math.max(95, baseCfg - 25);
       let wait = Math.max(0, this.lastHealAt + minSpacing - now);
       if (this.recentHealTimes.length >= 4) {
         wait = Math.max(wait, this.recentHealTimes[0] + 1050 - now);
       }
       const sinceDmg = now - this.state.flags.lastDamageAt;
       const hitSpam = this.recentDamageTimes.length >= 2;
-      const emergency = this.shameEstimate < 4 && (this.state.player.health <= 52 || hitSpam && this.state.player.health <= 68);
+      const emergency = this.shameEstimate < 4 && (mode === "hybrid" ? this.state.player.health <= 58 || hitSpam && this.state.player.health <= 72 : this.state.player.health <= 45 || hitSpam && this.state.player.health <= 60);
       if (sinceDmg < _CombatEngine.SHAME_GAP_MS && !emergency) {
         wait = Math.max(wait, _CombatEngine.SHAME_GAP_MS - sinceDmg);
       }
@@ -4797,9 +4832,10 @@
       const settings0 = this.getSettings();
       const hp0 = this.state.player.health;
       const now0 = performance.now();
+      const mode0 = settings0.combat.healMode || "hybrid";
       const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
       const urgentHitSpam = hp0 <= 42 && this.isUnderHitSpam(now0) && !settings0.combat.legitMode;
-      const initialDelay = urgentHitSpam ? Math.floor(25 + Math.random() * 25) : settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
+      const initialDelay = urgentHitSpam ? Math.floor(25 + Math.random() * 25) : settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : mode0 === "lovey" ? this.getLoveyHealDelay(hp0) : mode0 === "hybrid" ? Math.max(60, this.getLoveyHealDelay(hp0) + Math.floor(Math.random() * 24)) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
       const step = () => {
         const settings = this.getSettings();
         const hp = this.state.player.health;
@@ -4819,10 +4855,15 @@
           return;
         }
         const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
+        const healMode = settings.combat.healMode || "hybrid";
         const jitter = Math.floor((Math.random() - 0.5) * 36);
         let nextDelay = cfgDelay + jitter;
         if (isLegit) {
           nextDelay = Math.floor(150 + Math.random() * 90);
+        } else if (healMode === "lovey") {
+          nextDelay = this.getLoveyHealDelay(hp);
+        } else if (healMode === "hybrid") {
+          nextDelay = Math.max(70, this.getLoveyHealDelay(hp) + Math.floor(Math.random() * 22));
         } else if (hp <= 35 && (this.isTrapped() || this.state.nearestEnemy && Math.hypot(this.state.nearestEnemy.x - this.state.player.x, this.state.nearestEnemy.y - this.state.player.y) <= 165)) {
           nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
         } else if (hp < 40) {
@@ -4832,7 +4873,7 @@
         } else {
           nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
         }
-        setTimeout(step, Math.max(95, nextDelay));
+        setTimeout(step, Math.max(healMode === "lovey" ? 20 : 70, nextDelay));
       };
       setTimeout(step, initialDelay);
     }
@@ -5078,13 +5119,26 @@
       }
       this.evaluateAutoHat(now, settings, enemy, nearDist, hp, Boolean(enemyTrap) && canAutoBreak);
       let antiSyncFired = false;
-      if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 55 && !this.state.flags.antiSyncCooldown) {
+      if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && hp <= 65 && !this.state.flags.antiSyncCooldown) {
         antiSyncFired = true;
         this.state.flags.antiSyncCooldown = true;
-        setTimeout(() => {
-          if (!this.state.player.alive || this.state.player.health > 85) return;
-          this.performSafeHeal();
-        }, Math.floor(20 + Math.random() * 20));
+        const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
+        if (isLoveyRaw && hp <= 50) {
+          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+          this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
+        } else {
+          setTimeout(() => {
+            if (!this.state.player.alive || this.state.player.health > 88) return;
+            this.performSafeHeal();
+            if (hp <= 50 && this.state.player.alive && this.state.player.health <= 75) {
+              setTimeout(() => {
+                if (this.state.player.alive && this.state.player.health <= 80) {
+                  this.performSafeHeal();
+                }
+              }, isLoveyRaw ? 25 : 95);
+            }
+          }, isLoveyRaw ? 0 : Math.floor(20 + Math.random() * 20));
+        }
         this.startHealLoop();
         this.notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
         setTimeout(() => {
@@ -5171,30 +5225,47 @@
         }, 1400);
         return;
       }
-      if (settings.combat.autoPlacer && enemy && hp >= 65 && nearDist <= 200 && !this.state.flags.autoPlacerCooldown) {
+      if (settings.combat.autoPlacer && enemy && hp >= 60 && nearDist <= 210 && !this.state.flags.autoPlacerCooldown) {
         const enemyInMyTrap = isEnemyInAllyTrap(this.state, enemy);
         if (enemyInMyTrap) {
-          const angle = this.findFreePlacementAngle(origin, nearAngle, 1.05);
-          if (angle !== null) {
+          const angles = this.findFreePlacementAngles(origin, nearAngle, 3, 1.4, 0.45);
+          if (angles.length > 0) {
             this.state.flags.autoPlacerCooldown = true;
-            this.lockAction(130);
+            this.lockAction(150);
             if (this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
               this.protocol.equipHat(Hats.BERSERKER, true, false);
               this.activeAutoHatSource = "sync";
             }
-            this.protocol.place(ItemType.SPIKE, angle);
+            angles.forEach((a, idx) => {
+              if (idx === 0) {
+                this.protocol.place(ItemType.SPIKE, a);
+              } else {
+                setTimeout(() => {
+                  if (this.state.player.alive && !this.isTrapped()) {
+                    this.protocol.place(ItemType.SPIKE, a);
+                  }
+                }, idx * 28);
+              }
+            });
             setTimeout(() => {
               this.state.flags.autoPlacerCooldown = false;
-            }, Math.max(90, 1e3 / settings.combat.placementCps));
+            }, Math.max(120, 1e3 / settings.combat.placementCps));
             return;
           }
         } else {
           const pred = predictTargetPosition(this.state.player, enemy, 24);
-          const angle = this.findFreePlacementAngle(origin, origin.angleTo(pred), 0.8);
-          if (angle !== null) {
+          const angles = this.findFreePlacementAngles(origin, origin.angleTo(pred), 2, 0.95, 0.5);
+          if (angles.length > 0) {
             this.state.flags.autoPlacerCooldown = true;
             this.lockAction(130);
-            this.protocol.place(ItemType.TRAP, angle);
+            this.protocol.place(ItemType.TRAP, angles[0]);
+            if (angles[1] !== void 0 && settings.combat.placementMode !== "standard") {
+              setTimeout(() => {
+                if (this.state.player.alive && !this.isTrapped()) {
+                  this.protocol.place(ItemType.TRAP, angles[1]);
+                }
+              }, 30);
+            }
             setTimeout(() => {
               this.state.flags.autoPlacerCooldown = false;
             }, Math.max(90, 1e3 / settings.combat.placementCps));
@@ -5857,6 +5928,7 @@
     },
     combat: {
       autoHeal: true,
+      healMode: "hybrid",
       antiClownHeal: true,
       autoHealDelay: 145,
       antiSync: true,
@@ -5994,6 +6066,7 @@
       Object.assign(settings.combat, {
         legitMode: false,
         autoHeal: true,
+        healMode: "hybrid",
         antiSync: true,
         autoBreakTrap: true,
         antiTrapRing: true,
@@ -6012,6 +6085,7 @@
       Object.assign(settings.combat, {
         legitMode: false,
         autoHeal: true,
+        healMode: "hybrid",
         antiSync: true,
         autoBreakTrap: true,
         antiTrapRing: true,
@@ -6034,6 +6108,7 @@
       Object.assign(settings.combat, {
         legitMode: true,
         legitAutoHeal: true,
+        healMode: "safe",
         placeAssist: true,
         autoHeal: false,
         antiSync: false,
@@ -6868,6 +6943,14 @@ _(truncated)_` : rawBody;
           <div class="th-section-title">Core Automation</div>
           <div class="th-grid">
             ${sw("Auto Heal", "combat.autoHeal")}
+            <div class="th-row" data-search="heal mode lovey hybrid safe">
+              <span class="th-label">Heal Mode</span>
+              <select class="th-select" data-select="combat.healMode">
+                <option value="hybrid">Hybrid (Lovey + Anti-Clown)</option>
+                <option value="lovey">Lovey Fast (Max Speed)</option>
+                <option value="safe">Safe (Strict Anti-Shame)</option>
+              </select>
+            </div>
             ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}

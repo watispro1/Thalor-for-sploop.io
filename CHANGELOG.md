@@ -4,6 +4,21 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-24
+
+### Added
+- **Heal Mode Selector (Combat tab)**:
+  - **Hybrid (default)**: Lovey Mod's damage-scaled speed curve (`110ms` light, `77ms` medium, `20–30ms` heavy) combined with Thalor's rolling `max 4 eats / ~1.05s` anti-clown burst cap and hit-spam override.
+  - **Lovey Fast**: Exact Lovey Mod damage-scaled heal speed + instant double-eat Anti-Sync.
+  - **Safe**: Conservative anti-shame humanized delays.
+- **Dsync+ Multi-Spike Free-Angle Placement (`findFreePlacementAngles`)**: Computes distinct, non-overlapping placement angles spaced `>= 0.45 rad` apart.
+
+### Changed
+- **Lovey-Style 2-Tier Anti-Sync**: Triggers at `HP <= 65` (single fast heal) and escalates at `HP <= 50` (double emergency burst).
+- **Dsync+ Smart AutoPlace**: Staggers up to **3 clean non-overlapping spikes** around a trapped enemy (with Berserker swap if ready) instead of random overlapping junk, and places velocity-predicted trap intercepts (+ optional backup trap in Double/Enemy modes).
+
+---
+
 ## [2.5.1] - 2026-12-24
 
 ### Fixed

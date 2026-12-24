@@ -2,6 +2,7 @@ import type { StorageManager } from "sploop.io-api";
 import type { MultiboxRole } from "./multibox.js";
 
 export type PlacementMode = "standard" | "double" | "enemy";
+export type HealMode = "hybrid" | "lovey" | "safe";
 export type TargetPriority = "nearest" | "lowest-hp" | "threat";
 export type PresetName = "balanced" | "rage" | "legit";
 export type UpgradePathName = "none" | "katana_musket" | "naginata_musket" | "stick_shield";
@@ -10,6 +11,7 @@ export interface ThalorSettings {
   keybinds: Record<string, string>;
   combat: {
     autoHeal: boolean;
+    healMode: HealMode;
     antiClownHeal: boolean;
     autoHealDelay: number;
     antiSync: boolean;
@@ -138,6 +140,7 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
   },
   combat: {
     autoHeal: true,
+    healMode: "hybrid",
     antiClownHeal: true,
     autoHealDelay: 145,
     antiSync: true,
@@ -290,6 +293,7 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
     Object.assign(settings.combat, {
       legitMode: false,
       autoHeal: true,
+      healMode: "hybrid" as HealMode,
       antiSync: true,
       autoBreakTrap: true,
       antiTrapRing: true,
@@ -308,6 +312,7 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
     Object.assign(settings.combat, {
       legitMode: false,
       autoHeal: true,
+      healMode: "hybrid" as HealMode,
       antiSync: true,
       autoBreakTrap: true,
       antiTrapRing: true,
@@ -330,6 +335,7 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
     Object.assign(settings.combat, {
       legitMode: true,
       legitAutoHeal: true,
+      healMode: "safe" as HealMode,
       placeAssist: true,
       autoHeal: false,
       antiSync: false,

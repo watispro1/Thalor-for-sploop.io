@@ -1,4 +1,4 @@
-export const VERSION = "2.5.1";
+export const VERSION = "2.6.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.6.0",
+    date: "2026-12-24",
+    changes: [
+      "Added Heal Mode selector in Combat: Hybrid (Lovey damage-scaled speed + Anti-Clown guard, new default), Lovey Fast (exact Lovey Mod damage-scaled speed & instant Anti-Sync), and Safe (strict anti-shame)",
+      "Upgraded Anti-Sync to Lovey-style 2-tier emergency healing (HP <= 65 single fast heal, HP <= 50 double emergency burst)",
+      "Upgraded AutoPlace to Dsync+: staggers up to 3 NON-overlapping free spikes around trapped enemies (with Berserker swap if ready) and adds velocity-predicted dual-trap intercept in non-standard placement modes",
+    ],
+  },
   {
     version: "2.5.1",
     date: "2026-12-24",
