@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.12.1
+// @version      3.0.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -15,7 +15,7 @@
 
 "use strict";
 (() => {
-  // ../sploop.io-api/dist/chunk-SLCF2B6U.mjs
+  // node_modules/sploop.io-api/dist/chunk-RH3EGHFD.mjs
   var EventBus = class {
     constructor() {
       this.listeners = /* @__PURE__ */ new Map();
@@ -497,8 +497,8 @@
       this.name = name;
       this.version = version;
     }
-    description(text) {
-      this.desc = text;
+    description(text2) {
+      this.desc = text2;
       return this;
     }
     startDisabled() {
@@ -574,8 +574,8 @@
           this.initCb?.(ctx);
         },
         onEnable: (ctx) => {
-          for (const kb of this.keybinds) {
-            this.host.keybinds.register(kb);
+          for (const kb2 of this.keybinds) {
+            this.host.keybinds.register(kb2);
           }
           for (const w of this.hudWidgets) {
             this.host.hud.enableWidget(w);
@@ -586,8 +586,8 @@
           this.enableCb?.(ctx);
         },
         onDisable: (ctx) => {
-          for (const kb of this.keybinds) {
-            this.host.keybinds.unregister(kb.id);
+          for (const kb2 of this.keybinds) {
+            this.host.keybinds.unregister(kb2.id);
           }
           for (const w of this.hudWidgets) {
             this.host.hud.disableWidget(w);
@@ -614,7 +614,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-NVH5PMEH.mjs
+  // node_modules/sploop.io-api/dist/chunk-6V4SFQLX.mjs
   var DEFAULT_ITEMS = [
     // Weapons
     { id: 0, name: "Tool Hammer", category: "weapon", damage: 25, range: 65, speed: 300, slot: 0 },
@@ -753,33 +753,49 @@
     }
   };
   var DEFAULT_OUTGOING_OPCODES = {
-    SPAWN: 1,
-    MOVE: 2,
-    ANGLE: 3,
-    ATTACK: 4,
-    STOP_ATTACK: 5,
-    SELECT_ITEM: 6,
-    PLACE: 7,
-    EQUIP_HAT: 8,
-    BUY_HAT: 9,
-    UPGRADE: 10,
-    CHAT: 11,
-    CLAN_CREATE: 12,
-    CLAN_JOIN: 13,
-    CLAN_LEAVE: 14,
-    PING: 15
+    SELECT_ITEM: 0,
+    MOVE_ANGLE: 1,
+    SELECT_BY_ID: 2,
+    EQUIP_HAT: 5,
+    BUY_HAT: 5,
+    MOVE: 6,
+    CHAT: 7,
+    SPAWN: 10,
+    ANGLE: 13,
+    UPGRADE: 14,
+    PING: 15,
+    ACCEPT_DECLINE: 17,
+    STOP_ATTACK: 18,
+    ATTACK: 19,
+    PLACE: 19,
+    SCYTHE: 20,
+    CLAN_JOIN: 21,
+    CLAN_CREATE: 22,
+    AUTO_ATTACK: 23,
+    CLAN_LEAVE: 24,
+    KICK: 25
   };
   var DEFAULT_INCOMING_OPCODES = {
-    SPAWN_ACK: 101,
-    DEATH: 102,
-    UPDATE_ENTITIES: 103,
-    REMOVE_ENTITY: 104,
-    UPDATE_HEALTH: 105,
-    UPDATE_RESOURCES: 106,
-    LEADERBOARD: 107,
-    CHAT_BROADCAST: 108,
-    CLAN_UPDATE: 109,
-    PONG: 110
+    LEADERBOARD: 3,
+    UPDATE_HEALTH: 6,
+    PLAYER_STATS: 8,
+    CONNECT: 12,
+    UPGRADE_OFFER: 14,
+    PONG: 15,
+    CLAN_UPDATE: 16,
+    CLAN_REQUEST: 17,
+    DEATH: 19,
+    UPDATE_ENTITIES: 20,
+    KILL_UPDATE: 22,
+    CLAN_JOIN_CREATE: 24,
+    CLAN_DELETE: 27,
+    KILLED: 28,
+    ATTACK_ANIMATION: 29,
+    CHAT_BROADCAST: 30,
+    PLAYER_SPAWNED: 32,
+    UPDATE_RESOURCES: 33,
+    SPAWN_ACK: 35,
+    REMOVE_ENTITY: 104
   };
   var OUTGOING_KEYS = new Set(Object.keys(DEFAULT_OUTGOING_OPCODES));
   var PacketRegistry = class {
@@ -842,11 +858,30 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-7AYVC736.mjs
+  // node_modules/sploop.io-api/dist/chunk-ZFEL3JJL.mjs
+  function encodeAngle16(rad) {
+    const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
+    const val = Math.round(norm) & 65535;
+    return [val & 255, val >> 8 & 255];
+  }
+  function decodeAngle16(lo, hi) {
+    const val = lo & 255 | (hi & 255) << 8;
+    return val / 65535 * (Math.PI * 2) - Math.PI;
+  }
+  function decodeAngle8(byte) {
+    return (byte & 255) / 255 * (Math.PI * 2) - Math.PI;
+  }
+  function mapRawEntityType(rawType) {
+    if (rawType === 0) return "player";
+    if (rawType === 29) return "projectile";
+    return "building";
+  }
   var PacketCodec = class {
     constructor(packets) {
       this.encoders = /* @__PURE__ */ new Map();
       this.decoders = /* @__PURE__ */ new Map();
+      this.textEncoder = new TextEncoder();
+      this.textDecoder = new TextDecoder();
       this.packets = packets;
     }
     registerEncoder(type, encoder) {
@@ -855,16 +890,16 @@
     registerDecoder(type, decoder) {
       this.decoders.set(type, decoder);
     }
-    encode(type, payload = {}, format = "json") {
+    encode(type, payload = {}, format = "binary") {
       const opcode = this.packets.getOpcode(type);
       const custom = this.encoders.get(type);
       if (custom) {
         return custom(opcode, payload);
       }
-      if (format === "binary") {
-        return this.encodeBinaryDefault(type, opcode, payload);
+      if (format === "json") {
+        return JSON.stringify([opcode, payload]);
       }
-      return JSON.stringify([opcode, payload]);
+      return this.encodeBinaryDefault(type, opcode, payload);
     }
     decode(raw, direction) {
       if (typeof raw === "string") {
@@ -889,36 +924,225 @@
       const type = this.packets.getType(opcode, direction) ?? "UNKNOWN";
       const custom = type !== "UNKNOWN" ? this.decoders.get(type) : void 0;
       try {
-        const payload = custom ? custom(bytes, opcode) : this.decodeBinaryDefault(type, bytes);
+        const payload = custom ? custom(bytes, opcode) : direction === "out" ? this.decodeBinaryOutgoing(type, bytes) : this.decodeBinaryIncoming(type, bytes);
         return { type, opcode, direction, payload, raw: bytes };
       } catch {
         return { type: "UNKNOWN", opcode, direction, payload: bytes, raw: bytes };
       }
     }
     encodeBinaryDefault(type, opcode, payload) {
-      if (type === "ANGLE" && payload && typeof payload === "object" && "angle" in payload) {
-        const angle = Number(payload.angle) || 0;
-        const buf = new ArrayBuffer(5);
-        const view = new DataView(buf);
-        view.setUint8(0, opcode & 255);
-        view.setFloat32(1, angle, true);
-        return new Uint8Array(buf);
+      const p = payload && typeof payload === "object" ? payload : {};
+      switch (type) {
+        case "ANGLE":
+        case "ATTACK":
+        case "PLACE":
+        case "MOVE_ANGLE": {
+          const angle = Number(p.angle ?? p.direction) || 0;
+          const [lo, hi] = encodeAngle16(angle);
+          return new Uint8Array([opcode & 255, lo, hi]);
+        }
+        case "STOP_ATTACK":
+        case "CLAN_LEAVE":
+          return new Uint8Array([opcode & 255]);
+        case "SELECT_ITEM":
+        case "SELECT_BY_ID":
+        case "UPGRADE": {
+          const id = Number(p.itemId ?? p.slot ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "EQUIP_HAT":
+        case "BUY_HAT": {
+          const id = Number(p.hatId ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "MOVE": {
+          const dir = p.direction === null || p.direction === void 0 ? 0 : Number(p.direction) || 0;
+          return new Uint8Array([opcode & 255, dir & 255]);
+        }
+        case "AUTO_ATTACK":
+        case "ACCEPT_DECLINE": {
+          const flag = Boolean(p.active ?? p.enable ?? p.accept) ? 1 : 0;
+          return new Uint8Array([opcode & 255, flag]);
+        }
+        case "KICK": {
+          const id = Number(p.id ?? p.playerId ?? 0) || 0;
+          return new Uint8Array([opcode & 255, id & 255]);
+        }
+        case "CHAT": {
+          const msg = String(p.message ?? "").slice(0, 35);
+          const encoded = this.textEncoder.encode(msg);
+          const out = new Uint8Array(1 + encoded.byteLength);
+          out[0] = opcode & 255;
+          out.set(encoded, 1);
+          return out;
+        }
+        case "CLAN_CREATE":
+        case "CLAN_JOIN": {
+          const text2 = String(p.name ?? p.clanId ?? "");
+          const encoded = this.textEncoder.encode(text2);
+          const out = new Uint8Array(1 + encoded.byteLength);
+          out[0] = opcode & 255;
+          out.set(encoded, 1);
+          return out;
+        }
+        default: {
+          const jsonBytes = this.textEncoder.encode(JSON.stringify(payload ?? {}));
+          const out = new Uint8Array(1 + jsonBytes.byteLength);
+          out[0] = opcode & 255;
+          out.set(jsonBytes, 1);
+          return out;
+        }
       }
-      const jsonBytes = new TextEncoder().encode(JSON.stringify(payload ?? {}));
-      const out = new Uint8Array(1 + jsonBytes.byteLength);
-      out[0] = opcode & 255;
-      out.set(jsonBytes, 1);
-      return out;
     }
-    decodeBinaryDefault(type, bytes) {
-      if (type === "ANGLE" && bytes.byteLength >= 5) {
-        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-        return { angle: view.getFloat32(1, true) };
+    decodeBinaryOutgoing(type, bytes) {
+      switch (type) {
+        case "ANGLE":
+        case "ATTACK":
+        case "PLACE":
+        case "MOVE_ANGLE":
+          return bytes.byteLength >= 3 ? { angle: decodeAngle16(bytes[1], bytes[2]) } : { angle: 0 };
+        case "STOP_ATTACK":
+        case "CLAN_LEAVE":
+          return {};
+        case "SELECT_ITEM":
+        case "SELECT_BY_ID":
+        case "UPGRADE":
+          return { itemId: bytes[1] ?? 0 };
+        case "EQUIP_HAT":
+        case "BUY_HAT":
+          return { hatId: bytes[1] ?? 0 };
+        case "MOVE":
+          return { direction: bytes[1] ?? 0 };
+        case "AUTO_ATTACK":
+          return { active: (bytes[1] ?? 0) !== 0 };
+        case "ACCEPT_DECLINE":
+          return { accept: (bytes[1] ?? 0) !== 0 };
+        case "KICK":
+          return { id: bytes[1] ?? 0 };
+        case "CHAT": {
+          const message = this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "");
+          return { message };
+        }
+        case "CLAN_CREATE":
+          return { name: this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "") };
+        case "CLAN_JOIN":
+          return { clanId: this.textDecoder.decode(bytes.subarray(1)).replace(/\0+$/g, "") };
+        default:
+          return this.decodeFallbackBinary(bytes);
       }
-      if (bytes.byteLength === 1) return {};
+    }
+    decodeBinaryIncoming(type, bytes) {
+      switch (type) {
+        case "UPDATE_ENTITIES": {
+          const entities = [];
+          for (let i = 1; i + 18 < bytes.byteLength; i += 19) {
+            const rawType = bytes[i];
+            const sid = bytes[i + 1];
+            const id = bytes[i + 2] | bytes[i + 3] << 8;
+            const x = bytes[i + 4] | bytes[i + 5] << 8;
+            const y = bytes[i + 6] | bytes[i + 7] << 8;
+            const flags = bytes[i + 8];
+            const angle = decodeAngle8(bytes[i + 9]);
+            const itemId = bytes[i + 10];
+            const hatId = bytes[i + 11];
+            const team = bytes[i + 12];
+            const health = bytes[i + 13] / 255 * 100;
+            entities.push({
+              id,
+              sid,
+              rawType,
+              type: mapRawEntityType(rawType),
+              x,
+              y,
+              flags,
+              removed: (flags & 2) !== 0,
+              angle,
+              itemId,
+              hatId,
+              team,
+              clanId: team ? String(team) : null,
+              health,
+              maxHealth: 100
+            });
+          }
+          return entities;
+        }
+        case "PONG": {
+          if (bytes.byteLength >= 3) {
+            return { rtt: bytes[1] | bytes[2] << 8 };
+          }
+          if (bytes.byteLength >= 2) {
+            return { rtt: bytes[1] };
+          }
+          return {};
+        }
+        case "DEATH":
+          return {};
+        case "SPAWN_ACK": {
+          if (bytes.byteLength >= 2) {
+            return { id: bytes[1] };
+          }
+          return {};
+        }
+        case "PLAYER_STATS": {
+          if (bytes.byteLength >= 5) {
+            const xp = Math.max(
+              0,
+              (bytes[1] | bytes[2] << 8 | bytes[3] << 16 | bytes[4] << 24) >>> 0
+            );
+            const age = Math.floor(Math.pow(Math.log(1 + xp), 2.4) / 13);
+            return { xp, age };
+          }
+          return {};
+        }
+        case "CHAT_BROADCAST": {
+          if (bytes.byteLength >= 3) {
+            const b2 = bytes[2];
+            const is16BitId = bytes.byteLength >= 4 && b2 < 32;
+            const senderId = is16BitId ? bytes[1] | b2 << 8 : bytes[1];
+            const text2 = this.textDecoder.decode(bytes.subarray(is16BitId ? 3 : 2)).replace(/\0+$/g, "");
+            return { senderId, text: text2 };
+          }
+          return { senderId: -1, text: "" };
+        }
+        case "CLAN_UPDATE":
+        case "CLAN_JOIN_CREATE": {
+          const clanId = bytes.byteLength >= 2 ? String(bytes[1]) : null;
+          const members = [];
+          for (let i = 2; i < bytes.byteLength; i++) {
+            members.push(bytes[i]);
+          }
+          return { clanId, members };
+        }
+        case "CLAN_DELETE":
+          return { clanId: null, members: [] };
+        case "UPGRADE_OFFER": {
+          const items = [];
+          for (let i = 1; i < bytes.byteLength; i++) {
+            items.push(bytes[i]);
+          }
+          return { items };
+        }
+        case "UPDATE_HEALTH": {
+          if (bytes.byteLength >= 4) {
+            const id = bytes[1] | bytes[2] << 8;
+            const health = bytes[3] / 255 * 100;
+            return { id, health, maxHealth: 100 };
+          }
+          if (bytes.byteLength >= 2) {
+            return { health: bytes[1] / 255 * 100, maxHealth: 100 };
+          }
+          return {};
+        }
+        default:
+          return this.decodeFallbackBinary(bytes);
+      }
+    }
+    decodeFallbackBinary(bytes) {
+      if (bytes.byteLength <= 1) return {};
       try {
-        const text = new TextDecoder().decode(bytes.subarray(1));
-        return JSON.parse(text);
+        const text2 = this.textDecoder.decode(bytes.subarray(1));
+        return JSON.parse(text2);
       } catch {
         return bytes.subarray(1);
       }
@@ -944,7 +1168,7 @@
       this.events = options.events;
       this.codec = options.codec;
       this.globalObject = options.globalObject ?? globalThis;
-      this.defaultFormat = options.defaultFormat ?? "json";
+      this.defaultFormat = options.defaultFormat ?? "binary";
     }
     hook() {
       if (this.hooked) return;
@@ -1179,14 +1403,26 @@
       const merged = prev ? { ...prev, ...cleaned, id: entity.id, x: entity.x, y: entity.y } : { ...cleaned, id: entity.id, type: entity.type ?? "unknown", x: entity.x, y: entity.y };
       this.entities.set(entity.id, merged);
       if (this.localPlayer.id !== null && entity.id === this.localPlayer.id) {
+        const prevHp = this.localPlayer.health;
         this.localPlayer.x = merged.x;
         this.localPlayer.y = merged.y;
         if (merged.vx !== void 0) this.localPlayer.vx = merged.vx;
         if (merged.vy !== void 0) this.localPlayer.vy = merged.vy;
         if (merged.angle !== void 0) this.localPlayer.angle = merged.angle;
-        if (merged.health !== void 0) this.localPlayer.health = merged.health;
+        if (merged.health !== void 0) {
+          this.localPlayer.health = merged.health;
+          if (this.localPlayer.alive && merged.health < prevHp - 0.5) {
+            this.events.emit("player:damage", {
+              previous: prevHp,
+              current: merged.health,
+              delta: prevHp - merged.health
+            });
+          }
+        }
         if (merged.maxHealth !== void 0) this.localPlayer.maxHealth = merged.maxHealth;
         if (merged.clanId !== void 0) this.localPlayer.clanId = merged.clanId;
+        if (merged.itemId !== void 0) this.localPlayer.activeItemId = merged.itemId;
+        if (merged.hatId !== void 0) this.localPlayer.activeHatId = merged.hatId;
       }
       if (isNew) {
         this.events.emit("entity:add", merged);
@@ -1260,12 +1496,23 @@
       const payload = packet.payload;
       switch (packet.type) {
         case "SPAWN_ACK": {
+          if (Array.isArray(payload)) {
+            const id = Number(payload[0]);
+            if (!Number.isNaN(id)) this.localPlayer.id = id;
+            if (typeof payload[1] === "string") this.localPlayer.name = payload[1];
+            this.localPlayer.health = 100;
+            this.localPlayer.maxHealth = 100;
+            this.localPlayer.alive = true;
+            this.events.emit("player:spawn", this.getLocalPlayer());
+            break;
+          }
           if (!payload || typeof payload !== "object") return;
           const p = payload;
           this.localPlayer.id = typeof p.id === "number" ? p.id : this.localPlayer.id;
           this.localPlayer.name = typeof p.name === "string" ? p.name : this.localPlayer.name;
           this.localPlayer.x = typeof p.x === "number" ? p.x : this.localPlayer.x;
           this.localPlayer.y = typeof p.y === "number" ? p.y : this.localPlayer.y;
+          this.localPlayer.health = 100;
           this.localPlayer.alive = true;
           this.events.emit("player:spawn", this.getLocalPlayer());
           break;
@@ -1281,7 +1528,12 @@
           for (const raw of payload) {
             if (!raw || typeof raw !== "object") continue;
             const e = raw;
-            if (typeof e.id !== "number" || typeof e.x !== "number" || typeof e.y !== "number") continue;
+            if (typeof e.id !== "number") continue;
+            if (e.removed === true) {
+              this.removeEntity(e.id);
+              continue;
+            }
+            if (typeof e.x !== "number" || typeof e.y !== "number") continue;
             const existing = this.entities.get(e.id);
             this.upsertEntity({
               id: e.id,
@@ -1353,15 +1605,32 @@
           break;
         }
         case "CHAT_BROADCAST": {
-          if (!payload || typeof payload !== "object") return;
-          const m = payload;
-          if (typeof m.text !== "string") return;
-          const msg = {
-            senderId: typeof m.senderId === "number" ? m.senderId : -1,
-            senderName: typeof m.senderName === "string" ? m.senderName : "Unknown",
-            text: m.text,
-            timestamp: typeof m.timestamp === "number" ? m.timestamp : Date.now()
-          };
+          let senderId = -1;
+          let senderName;
+          let text2;
+          let timestamp = Date.now();
+          if (Array.isArray(payload)) {
+            if (typeof payload[1] === "string") {
+              senderId = Number(payload[0]) || -1;
+              text2 = payload[1];
+            } else if (Array.isArray(payload[0]) && typeof payload[0][1] === "string") {
+              senderId = Number(payload[0][0]) || -1;
+              text2 = String(payload[0][1]);
+            } else if (typeof payload[0] === "string") {
+              text2 = payload[0];
+            }
+          } else if (typeof payload === "string") {
+            text2 = payload;
+          } else if (payload && typeof payload === "object") {
+            const m = payload;
+            if (typeof m.text === "string") text2 = m.text;
+            if (typeof m.senderId === "number") senderId = m.senderId;
+            if (typeof m.senderName === "string") senderName = m.senderName;
+            if (typeof m.timestamp === "number") timestamp = m.timestamp;
+          }
+          if (!text2) return;
+          const resolvedName = senderName ?? (senderId === this.localPlayer.id && this.localPlayer.name ? this.localPlayer.name : this.entities.get(senderId)?.name ?? "Unknown");
+          const msg = { senderId, senderName: resolvedName, text: text2, timestamp };
           this.chatHistory.push(msg);
           if (this.chatHistory.length > this.maxChatHistory) {
             this.chatHistory.shift();
@@ -1369,7 +1638,8 @@
           this.events.emit("chat:message", msg);
           break;
         }
-        case "CLAN_UPDATE": {
+        case "CLAN_UPDATE":
+        case "CLAN_JOIN_CREATE": {
           if (!payload || typeof payload !== "object") return;
           const c = payload;
           if (typeof c.clanId === "string" || c.clanId === null) {
@@ -1377,8 +1647,27 @@
           }
           break;
         }
+        case "CLAN_DELETE": {
+          this.localPlayer.clanId = null;
+          break;
+        }
+        case "KILL_UPDATE": {
+          if (Array.isArray(payload) && typeof payload[0] === "number") {
+            this.localPlayer.kills = payload[0];
+          } else if (payload && typeof payload === "object" && typeof payload.kills === "number") {
+            this.localPlayer.kills = payload.kills;
+          }
+          break;
+        }
+        case "KILLED": {
+          this.localPlayer.kills++;
+          this.events.emit("stats:kill", { victim: typeof payload === "string" ? payload : void 0 });
+          break;
+        }
         case "PONG": {
-          if (payload && typeof payload === "object" && typeof payload.rtt === "number") {
+          if (typeof payload === "number" && !Number.isNaN(payload)) {
+            this.setPing(payload);
+          } else if (payload && typeof payload === "object" && typeof payload.rtt === "number") {
             this.setPing(payload.rtt);
           } else if (this.getLastPingSentAt) {
             const sentAt = this.getLastPingSentAt();
@@ -1541,7 +1830,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-H4O2EMSH.mjs
+  // node_modules/sploop.io-api/dist/chunk-7EWYEFGI.mjs
   var InputManager = class {
     constructor(options = {}) {
       this.keysDown = /* @__PURE__ */ new Set();
@@ -1604,16 +1893,16 @@
     isKeyDown(code) {
       return this.keysDown.has(code);
     }
-    isMouseDown(button = 0) {
-      return this.mouseDown.has(button);
+    isMouseDown(button2 = 0) {
+      return this.mouseDown.has(button2);
     }
     getMousePos() {
       return { ...this.mousePos };
     }
-    getCps(button = 0) {
+    getCps(button2 = 0) {
       const now = Date.now();
-      this.pruneClicks(button, now);
-      return this.clickTimestamps.get(button)?.length ?? 0;
+      this.pruneClicks(button2, now);
+      return this.clickTimestamps.get(button2)?.length ?? 0;
     }
     isTypingInInput() {
       if (typeof document === "undefined") return false;
@@ -1630,8 +1919,8 @@
       }
       return false;
     }
-    pruneClicks(button, now) {
-      const list = this.clickTimestamps.get(button);
+    pruneClicks(button2, now) {
+      const list = this.clickTimestamps.get(button2);
       if (!list) return;
       const cutoff = now - 1e3;
       while (list.length > 0 && list[0] < cutoff) {
@@ -1993,7 +2282,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-5FABNTYX.mjs
+  // node_modules/sploop.io-api/dist/chunk-3N4DB6IO.mjs
   var OverlayRenderer = class {
     constructor(ctx) {
       this.ctx = ctx;
@@ -2027,8 +2316,8 @@
       this.ctx.stroke();
       this.ctx.restore();
     }
-    drawTracer(fromX, fromY, toX, toY, color = "#ff4d6d", lineWidth = 2) {
-      this.drawLine(fromX, fromY, toX, toY, { color, lineWidth, alpha: 0.85 });
+    drawTracer(fromX, fromY, toX, toY, color2 = "#ff4d6d", lineWidth = 2) {
+      this.drawLine(fromX, fromY, toX, toY, { color: color2, lineWidth, alpha: 0.85 });
     }
     drawCircle(x, y, radius, style = {}) {
       this.ctx.save();
@@ -2042,21 +2331,21 @@
       this.ctx.stroke();
       this.ctx.restore();
     }
-    drawRangeRing(x, y, radius, color = "rgba(102, 224, 255, 0.7)") {
-      this.drawCircle(x, y, radius, { color, lineWidth: 1.5, dash: [6, 4] });
+    drawRangeRing(x, y, radius, color2 = "rgba(102, 224, 255, 0.7)") {
+      this.drawCircle(x, y, radius, { color: color2, lineWidth: 1.5, dash: [6, 4] });
     }
-    drawRect(x, y, w, h, style = {}) {
+    drawRect(x, y, w, h2, style = {}) {
       this.ctx.save();
       this.applyStyle(style);
       if (style.fill) {
         this.ctx.fillStyle = style.fill;
-        this.ctx.fillRect(x, y, w, h);
+        this.ctx.fillRect(x, y, w, h2);
       }
-      this.ctx.strokeRect(x, y, w, h);
+      this.ctx.strokeRect(x, y, w, h2);
       this.ctx.restore();
     }
-    drawHitbox(x, y, radius, color = "#ffd166") {
-      this.drawCircle(x, y, radius, { color, lineWidth: 2, alpha: 0.9 });
+    drawHitbox(x, y, radius, color2 = "#ffd166") {
+      this.drawCircle(x, y, radius, { color: color2, lineWidth: 2, alpha: 0.9 });
     }
     drawHealthBar(x, y, width, height, health, maxHealth, fillColor = "#52d17a") {
       const ratio = maxHealth > 0 ? Math.max(0, Math.min(1, health / maxHealth)) : 0;
@@ -2070,22 +2359,22 @@
       this.ctx.strokeRect(x - width / 2, y, width, height);
       this.ctx.restore();
     }
-    drawLabel(x, y, text, options = {}) {
+    drawLabel(x, y, text2, options = {}) {
       this.ctx.save();
       this.ctx.font = options.font ?? "600 13px Inter, system-ui, sans-serif";
       this.ctx.textAlign = options.align ?? "center";
       this.ctx.strokeStyle = options.outline ?? "rgba(0, 0, 0, 0.85)";
       this.ctx.lineWidth = 3;
-      this.ctx.strokeText(text, x, y);
+      this.ctx.strokeText(text2, x, y);
       this.ctx.fillStyle = options.color ?? "#ffffff";
-      this.ctx.fillText(text, x, y);
+      this.ctx.fillText(text2, x, y);
       this.ctx.restore();
     }
-    drawCrosshair(x, y, size = 10, color = "#ffffff", gap = 3) {
-      this.drawLine(x - size, y, x - gap, y, { color, lineWidth: 2 });
-      this.drawLine(x + gap, y, x + size, y, { color, lineWidth: 2 });
-      this.drawLine(x, y - size, x, y - gap, { color, lineWidth: 2 });
-      this.drawLine(x, y + gap, x, y + size, { color, lineWidth: 2 });
+    drawCrosshair(x, y, size = 10, color2 = "#ffffff", gap = 3) {
+      this.drawLine(x - size, y, x - gap, y, { color: color2, lineWidth: 2 });
+      this.drawLine(x + gap, y, x + size, y, { color: color2, lineWidth: 2 });
+      this.drawLine(x, y - size, x, y - gap, { color: color2, lineWidth: 2 });
+      this.drawLine(x, y + gap, x, y + size, { color: color2, lineWidth: 2 });
     }
     applyStyle(style) {
       if (style.color) this.ctx.strokeStyle = style.color;
@@ -2532,21 +2821,21 @@
         });
         row.appendChild(input);
       } else if (ctrl.type === "select") {
-        const select = document.createElement("select");
-        select.setAttribute("data-sploop-control", ctrl.key);
+        const select2 = document.createElement("select");
+        select2.setAttribute("data-sploop-control", ctrl.key);
         const current = this.storage.get(storageKey, ctrl.defaultValue);
         for (const opt of ctrl.options) {
           const o = document.createElement("option");
           o.value = opt;
           o.textContent = opt;
           o.selected = opt === current;
-          select.appendChild(o);
+          select2.appendChild(o);
         }
-        select.addEventListener("change", () => {
-          this.storage.set(storageKey, select.value);
-          ctrl.onChange?.(select.value);
+        select2.addEventListener("change", () => {
+          this.storage.set(storageKey, select2.value);
+          ctrl.onChange?.(select2.value);
         });
-        row.appendChild(select);
+        row.appendChild(select2);
       } else if (ctrl.type === "color" || ctrl.type === "text") {
         const input = document.createElement("input");
         input.type = ctrl.type;
@@ -2684,8 +2973,8 @@
       this.storage.set("theme:gameZoom", this.gameZoom);
       this.applyStyles();
     }
-    setCustomCrosshair(style, color = "#ffffff", size = 10) {
-      this.crosshair = { style, color, size };
+    setCustomCrosshair(style, color2 = "#ffffff", size = 10) {
+      this.crosshair = { style, color: color2, size };
       this.storage.set("theme:crosshair", this.crosshair);
     }
     getCrosshairConfig() {
@@ -2733,7 +3022,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-FXAILFQT.mjs
+  // node_modules/sploop.io-api/dist/chunk-3Y3LDA3D.mjs
   var TargetSelector = class {
     constructor(world) {
       this.world = world;
@@ -2805,9 +3094,9 @@
       this.whitelist.add(playerId);
     }
     handleMessage(message) {
-      const text = message.text.trim();
-      if (!text.startsWith(this.prefix)) return false;
-      const parts = text.slice(this.prefix.length).trim().split(/\s+/).filter(Boolean);
+      const text2 = message.text.trim();
+      if (!text2.startsWith(this.prefix)) return false;
+      const parts = text2.slice(this.prefix.length).trim().split(/\s+/).filter(Boolean);
       if (parts.length === 0) return false;
       const rawCmd = parts[0].toLowerCase();
       const resolved = this.commands.has(rawCmd) ? rawCmd : this.aliases.get(rawCmd);
@@ -2843,7 +3132,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-MMI35U3H.mjs
+  // node_modules/sploop.io-api/dist/chunk-RX6QLQIZ.mjs
   var Vec2 = class _Vec2 {
     constructor(x = 0, y = 0) {
       this.x = x;
@@ -2960,7 +3249,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/chunk-6GUMWKJB.mjs
+  // node_modules/sploop.io-api/dist/chunk-2PO5ZFDA.mjs
   var Presets = class {
     constructor(host) {
       this.counter = 0;
@@ -3169,15 +3458,15 @@
         for (const entity of this.host.world.getPlayers()) {
           if (entity.id === me.id) continue;
           const isAlly2 = Boolean(me.clanId && entity.clanId === me.clanId);
-          const color = isAlly2 ? allyColor : enemyColor;
+          const color2 = isAlly2 ? allyColor : enemyColor;
           const pos = renderer.worldToScreen(entity.x, entity.y, cam);
-          if (tracers) renderer.drawTracer(center.x, center.y, pos.x, pos.y, color);
-          if (hitboxes) renderer.drawHitbox(pos.x, pos.y, (entity.radius ?? 28) * zoom, color);
+          if (tracers) renderer.drawTracer(center.x, center.y, pos.x, pos.y, color2);
+          if (hitboxes) renderer.drawHitbox(pos.x, pos.y, (entity.radius ?? 28) * zoom, color2);
           if (healthBars && entity.health !== void 0 && entity.maxHealth) {
-            renderer.drawHealthBar(pos.x, pos.y - 42, 56, 6, entity.health, entity.maxHealth, color);
+            renderer.drawHealthBar(pos.x, pos.y - 42, 56, 6, entity.health, entity.maxHealth, color2);
           }
           if (showNames && entity.name) {
-            renderer.drawLabel(pos.x, pos.y - 48, entity.name, { color });
+            renderer.drawLabel(pos.x, pos.y - 48, entity.name, { color: color2 });
           }
         }
       });
@@ -3304,7 +3593,7 @@
     }
   };
 
-  // ../sploop.io-api/dist/index.mjs
+  // node_modules/sploop.io-api/dist/index.mjs
   var SploopAPI = class {
     constructor(options = {}) {
       this.started = false;
@@ -3323,7 +3612,7 @@
         events: this.events,
         codec: this.codec,
         packets: this.packets,
-        defaultFormat: options.packetFormat ?? "json"
+        defaultFormat: options.packetFormat ?? "binary"
       });
       this.world = new WorldState(this.events, {
         getLastPingSentAt: () => this.socket.getLastPingSentAt()
@@ -3471,10 +3760,30 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.12.1";
+  var VERSION = "3.0.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "3.0.0",
+      date: "2026-12-24",
+      changes: [
+        "Brand-new menu: draggable, resizable window that remembers its position and size, sidebar tabs with icons, grouped setting cards, smooth open/close and tab animations",
+        "Every setting now has a short description (inline, or as a tooltip in Compact Mode) and a reset-to-default button when changed",
+        "Search jumps straight to a setting: matches are highlighted, results show the tab and current value, and Enter scrolls to and flashes the setting",
+        "Favorites: pin any setting or keybind with the star (or P) and find them all on the Favorites tab",
+        "New Interface tab: Menu Scale for small or large screens, Compact Mode, descriptions and animations toggles, plus a keyboard-shortcut cheat sheet",
+        "Full keyboard navigation: / or Ctrl+F to search, arrows to move and adjust, Enter/Space to toggle, PgUp/PgDn or Alt+1-9 to switch tabs; Esc clears the search before closing",
+        "Keybinds show conflicts, have an unbind button, and LMB no longer gets bound by accident (click the binding again to cancel)",
+        "HUD rework: cleaner Status HUD, Target HUD with HP-coloured bar and info chips, a standalone ArrayList that auto right-aligns, and themed Keystrokes",
+        "HUD layout editor: drag panels while the menu is open with snap-to-edges/centre/each-other guides, double-click to reset, per-element show/hide and scale",
+        "Profiles: unlimited named profiles with create, rename, duplicate, overwrite, delete, per-profile export and import; your old Slot 1-3 profiles are carried over automatically",
+        "Settings are now schema-driven with versioned migrations, so configs, profiles and exported files from older versions upgrade automatically",
+        "Multibox panel redesigned with a clear connection status, linked-tab list and setup steps (UI only, no behaviour changes)",
+        "Radar and trap indicator restyled to match the menu theme",
+        "Fixed CI: package-lock now resolves sploop.io-api from npm instead of a local folder"
+      ]
+    },
     {
       version: "2.12.1",
       date: "2026-12-24",
@@ -4024,15 +4333,15 @@
     while (arr.length && arr[0] < cutoff) arr.shift();
     return arr.length;
   }
-  function encodeAngle16(rad) {
+  function encodeAngle162(rad) {
     const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
     const val = Math.round(norm) & 65535;
     return [val & 255, val >> 8 & 255];
   }
-  function decodeAngle8(byte) {
+  function decodeAngle82(byte) {
     return byte / 255 * (Math.PI * 2) - Math.PI;
   }
-  function decodeAngle16(lo, hi) {
+  function decodeAngle162(lo, hi) {
     const val = lo | hi << 8;
     return val / 65535 * (Math.PI * 2) - Math.PI;
   }
@@ -4132,9 +4441,9 @@
       else if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
       else if (ArrayBuffer.isView(data)) bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       if (!bytes || bytes.length < 2 || bytes[0] !== ClientPacket.CHAT) return false;
-      const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
-      if (!text) return false;
-      return this.outgoingChatCommandHandler(text);
+      const text2 = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+      if (!text2) return false;
+      return this.outgoingChatCommandHandler(text2);
     }
     isConnected() {
       if (this.gameWs && this.gameWs.readyState === 1) return true;
@@ -4219,16 +4528,16 @@
           } else if (op === ClientPacket.HAT) {
             this.multiboxHooks.onHat?.(val);
           } else if (op === ClientPacket.CHAT && bytes.length >= 2) {
-            const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
-            if (text) {
-              this.recordChatMessage(this.state.player.id, text, true);
+            const text2 = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
+            if (text2) {
+              this.recordChatMessage(this.state.player.id, text2, true);
             }
           } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
-            const wireAngle = decodeAngle16(bytes[1], bytes[2]);
+            const wireAngle = decodeAngle162(bytes[1], bytes[2]);
             this.lastSentAngle = wireAngle;
             this.multiboxHooks.onAim?.(wireAngle);
           } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
-            this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1], bytes[2]), true);
+            this.multiboxHooks.onAttack?.(decodeAngle162(bytes[1], bytes[2]), true);
           }
         } else if (op === ClientPacket.STOP_ATTACK) {
           this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
@@ -4259,12 +4568,12 @@
       });
       this.api.codec.registerEncoder("ANGLE", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle16(angle);
+        const [lo, hi] = encodeAngle162(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("ATTACK", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle16(angle);
+        const [lo, hi] = encodeAngle162(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("STOP_ATTACK", (opcode) => new Uint8Array([opcode]));
@@ -4338,11 +4647,11 @@
       this.sendRawBytes([ClientPacket.MOVE, mask & 255]);
     }
     moveAngle(rad) {
-      const [lo, hi] = encodeAngle16(rad);
+      const [lo, hi] = encodeAngle162(rad);
       this.sendRawBytes([ClientPacket.MOVE_ANGLE, lo, hi]);
     }
     sendAngle(rad) {
-      const [lo, hi] = encodeAngle16(rad);
+      const [lo, hi] = encodeAngle162(rad);
       if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
         this.lastSentAngle = rad;
       }
@@ -4395,7 +4704,7 @@
       this.selectSlot(slot, force);
     }
     attack(angleRad) {
-      const [lo, hi] = encodeAngle16(angleRad);
+      const [lo, hi] = encodeAngle162(angleRad);
       this.sendRawBytes([ClientPacket.ATTACK, lo, hi]);
     }
     stopAttack() {
@@ -4437,17 +4746,17 @@
       this.multiboxHooks.onHat?.(hatId);
       return true;
     }
-    chat(text) {
-      if (!text) return;
-      const trimmed = String(text).slice(0, 35);
+    chat(text2) {
+      if (!text2) return;
+      const trimmed = String(text2).slice(0, 35);
       const encoded = this.encoder.encode(trimmed);
       if (this.sendRawBytes([ClientPacket.CHAT, ...encoded])) {
         this.recordChatMessage(this.state.player.id, trimmed, true);
       }
       this.multiboxHooks.onChat?.(trimmed);
     }
-    recordChatMessage(senderId, text, forceSelf = false) {
-      const clean = text.replace(/\0+$/g, "").trim();
+    recordChatMessage(senderId, text2, forceSelf = false) {
+      const clean = text2.replace(/\0+$/g, "").trim();
       if (!clean) return;
       const now = Date.now();
       const isSelf = forceSelf || this.state.player.id !== 0 && senderId === this.state.player.id;
@@ -4685,8 +4994,8 @@
             const is16BitId = bytes.length >= 4 && b2 < 32;
             const senderId = is16BitId ? bytes[1] | b2 << 8 : bytes[1];
             const textBytes = bytes.subarray(is16BitId ? 3 : 2);
-            const text = this.decoder.decode(textBytes);
-            this.recordChatMessage(senderId, text);
+            const text2 = this.decoder.decode(textBytes);
+            this.recordChatMessage(senderId, text2);
           }
           break;
         }
@@ -4723,7 +5032,7 @@
         const x = bytes[i + 4] | bytes[i + 5] << 8;
         const y = bytes[i + 6] | bytes[i + 7] << 8;
         const flags = bytes[i + 8];
-        const dir = decodeAngle8(bytes[i + 9]);
+        const dir = decodeAngle82(bytes[i + 9]);
         const weapon = bytes[i + 10];
         const hat = bytes[i + 11];
         const team = bytes[i + 12];
@@ -5865,9 +6174,9 @@
       if (!this.isMasterActive() || !this.getSettings().multibox.syncHats) return;
       this.post({ type: "hat", senderId: this.tabId, hatId });
     }
-    broadcastChat(text) {
+    broadcastChat(text2) {
       if (!this.isMasterActive() || !this.getSettings().multibox.syncChat) return;
-      this.post({ type: "chat", senderId: this.tabId, text });
+      this.post({ type: "chat", senderId: this.tabId, text: text2 });
     }
     sendTestPing() {
       this.syncChannel();
@@ -5948,6 +6257,32 @@
     }
   };
 
+  // src/ui/theme.ts
+  function getTheme(id) {
+    return THEMES[id] ?? THEMES.violet;
+  }
+  function hexToRgbTriplet(hex) {
+    const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+    if (!m) return "139, 92, 246";
+    let v = m[1];
+    if (v.length === 3) v = v.split("").map((c) => c + c).join("");
+    const n = parseInt(v, 16);
+    return `${n >> 16 & 255}, ${n >> 8 & 255}, ${n & 255}`;
+  }
+  function themeVars(theme) {
+    return {
+      "--th-accent": theme.accent,
+      "--th-accent-hi": theme.hi,
+      "--th-border": theme.border,
+      "--th-accent-rgb": hexToRgbTriplet(theme.accent)
+    };
+  }
+  function applyThemeVars(el, themeId) {
+    const theme = getTheme(themeId);
+    for (const [k, v] of Object.entries(themeVars(theme))) el.style.setProperty(k, v);
+    return theme;
+  }
+
   // src/overlay.ts
   var SPIKE_IMAGE_PATTERNS = ["hard_spike.png", "spike.png", "wood_spike.png"];
   function installSpinningSpikesHook(getSettings) {
@@ -5959,30 +6294,30 @@
         let x = 0;
         let y = 0;
         let w = 0;
-        let h = 0;
+        let h2 = 0;
         if (args.length === 2) {
           [x, y] = args;
           w = img.width;
-          h = img.height;
+          h2 = img.height;
         } else if (args.length === 4) {
-          [x, y, w, h] = args;
+          [x, y, w, h2] = args;
         } else if (args.length === 8) {
-          [, , , , x, y, w, h] = args;
+          [, , , , x, y, w, h2] = args;
         } else {
           return NativeDrawImage.apply(this, [img, ...args]);
         }
         const speed = Number(settings.visuals.spikeSpinSpeed) || 2;
         const rot = performance.now() / 1e3 * speed % (Math.PI * 2);
         this.save();
-        this.translate(x + w / 2, y + h / 2);
+        this.translate(x + w / 2, y + h2 / 2);
         this.rotate(rot);
         NativeDrawImage.call(
           this,
           img,
           -w / 2,
-          -h / 2,
+          -h2 / 2,
           w,
-          h
+          h2
         );
         this.restore();
         return;
@@ -6057,39 +6392,39 @@
       }
       this.wasAliveLastFrame = true;
       const w = this.canvas.width;
-      const h = this.canvas.height;
+      const h2 = this.canvas.height;
       this.renderer.clear();
       const cx = w / 2;
-      const cy = h / 2;
+      const cy = h2 / 2;
       this.state.hslHue = (this.state.hslHue + 1.5) % 360;
       const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
-      const theme = THEMES[settings.visuals.theme] || THEMES.violet;
+      const theme = getTheme(settings.visuals.theme);
       if (settings.visuals.damageVignette && this.state.player.alive) {
         const hitAlpha = performance.now() < this.state.flags.damageFlashUntil ? 0.36 * ((this.state.flags.damageFlashUntil - performance.now()) / 260) : 0;
         const lowHpAlpha = this.state.player.health < 60 ? 0.32 * (1 - Math.max(0, this.state.player.health) / 60) : 0;
         const alpha = Math.max(hitAlpha, lowHpAlpha);
         if (alpha > 0.01) {
-          const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.35, cx, cy, Math.max(w, h) * 0.72);
+          const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h2) * 0.35, cx, cy, Math.max(w, h2) * 0.72);
           grad.addColorStop(0, "rgba(239, 68, 68, 0)");
           grad.addColorStop(1, `rgba(239, 68, 68, ${alpha.toFixed(3)})`);
           this.ctx.fillStyle = grad;
-          this.ctx.fillRect(0, 0, w, h);
+          this.ctx.fillRect(0, 0, w, h2);
         }
       }
       if (settings.visuals.killEffect && performance.now() < this.state.flags.killFlashUntil) {
         const rem = (this.state.flags.killFlashUntil - performance.now()) / 1800;
-        const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, Math.max(w, h) * 0.72);
+        const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h2) * 0.32, cx, cy, Math.max(w, h2) * 0.72);
         grad.addColorStop(0, "rgba(226, 165, 214, 0)");
         grad.addColorStop(1, `rgba(226, 165, 214, ${(0.42 * rem).toFixed(3)})`);
         this.ctx.fillStyle = grad;
-        this.ctx.fillRect(0, 0, w, h);
+        this.ctx.fillRect(0, 0, w, h2);
       }
       if (settings.visuals.winterSnow && !settings.visuals.performanceMode) {
         if (this.snowflakes.length === 0) {
           for (let i = 0; i < 45; i++) {
             this.snowflakes.push({
               x: Math.random() * w,
-              y: Math.random() * h,
+              y: Math.random() * h2,
               r: 1.5 + Math.random() * 2.5,
               vy: 0.9 + Math.random() * 1.6,
               vx: (Math.random() - 0.5) * 0.7
@@ -6101,7 +6436,7 @@
         for (const f of this.snowflakes) {
           f.y += f.vy;
           f.x += f.vx;
-          if (f.y > h) {
+          if (f.y > h2) {
             f.y = -4;
             f.x = Math.random() * w;
           }
@@ -6115,13 +6450,13 @@
       }
       if (this.state.flags.breakingTrap && this.state.player.alive) {
         this.ctx.save();
-        this.ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+        this.ctx.font = "800 11px Inter, system-ui, -apple-system, sans-serif";
         const label = "BREAKING TRAP";
         const tw = this.ctx.measureText(label).width;
         const bx = cx - tw / 2 - 12;
         const by = cy - 92;
-        this.ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-        this.ctx.strokeStyle = "rgba(245, 158, 11, 0.9)";
+        this.ctx.fillStyle = "rgba(12, 12, 20, 0.86)";
+        this.ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
         this.ctx.lineWidth = 1.5;
         this.ctx.beginPath();
         this.ctx.roundRect(bx, by, tw + 24, 24, 12);
@@ -6203,10 +6538,10 @@
         this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
       }
       if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
-        const color = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
+        const color2 = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
         for (const mate of this.state.teammatesList) {
           this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x), cy + (mate.y - this.state.player.y), {
-            color,
+            color: color2,
             lineWidth: 1.5,
             dash: [6, 4]
           });
@@ -6222,17 +6557,17 @@
         );
       }
       if (settings.visuals.customCrosshair) {
-        const color = settings.visuals.rainbowTracers ? rainbowColor : theme.hi;
-        this.renderer.drawCrosshair(this.state.mouse.x, this.state.mouse.y, 14, color, 4);
-        this.renderer.drawCircle(this.state.mouse.x, this.state.mouse.y, 8, { color, lineWidth: 1.5 });
+        const color2 = settings.visuals.rainbowTracers ? rainbowColor : theme.hi;
+        this.renderer.drawCrosshair(this.state.mouse.x, this.state.mouse.y, 14, color2, 4);
+        this.renderer.drawCircle(this.state.mouse.x, this.state.mouse.y, 8, { color: color2, lineWidth: 1.5 });
       }
       if (settings.visuals.radar) {
         const size = Math.max(96, Math.min(200, Number(settings.visuals.radarSize) || 132));
         const range = Math.max(500, Math.min(2500, Number(settings.visuals.radarRange) || 1100));
-        this.renderRadar(this.ctx, w, h, size, range, theme.accent, theme.hi);
+        this.renderRadar(this.ctx, w, h2, size, range, theme.accent, theme.hi, settings.visuals.performanceMode);
       }
     }
-    renderRadar(ctx, screenW, screenH, size, range, accent, hi) {
+    renderRadar(ctx, screenW, screenH, size, range, accent, hi, performanceMode = false) {
       const pad = 16;
       const rx = screenW - size - pad;
       const ry = screenH - size - pad;
@@ -6240,13 +6575,21 @@
       const centerY = ry + size / 2;
       const radius = size / 2;
       ctx.save();
-      ctx.fillStyle = "rgba(15, 15, 24, 0.82)";
-      ctx.strokeStyle = accent;
-      ctx.lineWidth = 1.5;
+      const bg = ctx.createRadialGradient(centerX, centerY, radius * 0.1, centerX, centerY, radius);
+      bg.addColorStop(0, "rgba(22, 22, 34, 0.86)");
+      bg.addColorStop(1, "rgba(12, 12, 20, 0.86)");
+      ctx.fillStyle = bg;
       ctx.beginPath();
       ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
       ctx.fill();
+      if (!performanceMode) {
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 10;
+      }
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = "rgba(255,255,255,0.08)";
       ctx.lineWidth = 1;
       ctx.beginPath();
@@ -6287,182 +6630,353 @@
       ctx.beginPath();
       ctx.arc(centerX, centerY, 3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.font = "800 9px Inter, system-ui, sans-serif";
+      const label = `${Math.round(range)}u`;
+      const tw = ctx.measureText(label).width;
+      const lx = centerX - tw / 2 - 6;
+      const ly = ry + size - 7;
+      ctx.fillStyle = "rgba(12, 12, 20, 0.9)";
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, tw + 12, 14, 7);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = hi;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, centerX, ly + 7.5);
       ctx.restore();
     }
   };
 
-  // src/settings.ts
-  var DEFAULT_SETTINGS = {
-    keybinds: {
-      primary: "Digit1",
-      secondary: "Digit2",
-      heal: "KeyQ",
-      wall: "KeyE",
-      spike: "KeyV",
-      windmill: "KeyN",
-      trap: "KeyF",
-      platform: "KeyH",
-      turret: "KeyR",
-      spawn: "KeyP",
-      fastBreak: "KeyK",
-      spikeInsta: "KeyO",
-      spikeCircle: "KeyL",
-      autoAttack: "",
-      toggleMenu: "Escape",
-      hatUnequip: "KeyX",
-      hatBush: "",
-      hatBerserker: "KeyB",
-      hatJungle: "KeyJ",
-      hatCrystal: "KeyC",
-      hatSpike: "KeyT",
-      hatImmunity: "KeyI",
-      hatBoost: "ShiftLeft",
-      hatApple: "",
-      hatScuba: "KeyG",
-      hatHood: "KeyU",
-      hatDemolist: "KeyZ",
-      hatPumpkin: "KeyY"
-    },
-    combat: {
-      autoHeal: true,
-      healMode: "hybrid",
-      antiClownHeal: true,
-      autoHealDelay: 145,
-      antiSync: true,
-      autoBreakTrap: false,
-      autoBreakSpike: true,
-      trapAfterBreak: true,
-      autoBreakWeapon: "auto",
-      antiTrapRing: true,
-      autoPlacer: false,
-      autoPlaceStyle: "dsync_plus",
-      autoReplacer: false,
-      autoBreakMyObj: false,
-      autoTurret: false,
-      antiFireball: false,
-      antiBoost: false,
-      musketSync: false,
-      doubleMusketSync: false,
-      naginataSync: false,
-      aimbot: false,
-      predictiveAim: true,
-      targetPriority: "nearest",
-      autoMill: false,
-      autoBed: false,
-      autoScuba: false,
-      autoImmunity: false,
-      autoJungle: false,
-      autoBoostChase: false,
-      bullspam: false,
-      bullspamTrigger: "space",
-      equipLastHat: true,
-      placementCps: 25,
-      placementMode: "standard",
-      legitMode: false,
-      legitAutoHeal: false,
-      placeAssist: false
-    },
-    visuals: {
-      theme: "violet",
-      statusHud: true,
-      arrayList: true,
-      targetHud: true,
-      keystrokesHud: false,
-      coordsHud: true,
-      damageVignette: true,
-      smoothZoom: false,
-      reverseZoom: false,
-      radar: true,
-      radarSize: 132,
-      radarRange: 1100,
-      enemyTracers: false,
-      teammateTracers: false,
-      tracerInfo: true,
-      enemyColor: "#ff4d6d",
-      teammateColor: "#4ade80",
-      rainbowTracers: false,
-      visualAim: false,
-      leadIndicator: true,
-      customCrosshair: false,
-      spinningSpikes: true,
-      spikeSpinSpeed: 2,
-      nightMode: false,
-      winterSnow: false,
-      killEffect: true,
-      cleanUi: true,
-      menuTransparency: false,
-      performanceMode: false,
-      hudPos: { x: 14, y: 14 },
-      targetPos: { x: null, y: null }
-    },
-    multibox: {
-      enabled: false,
-      role: "master",
-      channel: "default",
-      followMaster: true,
-      followDistance: 120,
-      syncMove: true,
-      syncAttack: true,
-      syncPlace: true,
-      syncHats: true,
-      syncChat: false
-    },
-    debug: {
-      showHitboxes: false,
-      showRangeRings: false,
-      showEntityLabels: false,
-      showVelocityVectors: false,
-      logPackets: true
-    },
-    misc: {
-      autoCheckUpdates: true,
-      autoUpgradePath: "none",
-      killChat: false,
-      killMessage: "{KILL} down! GG {NAME}",
-      autoChat: false,
-      autoChatMessages: ["Thalor Client", "GG", "", ""],
-      autoSpawn: false,
-      autoSpawnDelay: 350,
-      autoAcceptClan: false,
-      antiAfk: false,
-      streamerMode: false,
-      hideGameChat: false,
-      ppsGuard: true,
-      maxPps: 500,
-      notifications: true
+  // src/settings/schema.ts
+  var toggle = (path, dflt, label, description, extra = {}) => ({ kind: "toggle", path, default: dflt, label, description, ...extra });
+  var slider = (path, dflt, range, label, description, extra = {}) => ({ kind: "slider", path, default: dflt, ...range, label, description, ...extra });
+  function select(path, dflt, options, label, description, extra = {}) {
+    return { kind: "select", path, default: dflt, options, label, description, ...extra };
+  }
+  var color = (path, dflt, label, description, extra = {}) => ({ kind: "color", path, default: dflt, label, description, ...extra });
+  var text = (path, dflt, maxLength, label, description, extra = {}) => ({ kind: "text", path, default: dflt, maxLength, label, description, ...extra });
+  function internal(path, dflt, label) {
+    return { kind: "internal", path, default: dflt, label, description: "" };
+  }
+  function group(tab, name, defs) {
+    return defs.map((d) => ({ ...d, tab, group: name }));
+  }
+  var HUD_SCALE = { min: 0.6, max: 1.6, step: 0.05, unit: "\xD7" };
+  var SETTING_DEFS = [
+    // ───────────────────────── Combat ─────────────────────────
+    ...group("combat", "Healing", [
+      toggle("combat.autoHeal", true, "Auto Heal", "Eats food automatically when you take damage."),
+      select("combat.healMode", "hybrid", [
+        { value: "hybrid", label: "Hybrid (Lovey + Anti-Clown)" },
+        { value: "lovey", label: "Lovey Fast (Max Speed)" },
+        { value: "high_ping", label: "High-Ping (200ms @ >=80ms)" },
+        { value: "safe", label: "Safe (Strict Anti-Shame)" }
+      ], "Heal Mode", "How Auto Heal paces food: fastest, safest, or tuned for high ping.", { requires: "combat.autoHeal", keywords: ["lovey", "shame"] }),
+      toggle("combat.antiClownHeal", true, "Anti-Clown Heal Guard", "Avoids heal timings that would trigger the clown (shame) penalty.", { requires: "combat.autoHeal" }),
+      slider("combat.autoHealDelay", 145, { min: 95, max: 260, step: 5, unit: "ms" }, "Auto Heal Delay", "Delay before Auto Heal reacts to damage. Lower is faster, higher is safer.", { requires: "combat.autoHeal", keywords: ["clown", "speed"] }),
+      toggle("combat.antiSync", true, "Anti-Sync / Anti-Insta", "Reacts to burst/insta-kill attempts with emergency heals and Crystal Gear.", { keywords: ["insta"] })
+    ]),
+    ...group("combat", "Traps & Breaking", [
+      toggle("combat.autoBreakTrap", false, "Auto Break Trap", "Breaks out of an enemy trap automatically when you get caught."),
+      toggle("combat.autoBreakSpike", true, "Auto Break Spike First", "While trapped, breaks a nearby enemy spike before the trap.", { requires: "combat.autoBreakTrap" }),
+      toggle("combat.trapAfterBreak", true, "Trap After Break", "Places a trap or spike on the spot you just escaped from.", { requires: "combat.autoBreakTrap" }),
+      select("combat.autoBreakWeapon", "auto", [
+        { value: "auto", label: "Auto (Hammer or Primary)" },
+        { value: "primary", label: "Primary Only" },
+        { value: "secondary", label: "Secondary" }
+      ], "Auto Break Weapon", "Which weapon is used to break traps.", { requires: "combat.autoBreakTrap", keywords: ["hammer"] }),
+      toggle("combat.antiTrapRing", true, "Anti-Trap Defense Ring", "Places flanking traps around you while you are trapped."),
+      toggle("combat.antiBoost", false, "Anti-Boost Trap", "Places a trap in the path of an enemy rushing at you."),
+      toggle("combat.antiFireball", false, "Anti-Fireball Platform", "Places a platform toward a nearby fireball.")
+    ]),
+    ...group("combat", "Placement", [
+      toggle("combat.autoPlacer", false, "Auto Placer", "Places spikes/traps around nearby enemies automatically."),
+      select("combat.autoPlaceStyle", "dsync_plus", [
+        { value: "dsync_plus", label: "Dsync+ (3-Spike Kill + Lead)" },
+        { value: "lovey_flank", label: "Lovey v0.4 (\xB11.5 Spike / \xB10.45 Trap)" }
+      ], "Auto Place Style", "The placement pattern Auto Placer uses.", { requires: "combat.autoPlacer", keywords: ["dsync", "lovey", "flank"] }),
+      toggle("combat.autoReplacer", false, "Auto Replacer", "Replaces your broken traps/spikes with the same type near a fight."),
+      toggle("combat.autoBreakMyObj", false, "Auto Break My Obj", "Out of combat, breaks your own nearby traps and spikes."),
+      toggle("combat.autoTurret", false, "Auto Turret", "Places a turret toward a nearby enemy when you are healthy."),
+      toggle("combat.autoMill", false, "Auto Mill", "Out of combat, drops windmills behind you as you walk."),
+      toggle("combat.autoBed", false, "Auto Bed on Spawn", "Places a Cosy Bed after spawning."),
+      slider("combat.placementCps", 25, { min: 1, max: 60, step: 1, unit: "cps" }, "Placement Speed", "How fast held placement keys repeat.", { keywords: ["cps"] }),
+      select("combat.placementMode", "standard", [
+        { value: "standard", label: "Standard (Cursor)" },
+        { value: "double", label: "Triple Spread (Fan)" },
+        { value: "enemy", label: "Smart Enemy-Aimed" }
+      ], "Placement Mode", "Where held placement keys put items.")
+    ]),
+    ...group("combat", "Syncs & Aim", [
+      toggle("combat.musketSync", false, "Musket Sync", "Musket finisher timing on a weakened target."),
+      toggle("combat.doubleMusketSync", false, "Double Musket Sync (<=70 HP)", "Double musket finisher when the target is at or below 70 HP."),
+      toggle("combat.naginataSync", false, "Naginata Sync", "Naginata finisher timing on a weakened target."),
+      toggle("combat.aimbot", false, "Aimbot (Auto Aim)", "Turns your aim toward the selected target."),
+      toggle("combat.predictiveAim", true, "Predictive Velocity Aim", "Leads moving targets based on their velocity."),
+      select("combat.targetPriority", "nearest", [
+        { value: "nearest", label: "Nearest Enemy" },
+        { value: "lowest-hp", label: "Lowest HP" },
+        { value: "threat", label: "Highest Threat (Berserker)" }
+      ], "Target Priority", "Which enemy is treated as the current target.")
+    ]),
+    ...group("combat", "Hats & Movement", [
+      toggle("combat.autoScuba", false, "Auto Scuba (River)", "Wears Scuba Gear while you are in the river."),
+      toggle("combat.autoImmunity", false, "Auto Immunity (PvP)", "Wears Immunity Gear against Berserker/Spike Gear enemies up close."),
+      toggle("combat.autoJungle", false, "Auto Jungle (Low HP)", "Wears Jungle Gear at low HP when no enemy is in melee range."),
+      toggle("combat.autoBoostChase", false, "Auto Boost Chase", "Wears the Boost Hat when an enemy is at mid range."),
+      toggle("combat.equipLastHat", true, "Equip Last Hat on Spawn", "Re-equips the hat you wore before dying.")
+    ]),
+    ...group("combat", "Bullspam", [
+      toggle("combat.bullspam", false, "Bullspam / Hitspam (No Hat Swap)", "Fast melee hit-spam while the trigger is held. Never swaps hats.", { keywords: ["hitspam"] }),
+      select("combat.bullspamTrigger", "space", [
+        { value: "space", label: "Hold Space" },
+        { value: "lmb", label: "Hold Left Click" },
+        { value: "both", label: "Both (Space + LMB)" }
+      ], "Bullspam Trigger", "Which input holds bullspam.", { requires: "combat.bullspam", keywords: ["left click"] })
+    ]),
+    ...group("combat", "Legit Mode", [
+      toggle("combat.legitMode", false, "Enable Legit Mode", "Switches to humanized assists only and hides the ArrayList."),
+      toggle("combat.legitAutoHeal", false, "Legit Auto Heal", "Slower, human-like healing used in Legit Mode.", { requires: "combat.legitMode" }),
+      toggle("combat.placeAssist", false, "Place Assist (Humanized)", "Humanized placement help used in Legit Mode.", { requires: "combat.legitMode" })
+    ]),
+    // ───────────────────────── Visuals ─────────────────────────
+    ...group("visuals", "Theme & Performance", [
+      select("visuals.theme", "violet", Object.entries(THEMES).map(([value, t]) => ({ value, label: t.name })), "Accent Theme", "Accent colour shared by the menu, HUD and overlays.", { keywords: ["color", "colour"] }),
+      toggle("visuals.performanceMode", false, "Performance Mode (Low CPU)", "Halves overlay frame rate and disables blur, snow and stars.", { keywords: ["fps", "lag"] }),
+      toggle("visuals.menuTransparency", false, "Menu Transparency", "Frosted-glass menu background."),
+      toggle("visuals.cleanUi", true, "Clean UI / Hide Ads", "Hides ad slots and promo clutter on the Sploop.io page.")
+    ]),
+    ...group("visuals", "Overlays", [
+      toggle("visuals.damageVignette", true, "Damage Vignette Flash", "Red screen-edge flash on hits and at low HP."),
+      toggle("visuals.visualAim", false, "Visual Aim Line", "Draws a line in the direction you are aiming."),
+      toggle("visuals.leadIndicator", true, "Predictive Lead Dot", "Shows where the nearest enemy is heading."),
+      toggle("visuals.customCrosshair", false, "Custom Crosshair", "Themed crosshair at your cursor.")
+    ]),
+    ...group("visuals", "Camera & Radar", [
+      toggle("visuals.smoothZoom", false, "Smooth Wheel Zoom", "Zoom the camera with the mouse wheel."),
+      toggle("visuals.reverseZoom", false, "Reverse Zoom Direction", "Flips the mouse-wheel zoom direction.", { requires: "visuals.smoothZoom" }),
+      toggle("visuals.radar", true, "Corner Radar / Minimap", "Radar in the bottom-right corner showing players, traps and spikes.", { keywords: ["minimap"] }),
+      slider("visuals.radarSize", 132, { min: 96, max: 200, step: 4, unit: "px" }, "Radar Size", "Diameter of the radar.", { requires: "visuals.radar" }),
+      slider("visuals.radarRange", 1100, { min: 500, max: 2400, step: 100, hardMax: 2500 }, "Radar Range", "World distance covered by the radar.", { requires: "visuals.radar" })
+    ]),
+    ...group("visuals", "Tracers", [
+      toggle("visuals.enemyTracers", false, "Enemy Tracers", "Lines from you to every visible enemy."),
+      color("visuals.enemyColor", "#ff4d6d", "Enemy Color", "Colour of enemy tracers.", { requires: "visuals.enemyTracers" }),
+      toggle("visuals.teammateTracers", false, "Teammate Tracers", "Dashed lines to your clan mates."),
+      color("visuals.teammateColor", "#4ade80", "Teammate Color", "Colour of teammate tracers.", { requires: "visuals.teammateTracers" }),
+      toggle("visuals.tracerInfo", true, "Tracer Dist & HP Badges", "Distance and HP labels on enemy tracers.", { requires: "visuals.enemyTracers" }),
+      toggle("visuals.rainbowTracers", false, "Rainbow Mode", "Cycles tracer and crosshair colours.")
+    ]),
+    ...group("visuals", "World & Atmosphere", [
+      toggle("visuals.spinningSpikes", true, "Spinning Spikes", "Spikes slowly rotate (cosmetic)."),
+      slider("visuals.spikeSpinSpeed", 2, { min: 0.5, max: 8, step: 0.5, hardMin: 0, hardMax: 12 }, "Spin Speed", "Rotation speed of spinning spikes.", { requires: "visuals.spinningSpikes" }),
+      toggle("visuals.nightMode", false, "Night Mode + Stars", "Darkens the page with falling stars."),
+      toggle("visuals.winterSnow", false, "Winter Snow (Canvas)", "Lightweight snowfall overlay."),
+      toggle("visuals.killEffect", true, "Kill Border Effect", "Short screen glow when you get a kill.")
+    ]),
+    // ───────────────────────── HUD ─────────────────────────
+    ...group("hud", "Elements", [
+      toggle("visuals.statusHud", true, "Status HUD", "FPS, ping, CPS/PPS, kills, hat and hat cooldown."),
+      toggle("visuals.coordsHud", true, "Coordinates & Biome", "Position and biome line inside the Status HUD.", { requires: "visuals.statusHud" }),
+      toggle("visuals.arrayList", true, "Active Module ArrayList", "List of enabled modules (hidden in Legit Mode)."),
+      toggle("visuals.targetHud", true, "Target HUD", "Nearest enemy's name, HP and fight status."),
+      toggle("visuals.keystrokesHud", false, "Keystrokes HUD (WASD)", "Shows WASD and mouse buttons as you press them.")
+    ]),
+    ...group("hud", "Layout", [
+      toggle("hud.snapToEdges", true, "Snap to Edges", "While dragging (menu open), HUD panels snap to screen edges, the centre line and each other.", { badge: "new" }),
+      slider("hud.status.scale", 1, HUD_SCALE, "Status HUD Scale", "Size of the Status HUD.", { requires: "visuals.statusHud", badge: "new" }),
+      slider("hud.arrayList.scale", 1, HUD_SCALE, "ArrayList Scale", "Size of the ArrayList.", { requires: "visuals.arrayList", badge: "new" }),
+      slider("hud.target.scale", 1, HUD_SCALE, "Target HUD Scale", "Size of the Target HUD.", { requires: "visuals.targetHud", badge: "new" }),
+      slider("hud.keystrokes.scale", 1, HUD_SCALE, "Keystrokes Scale", "Size of the Keystrokes HUD.", { requires: "visuals.keystrokesHud", badge: "new" })
+    ]),
+    // ───────────────────────── Multibox ─────────────────────────
+    ...group("multibox", "Connection", [
+      toggle("multibox.enabled", false, "Enable Multibox", "Links this tab with other Thalor tabs in the same browser.", { badge: "beta" }),
+      select("multibox.role", "master", [
+        { value: "master", label: "Master (Controller)" },
+        { value: "slave", label: "Slave (Follower)" }
+      ], "Tab Role", "The master tab leads; follower tabs mirror it.", { keywords: ["follower", "controller"] }),
+      text("multibox.channel", "default", 24, "Channel Name", "Tabs only link up when they use the same channel name.")
+    ]),
+    ...group("multibox", "Follower Behaviour", [
+      toggle("multibox.followMaster", true, "Follow Master Position", "Follower tabs walk toward the master."),
+      slider("multibox.followDistance", 120, { min: 40, max: 350, step: 10, unit: "px", hardMax: 800 }, "Follow Distance", "How close followers stay to the master.", { requires: "multibox.followMaster" }),
+      toggle("multibox.syncMove", true, "Sync Raw Movement", "Mirror the master's movement keys."),
+      toggle("multibox.syncAttack", true, "Sync Aim & Attack", "Mirror the master's aim and attacks."),
+      toggle("multibox.syncPlace", true, "Sync Place & Heal", "Mirror the master's placements and heals."),
+      toggle("multibox.syncHats", true, "Sync Hats", "Mirror the master's hat changes."),
+      toggle("multibox.syncChat", false, "Sync Chat", "Mirror the master's chat messages.")
+    ]),
+    // ───────────────────────── Misc ─────────────────────────
+    ...group("misc", "Updates", [
+      toggle("misc.autoCheckUpdates", true, "Auto Check Updates on Start", "Checks GitHub for a newer Thalor release when the game loads.")
+    ]),
+    ...group("misc", "Automation", [
+      select("misc.autoUpgradePath", "none", [
+        { value: "none", label: "Disabled" },
+        { value: "katana_musket", label: "Katana + Musket" },
+        { value: "katana_hammer", label: "Katana + Hammer" },
+        { value: "naginata_musket", label: "Naginata + Musket" },
+        { value: "stick_shield", label: "Stick + Shield" }
+      ], "Auto Upgrade Path", "Picks age-up upgrades along the chosen weapon path."),
+      toggle("misc.autoSpawn", false, "Auto Spawn", "Respawns automatically after death."),
+      slider("misc.autoSpawnDelay", 350, { min: 100, max: 2e3, step: 50, unit: "ms" }, "Auto Spawn Delay", "Wait before respawning.", { requires: "misc.autoSpawn" }),
+      toggle("misc.autoAcceptClan", false, "Auto Accept Clan Requests", "Accepts incoming clan join requests."),
+      toggle("misc.antiAfk", false, "Anti-AFK Nudge", "Small look nudge after 25 s without input."),
+      toggle("misc.ppsGuard", true, "PPS Kick Protection", "Holds back outgoing packets near the server's rate limit.", { keywords: ["kick", "packets"] }),
+      slider("misc.maxPps", 500, { min: 60, max: 1e3, step: 10 }, "Max PPS", "Packet-per-second ceiling for PPS Kick Protection.", { hidden: true })
+    ]),
+    ...group("misc", "Privacy & Notifications", [
+      toggle("misc.streamerMode", false, "Streamer / Privacy Mode", "Hides coordinates and enemy names in the HUD."),
+      toggle("misc.hideGameChat", false, "Hide Game Chat Box", "Hides Sploop.io's chat box."),
+      toggle("misc.notifications", true, "Toast Notifications", "Small pop-up notifications from Thalor.")
+    ]),
+    ...group("misc", "Chat", [
+      toggle("misc.killChat", false, "Kill Chat", "Sends a message after each kill. {KILL} = kill count, {NAME} = victim."),
+      text("misc.killMessage", "{KILL} down! GG {NAME}", 35, "Kill Message", "Template for Kill Chat.", { requires: "misc.killChat" }),
+      toggle("misc.autoChat", false, "Auto Chat (Rotating)", "Cycles through the messages below."),
+      { kind: "textList", path: "misc.autoChatMessages", default: ["Thalor Client", "GG", "", ""], maxLength: 35, label: "Auto Chat Messages", description: "Up to four rotating messages; empty lines are skipped.", requires: "misc.autoChat" }
+    ]),
+    // ───────────────────────── Debug ─────────────────────────
+    ...group("debug", "Debug Canvas Overlays", [
+      toggle("debug.showHitboxes", false, "Enemy Hitboxes & HP Bars", "Draws hitboxes and HP bars on enemies."),
+      toggle("debug.showRangeRings", false, "Range Rings (65 / 165 / 200)", "Reference rings around your player."),
+      toggle("debug.showEntityLabels", false, "Entity ID & Velocity Labels", "Entity ids and velocities under enemies."),
+      toggle("debug.showVelocityVectors", false, "Enemy Velocity Vectors", "Arrows showing enemy movement."),
+      toggle("debug.logPackets", true, "Capture Packet Log", "Records WebSocket packets for the logger below.")
+    ]),
+    // ───────────────────────── Interface ─────────────────────────
+    ...group("interface", "Menu", [
+      slider("ui.scale", 1, { min: 0.6, max: 1.4, step: 0.05, unit: "\xD7" }, "Menu Scale", "Shrink the menu for small screens or enlarge it for big ones.", { badge: "new", keywords: ["zoom", "size"] }),
+      toggle("ui.compact", false, "Compact Mode", "Denser layout; descriptions move into tooltips.", { badge: "new", keywords: ["dense"] }),
+      toggle("ui.showDescriptions", true, "Show Descriptions", "Show a one-line explanation under each setting.", { badge: "new" }),
+      toggle("ui.animations", true, "Animations", "Open/close and tab transitions.", { badge: "new", keywords: ["motion"] })
+    ])
+  ];
+  var INTERNAL_DEFS = [
+    internal("hud.status.pos", null, "Status HUD position"),
+    internal("hud.target.pos", null, "Target HUD position"),
+    internal("hud.arrayList.pos", null, "ArrayList position"),
+    internal("hud.keystrokes.pos", null, "Keystrokes position"),
+    internal("ui.favorites", [], "Pinned settings"),
+    internal("ui.window", null, "Menu window rectangle"),
+    internal("ui.lastTab", "combat", "Last open tab")
+  ];
+  var ALL_DEFS = [...SETTING_DEFS, ...INTERNAL_DEFS];
+  function findDef(path) {
+    return SETTING_DEFS.find((d) => d.path === path);
+  }
+  var kb = (id, dflt, label, description, groupName) => ({
+    id,
+    default: dflt,
+    label,
+    description,
+    group: groupName
+  });
+  var KEYBIND_DEFS = [
+    kb("primary", "Digit1", "Primary Weapon", "Switch to your primary weapon.", "Items & Weapons"),
+    kb("secondary", "Digit2", "Secondary Weapon", "Switch to your secondary weapon.", "Items & Weapons"),
+    kb("heal", "KeyQ", "Heal (Food)", "Hold to eat food.", "Items & Weapons"),
+    kb("wall", "KeyE", "Wall", "Hold to place walls.", "Items & Weapons"),
+    kb("spike", "KeyV", "Spike", "Hold to place spikes.", "Items & Weapons"),
+    kb("windmill", "KeyN", "Windmill", "Hold to place windmills.", "Items & Weapons"),
+    kb("trap", "KeyF", "Trap / Boost", "Hold to place traps or boost pads.", "Items & Weapons"),
+    kb("platform", "KeyH", "Platform", "Hold to place platforms.", "Items & Weapons"),
+    kb("turret", "KeyR", "Turret", "Hold to place turrets.", "Items & Weapons"),
+    kb("spawn", "KeyP", "Cosy Bed", "Place a Cosy Bed.", "Items & Weapons"),
+    kb("fastBreak", "KeyK", "Fast Break (Hold)", "Hold to break structures with Demolist.", "Combat & Menu"),
+    kb("spikeInsta", "KeyO", "Spike Insta", "Run the spike insta combo.", "Combat & Menu"),
+    kb("spikeCircle", "KeyL", "Spike Circle (360\xB0)", "Place spikes all around you.", "Combat & Menu"),
+    kb("autoAttack", "", "Toggle Auto Attack", "Toggle the game's auto attack.", "Combat & Menu"),
+    kb("toggleMenu", "Escape", "Toggle Thalor Menu", "Open or close this menu.", "Combat & Menu"),
+    kb("hatUnequip", "KeyX", "Unequip Hat", "Take off your hat.", "Hats"),
+    kb("hatBush", "", "Bush Hat", "Equip the Bush Hat.", "Hats"),
+    kb("hatBerserker", "KeyB", "Berserker Gear", "Equip Berserker Gear.", "Hats"),
+    kb("hatJungle", "KeyJ", "Jungle Gear", "Equip Jungle Gear.", "Hats"),
+    kb("hatCrystal", "KeyC", "Crystal Gear", "Equip Crystal Gear.", "Hats"),
+    kb("hatSpike", "KeyT", "Spike Gear", "Equip Spike Gear.", "Hats"),
+    kb("hatImmunity", "KeyI", "Immunity Gear", "Equip Immunity Gear.", "Hats"),
+    kb("hatBoost", "ShiftLeft", "Boost Hat", "Equip the Boost Hat.", "Hats"),
+    kb("hatApple", "", "Apple Hat", "Equip the Apple Hat.", "Hats"),
+    kb("hatScuba", "KeyG", "Scuba Gear", "Equip Scuba Gear.", "Hats"),
+    kb("hatHood", "KeyU", "Hood", "Equip the Hood.", "Hats"),
+    kb("hatDemolist", "KeyZ", "Demolist", "Equip Demolist.", "Hats"),
+    kb("hatPumpkin", "KeyY", "Pumpkin Hat", "Equip the Pumpkin Hat.", "Hats")
+  ];
+  var keybindPath = (id) => `keybinds.${id}`;
+
+  // src/settings/paths.ts
+  function getByPath(obj2, path) {
+    return path.split(".").reduce(
+      (acc, part) => acc && typeof acc === "object" ? acc[part] : void 0,
+      obj2
+    );
+  }
+  function setByPath(obj2, path, value) {
+    const parts = path.split(".");
+    const last = parts.pop();
+    let target = obj2;
+    for (const part of parts) {
+      const next = target[part];
+      if (!next || typeof next !== "object" || Array.isArray(next)) target[part] = {};
+      target = target[part];
     }
-  };
-  function cloneSettings(obj) {
-    return JSON.parse(JSON.stringify(obj));
+    target[last] = value;
+  }
+  function cloneSettings(obj2) {
+    return JSON.parse(JSON.stringify(obj2));
   }
   function deepMerge(target, source) {
     if (!source || typeof source !== "object") return target;
     const src = source;
-    for (const key of Object.keys(target)) {
+    const tgt = target;
+    for (const key of Object.keys(tgt)) {
       if (!(key in src)) continue;
-      const tv = target[key];
+      const tv = tgt[key];
       const sv = src[key];
       if (tv && typeof tv === "object" && !Array.isArray(tv) && sv && typeof sv === "object" && !Array.isArray(sv)) {
         deepMerge(tv, sv);
       } else if (sv !== void 0) {
-        target[key] = sv;
+        tgt[key] = sv;
       }
     }
     return target;
   }
-  function loadSettings(storage) {
-    const saved = storage.get("settings", {});
-    return sanitizeSettings(
-      deepMerge(cloneSettings(DEFAULT_SETTINGS), saved)
-    );
+
+  // src/settings/defaults.ts
+  function buildDefaults() {
+    const out = { keybinds: {} };
+    for (const k of KEYBIND_DEFS) out.keybinds[k.id] = k.default;
+    for (const def of ALL_DEFS) setByPath(out, def.path, cloneSettings(def.default));
+    return out;
   }
+  var DEFAULT_SETTINGS = Object.freeze(buildDefaults());
+  function createDefaultSettings() {
+    return cloneSettings(DEFAULT_SETTINGS);
+  }
+
+  // src/settings/sanitize.ts
   function clampNum(v, min, max, fallback) {
     const n = Number(v);
     if (!Number.isFinite(n)) return fallback;
     return Math.min(max, Math.max(min, n));
   }
-  function pickEnum(v, allowed, fallback) {
-    return typeof v === "string" && allowed.includes(v) ? v : fallback;
+  function isFiniteNum(v) {
+    return typeof v === "number" && Number.isFinite(v);
+  }
+  function toPos(v) {
+    if (!v || typeof v !== "object") return null;
+    const { x, y } = v;
+    return isFiniteNum(x) && isFiniteNum(y) ? { x: Math.round(x), y: Math.round(y) } : null;
+  }
+  function toRect(v) {
+    const p = toPos(v);
+    if (!p) return null;
+    const { w, h: h2 } = v;
+    return isFiniteNum(w) && isFiniteNum(h2) ? { ...p, w: Math.round(w), h: Math.round(h2) } : null;
   }
   function coerceToDefaults(target, defaults) {
     for (const key of Object.keys(defaults)) {
@@ -6471,7 +6985,7 @@
       if (d === null) continue;
       if (Array.isArray(d)) {
         if (!Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
-        else if (d.every((x) => typeof x === "string")) target[key] = v.map((x) => typeof x === "string" ? x : "");
+        else target[key] = v.map((x) => typeof x === "string" ? x : "");
       } else if (typeof d === "object") {
         if (!v || typeof v !== "object" || Array.isArray(v)) target[key] = JSON.parse(JSON.stringify(d));
         else coerceToDefaults(v, d);
@@ -6481,57 +6995,265 @@
     }
   }
   function sanitizeSettings(settings) {
-    coerceToDefaults(
-      settings,
-      DEFAULT_SETTINGS
-    );
-    const c = settings.combat;
-    const d = DEFAULT_SETTINGS.combat;
-    c.placementCps = clampNum(c.placementCps, 1, 60, d.placementCps);
-    c.autoHealDelay = clampNum(c.autoHealDelay, 95, 260, d.autoHealDelay);
-    c.healMode = pickEnum(c.healMode, ["hybrid", "lovey", "safe", "high_ping"], "hybrid");
-    c.bullspamTrigger = pickEnum(c.bullspamTrigger, ["space", "lmb", "both"], "space");
-    c.autoPlaceStyle = pickEnum(c.autoPlaceStyle, ["dsync_plus", "lovey_flank"], "dsync_plus");
-    c.autoBreakWeapon = pickEnum(c.autoBreakWeapon, ["auto", "primary", "secondary"], "auto");
-    c.placementMode = pickEnum(c.placementMode, ["standard", "double", "enemy"], "standard");
-    c.targetPriority = pickEnum(c.targetPriority, ["nearest", "lowest-hp", "threat"], "nearest");
-    const v = settings.visuals;
-    v.radarSize = clampNum(v.radarSize, 96, 200, DEFAULT_SETTINGS.visuals.radarSize);
-    v.radarRange = clampNum(v.radarRange, 500, 2500, DEFAULT_SETTINGS.visuals.radarRange);
-    v.spikeSpinSpeed = clampNum(v.spikeSpinSpeed, 0, 12, DEFAULT_SETTINGS.visuals.spikeSpinSpeed);
-    const m = settings.misc;
-    m.maxPps = clampNum(m.maxPps, 60, 1e3, DEFAULT_SETTINGS.misc.maxPps);
-    m.autoSpawnDelay = clampNum(m.autoSpawnDelay, 100, 2e3, DEFAULT_SETTINGS.misc.autoSpawnDelay);
-    m.autoUpgradePath = pickEnum(
-      m.autoUpgradePath,
-      ["none", "katana_musket", "katana_hammer", "naginata_musket", "stick_shield"],
-      "none"
-    );
-    settings.multibox.followDistance = clampNum(
-      settings.multibox.followDistance,
-      40,
-      800,
-      DEFAULT_SETTINGS.multibox.followDistance
-    );
+    coerceToDefaults(settings, DEFAULT_SETTINGS);
+    for (const def of SETTING_DEFS) {
+      const value = getByPath(settings, def.path);
+      if (def.kind === "slider") {
+        setByPath(settings, def.path, clampNum(value, def.hardMin ?? def.min, def.hardMax ?? def.max, def.default));
+      } else if (def.kind === "select") {
+        if (!def.options.some((o) => o.value === value)) setByPath(settings, def.path, def.default);
+      } else if (def.kind === "text" && typeof value === "string" && value.length > def.maxLength * 4) {
+        setByPath(settings, def.path, value.slice(0, def.maxLength * 4));
+      }
+    }
+    for (const id of ["status", "target", "arrayList", "keystrokes"]) {
+      settings.hud[id].pos = toPos(settings.hud[id].pos);
+    }
+    settings.ui.window = toRect(settings.ui.window);
+    settings.ui.favorites = [...new Set(settings.ui.favorites.filter((f) => f.length > 0))].slice(0, 64);
+    for (const [k, v] of Object.entries(settings.keybinds)) {
+      if (typeof v !== "string") settings.keybinds[k] = DEFAULT_SETTINGS.keybinds[k] ?? "";
+    }
+    return settings;
+  }
+  function normalizeSettings(raw) {
+    return sanitizeSettings(deepMerge(createDefaultSettings(), raw));
+  }
+
+  // src/settings/migrations.ts
+  var CONFIG_VERSION = 3;
+  var LEGACY_CONFIG_VERSION = 2;
+  function obj(v) {
+    return v && typeof v === "object" && !Array.isArray(v) ? v : null;
+  }
+  var MIGRATIONS = [
+    {
+      from: 2,
+      description: "v3.0.0: HUD positions move from visuals.hudPos/targetPos into the new hud section",
+      migrate: (raw) => {
+        const visuals = obj(raw.visuals);
+        const hud = obj(raw.hud) ?? {};
+        if (visuals) {
+          const hudPos = obj(visuals.hudPos);
+          if (hudPos && typeof hudPos.x === "number" && typeof hudPos.y === "number") {
+            const isOldDefault = hudPos.x === 14 && hudPos.y === 14;
+            hud.status = { ...obj(hud.status) ?? {}, pos: isOldDefault ? null : { x: hudPos.x, y: hudPos.y } };
+          }
+          const targetPos = obj(visuals.targetPos);
+          if (targetPos && typeof targetPos.x === "number" && typeof targetPos.y === "number") {
+            hud.target = { ...obj(hud.target) ?? {}, pos: { x: targetPos.x, y: targetPos.y } };
+          }
+          delete visuals.hudPos;
+          delete visuals.targetPos;
+        }
+        raw.hud = hud;
+        return raw;
+      }
+    }
+  ];
+  function getConfigVersion(raw) {
+    const v = obj(raw)?.configVersion;
+    return typeof v === "number" && Number.isInteger(v) && v > 0 ? v : LEGACY_CONFIG_VERSION;
+  }
+  function migrateConfig(raw) {
+    const fromVersion = getConfigVersion(raw);
+    let data = obj(raw) ? JSON.parse(JSON.stringify(raw)) : {};
+    const applied = [];
+    for (const m of MIGRATIONS) {
+      if (m.from >= fromVersion && m.from < CONFIG_VERSION) {
+        data = m.migrate(data);
+        applied.push(m.description);
+      }
+    }
+    delete data.configVersion;
+    return { data, fromVersion, applied };
+  }
+
+  // src/settings/store.ts
+  var SETTINGS_KEY = "settings";
+  function settingsFromRaw(raw) {
+    return normalizeSettings(migrateConfig(raw).data);
+  }
+  function serializeSettings(settings) {
+    return { configVersion: CONFIG_VERSION, ...cloneSettings(settings) };
+  }
+  function loadSettings(storage) {
+    const raw = storage.get(SETTINGS_KEY, null);
+    const settings = settingsFromRaw(raw);
+    if (raw && typeof raw === "object") storage.set(SETTINGS_KEY, serializeSettings(settings));
     return settings;
   }
   function saveSettings(storage, settings) {
-    storage.set("settings", settings);
+    storage.set(SETTINGS_KEY, serializeSettings(settings));
   }
   function resetSettings(storage) {
-    storage.remove("settings");
-    return cloneSettings(DEFAULT_SETTINGS);
+    storage.remove(SETTINGS_KEY);
+    return createDefaultSettings();
   }
-  function saveProfile(storage, slot, settings) {
-    storage.set(`profile_${slot}`, cloneSettings(settings));
+
+  // src/settings/profiles.ts
+  var PROFILES_KEY = "profiles";
+  var LEGACY_SLOT_KEYS = ["profile_1", "profile_2", "profile_3"];
+  var MAX_PROFILES = 24;
+  var MAX_PROFILE_NAME = 32;
+  var ProfileError = class extends Error {
+  };
+  function cleanProfileName(name) {
+    return name.replace(/\s+/g, " ").trim().slice(0, MAX_PROFILE_NAME);
   }
-  function loadProfile(storage, slot) {
-    const saved = storage.get(`profile_${slot}`, null);
-    if (!saved || typeof saved !== "object") return null;
-    return sanitizeSettings(
-      deepMerge(cloneSettings(DEFAULT_SETTINGS), saved)
-    );
+  function withoutUiPrefs(settings) {
+    const data = serializeSettings(settings);
+    delete data.ui;
+    return data;
   }
+  var ProfileStore = class {
+    constructor(storage, now = () => Date.now()) {
+      this.storage = storage;
+      this.now = now;
+      this.state = this.read();
+    }
+    storage;
+    now;
+    state;
+    seq = 0;
+    newId() {
+      this.seq++;
+      return `p${this.now().toString(36)}${this.seq.toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`;
+    }
+    read() {
+      const raw = this.storage.get(PROFILES_KEY, null);
+      if (raw && typeof raw === "object" && Array.isArray(raw.list)) {
+        const r = raw;
+        const list = r.list.filter(
+          (p) => !!p && typeof p === "object" && typeof p.id === "string" && typeof p.name === "string" && !!p.data && typeof p.data === "object"
+        );
+        return {
+          configVersion: CONFIG_VERSION,
+          activeId: list.some((p) => p.id === r.activeId) ? r.activeId : null,
+          list
+        };
+      }
+      const state = { configVersion: CONFIG_VERSION, activeId: null, list: [] };
+      LEGACY_SLOT_KEYS.forEach((key, i) => {
+        const legacy = this.storage.get(key, null);
+        if (!legacy || typeof legacy !== "object") return;
+        const t = this.now();
+        state.list.push({
+          id: this.newId(),
+          name: `Slot ${i + 1}`,
+          createdAt: t,
+          updatedAt: t,
+          data: serializeSettings(settingsFromRaw(legacy))
+        });
+      });
+      this.state = state;
+      this.write();
+      return state;
+    }
+    write() {
+      this.storage.set(PROFILES_KEY, this.state);
+    }
+    get(id) {
+      const p = this.state.list.find((x) => x.id === id);
+      if (!p) throw new ProfileError("Profile not found");
+      return p;
+    }
+    uniqueName(base, ignoreId) {
+      const clean = cleanProfileName(base) || "Profile";
+      const taken = new Set(this.state.list.filter((p) => p.id !== ignoreId).map((p) => p.name.toLowerCase()));
+      if (!taken.has(clean.toLowerCase())) return clean;
+      for (let i = 2; i < 1e3; i++) {
+        const candidate = `${clean.slice(0, MAX_PROFILE_NAME - 4)} (${i})`;
+        if (!taken.has(candidate.toLowerCase())) return candidate;
+      }
+      return `${clean.slice(0, 20)} ${this.now()}`;
+    }
+    list() {
+      return this.state.list.map(({ id, name, createdAt, updatedAt }) => ({ id, name, createdAt, updatedAt }));
+    }
+    get activeId() {
+      return this.state.activeId;
+    }
+    findByName(name) {
+      const q = name.trim().toLowerCase();
+      return this.list().find((p) => p.name.toLowerCase() === q);
+    }
+    create(name, settings) {
+      if (this.state.list.length >= MAX_PROFILES) throw new ProfileError(`Profile limit reached (${MAX_PROFILES})`);
+      const t = this.now();
+      const p = { id: this.newId(), name: this.uniqueName(name), createdAt: t, updatedAt: t, data: withoutUiPrefs(settings) };
+      this.state.list.push(p);
+      this.state.activeId = p.id;
+      this.write();
+      return { id: p.id, name: p.name, createdAt: t, updatedAt: t };
+    }
+    /** Overwrites a profile with the given settings. */
+    save(id, settings) {
+      const p = this.get(id);
+      p.data = withoutUiPrefs(settings);
+      p.updatedAt = this.now();
+      this.state.activeId = id;
+      this.write();
+    }
+    rename(id, name) {
+      const p = this.get(id);
+      if (!cleanProfileName(name)) throw new ProfileError("Name cannot be empty");
+      p.name = this.uniqueName(name, id);
+      p.updatedAt = this.now();
+      this.write();
+      return p.name;
+    }
+    duplicate(id) {
+      if (this.state.list.length >= MAX_PROFILES) throw new ProfileError(`Profile limit reached (${MAX_PROFILES})`);
+      const src = this.get(id);
+      const t = this.now();
+      const p = { id: this.newId(), name: this.uniqueName(`${src.name} copy`), createdAt: t, updatedAt: t, data: cloneSettings(src.data) };
+      this.state.list.splice(this.state.list.indexOf(src) + 1, 0, p);
+      this.write();
+      return { id: p.id, name: p.name, createdAt: t, updatedAt: t };
+    }
+    delete(id) {
+      const p = this.get(id);
+      this.state.list = this.state.list.filter((x) => x !== p);
+      if (this.state.activeId === id) this.state.activeId = null;
+      this.write();
+    }
+    /**
+     * Returns the profile's settings merged with the caller's current interface prefs.
+     * Marks the profile active.
+     */
+    load(id, current) {
+      const p = this.get(id);
+      const next = settingsFromRaw(p.data);
+      next.ui = cloneSettings(current.ui);
+      this.state.activeId = id;
+      this.write();
+      return next;
+    }
+    exportProfile(id) {
+      const p = this.get(id);
+      return { thalor: "profile", configVersion: CONFIG_VERSION, name: p.name, settings: cloneSettings(p.data) };
+    }
+    /** Imports a ProfileExport or a raw settings JSON (any config version) as a new profile. */
+    importProfile(json, fallbackName = "Imported") {
+      const { name, settings } = parseSettingsImport(json, fallbackName);
+      return this.create(name, settings);
+    }
+  };
+  function parseSettingsImport(json, fallbackName = "Imported") {
+    if (!json || typeof json !== "object" || Array.isArray(json)) throw new ProfileError("Not a Thalor settings file");
+    const o = json;
+    if (o.thalor === "profile" && o.settings && typeof o.settings === "object") {
+      const name = typeof o.name === "string" && cleanProfileName(o.name) ? o.name : fallbackName;
+      const raw = { configVersion: o.configVersion, ...o.settings };
+      return { name: cleanProfileName(name), settings: settingsFromRaw(raw) };
+    }
+    const known = ["combat", "visuals", "keybinds", "misc", "multibox", "debug", "hud"];
+    if (!known.some((k) => k in o)) throw new ProfileError("Not a Thalor settings file");
+    return { name: cleanProfileName(fallbackName), settings: settingsFromRaw(o) };
+  }
+
+  // src/settings/presets.ts
   function applyPreset(settings, preset) {
     if (preset === "balanced") {
       Object.assign(settings.combat, {
@@ -6605,6 +7327,8 @@
       });
     }
   }
+
+  // src/settings/format.ts
   function formatKey(code) {
     if (!code) return "NONE";
     if (code.startsWith("Mouse")) {
@@ -6640,10 +7364,956 @@
     return false;
   }
 
-  // src/ui.ts
+  // src/ui/atmosphere.ts
+  var Atmosphere = class {
+    constructor(getSettings) {
+      this.getSettings = getSettings;
+    }
+    getSettings;
+    overlay = null;
+    stars = 0;
+    mount() {
+      const style = document.createElement("style");
+      style.id = "thalor-night-styles";
+      style.textContent = `
+      #thalor-night-overlay { position: fixed; inset: 0; background: rgba(10, 12, 42, 0.55); pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.35s ease; }
+      #thalor-night-overlay.active { opacity: 1; }
+      .thalor-star { position: fixed; top: -12px; width: 4px; height: 4px; border-radius: 50%; background: #c4b5fd; box-shadow: 0 0 10px #c4b5fd, 0 0 20px #8b5cf6; pointer-events: none; z-index: 2; animation: thalorFall 4.5s linear forwards; }
+      @keyframes thalorFall { 0% { transform: translateY(0); opacity: 0.95; } 85% { opacity: 0.8; } 100% { transform: translateY(105vh); opacity: 0; } }
+    `;
+      document.head.appendChild(style);
+      this.overlay = document.createElement("div");
+      this.overlay.id = "thalor-night-overlay";
+      document.body.appendChild(this.overlay);
+      setInterval(() => {
+        const v = this.getSettings().visuals;
+        if (!v.nightMode || v.performanceMode || document.hidden || this.stars >= 14) return;
+        this.stars++;
+        const star = document.createElement("div");
+        star.className = "thalor-star";
+        star.style.left = `${Math.random() * 100}vw`;
+        star.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
+        document.body.appendChild(star);
+        setTimeout(() => {
+          star.remove();
+          this.stars = Math.max(0, this.stars - 1);
+        }, 5100);
+      }, 360);
+      if (this.getSettings().visuals.cleanUi) setTimeout(() => this.hideClutter(), 600);
+    }
+    sync() {
+      const s = this.getSettings();
+      this.overlay?.classList.toggle("active", s.visuals.nightMode);
+      const chat = document.getElementById("chat-wrapper");
+      if (chat) chat.style.visibility = s.misc.hideGameChat ? "hidden" : "";
+    }
+    hideClutter() {
+      const ids = ["da-left", "da-right", "lostworld-io_300x250_2", "lostworld-io_970x250", "game-bottom-content", "alsoTryImg", "cross-promo", "google_play", "policy"];
+      for (const id of ids) {
+        const el = document.getElementById(id);
+        if (el) el.style.display = "none";
+      }
+    }
+  };
+
+  // src/ui/dom.ts
   function escapeHtml(str) {
-    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   }
+  function h(tag, attrs = {}, ...children) {
+    const el = document.createElement(tag);
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === null || value === void 0 || value === false) continue;
+      if (key === "class") el.className = String(value);
+      else if (key === "html") el.innerHTML = String(value);
+      else if (key === "text") el.textContent = String(value);
+      else if (value === true) el.setAttribute(key, "");
+      else el.setAttribute(key, String(value));
+    }
+    for (const child of children) {
+      if (child === null || child === void 0 || child === false) continue;
+      el.append(child);
+    }
+    return el;
+  }
+  function clamp(v, min, max) {
+    return Math.min(max, Math.max(min, v));
+  }
+  function formatNumber(value, step, unit) {
+    const decimals = step < 1 ? Math.min(3, (String(step).split(".")[1] || "").length) : 0;
+    const txt = value.toFixed(decimals);
+    if (!unit) return txt;
+    return unit === "\xD7" ? `${txt}\xD7` : `${txt} ${unit}`;
+  }
+  function downloadJson(filename, data) {
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1e3);
+  }
+  function readJsonFile(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          resolve(JSON.parse(String(reader.result)));
+        } catch (err) {
+          reject(err);
+        }
+      };
+      reader.onerror = () => reject(reader.error);
+      reader.readAsText(file);
+    });
+  }
+  function isFocused(el) {
+    return activeElementOf(el.getRootNode()) === el;
+  }
+  function activeElementOf(root) {
+    try {
+      return root.activeElement ?? null;
+    } catch {
+      return null;
+    }
+  }
+
+  // src/ui/icons.ts
+  var ICONS = {
+    keybinds: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/></svg>`,
+    combat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`,
+    visuals: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+    multibox: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="8" y="13" width="8" height="8" rx="1.5"/></svg>`,
+    misc: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
+    debug: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+    changelog: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
+    credits: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+    favorites: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`,
+    hud: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><rect x="6" y="7" width="6" height="4" rx="1"/><path d="M15 8h3M15 11h3M6 15h12"/></svg>`,
+    profiles: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+    interface: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></svg>`,
+    bugs: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="8" y="6" width="8" height="14" rx="4"/><path d="M19 7l-3 2M5 7l3 2M19 19l-3-2M5 19l3-2M20 13h-4M4 13h4M10 4l1 2M14 4l-1 2"/></svg>`,
+    search: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>`,
+    close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+    star: `<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>`,
+    reset: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>`,
+    info: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>`,
+    compact: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>`,
+    logo: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/></svg>`,
+    grip: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15 15 21M21 8 8 21"/></svg>`
+  };
+
+  // src/ui/components/row.ts
+  function sameValue(a, b) {
+    return JSON.stringify(a) === JSON.stringify(b);
+  }
+  function createRow(meta, control, ctx) {
+    const fav = h("button", { class: "th-fav", type: "button", "aria-label": `Pin ${meta.label}`, "data-tip": "Pin to Favorites (P)", html: ICONS.star });
+    const reset = h("button", { class: "th-reset", type: "button", "aria-label": `Reset ${meta.label}`, "data-tip": "Reset to default", html: ICONS.reset });
+    const label = h(
+      "div",
+      { class: "th-row-label" },
+      h("span", { class: "th-row-name", text: meta.label }),
+      meta.badge ? h("span", { class: `th-badge th-badge-${meta.badge}`, text: meta.badge.toUpperCase() }) : null
+    );
+    const info = meta.description ? h("span", { class: "th-row-info", "data-tip": meta.description, html: ICONS.info, "aria-hidden": "true" }) : null;
+    if (info) label.append(info);
+    const row = h(
+      "div",
+      { class: "th-row", tabindex: "0", "data-path": meta.path, role: "group", "aria-label": meta.label },
+      fav,
+      h("div", { class: "th-row-text" }, label, meta.description ? h("div", { class: "th-row-desc", text: meta.description }) : null),
+      h("div", { class: "th-row-ctrl" }, control, reset)
+    );
+    fav.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ctx.toggleFavorite(meta.path);
+    });
+    reset.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ctx.set(meta.path, JSON.parse(JSON.stringify(ctx.getDefault(meta.path))));
+    });
+    return {
+      row,
+      syncState: () => {
+        const isFav = ctx.isFavorite(meta.path);
+        fav.classList.toggle("on", isFav);
+        fav.setAttribute("aria-pressed", String(isFav));
+        const modified = !sameValue(ctx.get(meta.path), ctx.getDefault(meta.path));
+        row.classList.toggle("modified", modified);
+        if (meta.requires) row.classList.toggle("inactive", !ctx.get(meta.requires));
+      }
+    };
+  }
+
+  // src/ui/components/color.ts
+  var HEX = /^#[0-9a-f]{6}$/i;
+  function createColor(meta, ctx) {
+    const picker = h("input", { type: "color", class: "th-color", "aria-label": meta.label, tabindex: "-1" });
+    const hex = h("input", { type: "text", class: "th-input th-hex", maxlength: "7", spellcheck: "false", "aria-label": `${meta.label} hex`, tabindex: "-1" });
+    const wrap = h("div", { class: "th-color-wrap" }, picker, hex);
+    const r = createRow(meta, wrap, ctx);
+    picker.addEventListener("input", () => ctx.set(meta.path, picker.value, { transient: true }));
+    picker.addEventListener("change", () => ctx.set(meta.path, picker.value));
+    hex.addEventListener("change", () => {
+      const v = hex.value.trim().startsWith("#") ? hex.value.trim() : `#${hex.value.trim()}`;
+      if (HEX.test(v)) ctx.set(meta.path, v.toLowerCase());
+      else hex.value = String(ctx.get(meta.path));
+    });
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        const v = String(ctx.get(meta.path) ?? "#ffffff");
+        picker.value = HEX.test(v) ? v : "#ffffff";
+        if (!isFocused(hex)) hex.value = v;
+        r.syncState();
+      },
+      activate: () => picker.click(),
+      adjust: () => {
+      }
+    };
+  }
+
+  // src/ui/components/keybind.ts
+  var CLEAR_CODES = /* @__PURE__ */ new Set(["Backspace", "Delete"]);
+  var KeyCapture = class {
+    active = null;
+    cancelledButton = null;
+    get isActive() {
+      return this.active !== null;
+    }
+    get activeId() {
+      return this.active?.id ?? null;
+    }
+    start(capture) {
+      this.cancel();
+      this.active = capture;
+    }
+    cancel() {
+      const a = this.active;
+      this.active = null;
+      a?.cancel();
+    }
+    /** Returns true when the key was consumed by an active capture. */
+    handleKey(code) {
+      const a = this.active;
+      if (!a) return false;
+      this.active = null;
+      a.assign(CLEAR_CODES.has(code) ? "" : code);
+      return true;
+    }
+    /**
+     * Returns true when the mouse press was consumed. Left click never binds (the game owns LMB):
+     * it cancels the capture, and is consumed only when it landed on the capturing button.
+     * Right/middle/side buttons are bound.
+     */
+    handleMouse(button2, path) {
+      const a = this.active;
+      if (!a) return false;
+      if (button2 === 0) {
+        const onButton = path.includes(a.button);
+        if (onButton) this.cancelledButton = { button: a.button, at: Date.now() };
+        this.cancel();
+        return onButton;
+      }
+      this.active = null;
+      a.assign(`Mouse${button2}`);
+      return true;
+    }
+    /** True right after a left click on this button cancelled its capture (so the click doesn't restart it). */
+    wasJustCancelled(button2) {
+      const c = this.cancelledButton;
+      return !!c && c.button === button2 && Date.now() - c.at < 500;
+    }
+  };
+  function createKeybind(meta, ctx) {
+    const btn = h("button", { class: "th-keybtn", type: "button", "aria-label": `${meta.label} binding`, tabindex: "-1" });
+    const clear = h("button", { class: "th-key-clear", type: "button", "data-tip": "Unbind", "aria-label": `Unbind ${meta.label}`, html: ICONS.close });
+    const wrap = h("div", { class: "th-key-wrap" }, btn, clear);
+    const r = createRow(meta, wrap, ctx);
+    r.row.classList.add("th-row-key");
+    const render = () => {
+      const code = String(ctx.get(meta.path) ?? "");
+      const listening = ctx.keys.activeId === meta.id;
+      btn.classList.toggle("listening", listening);
+      btn.textContent = listening ? "Press a key\u2026" : formatKey(code);
+      btn.classList.toggle("unbound", !code && !listening);
+      clear.hidden = !code;
+      const conflicts = code ? ctx.keybindConflicts(meta.id) : [];
+      btn.classList.toggle("conflict", conflicts.length > 0);
+      if (conflicts.length > 0) btn.dataset.tip = `Also bound to: ${conflicts.join(", ")}`;
+      else btn.dataset.tip = listening ? "Backspace clears \xB7 click to cancel" : "Click to rebind (keyboard or mouse)";
+    };
+    const startCapture = () => {
+      ctx.keys.start({
+        id: meta.id,
+        button: btn,
+        assign: (code) => ctx.set(meta.path, code),
+        cancel: render
+      });
+      render();
+    };
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (ctx.keys.wasJustCancelled(btn)) return;
+      if (ctx.keys.activeId === meta.id) {
+        ctx.keys.cancel();
+        return;
+      }
+      startCapture();
+    });
+    clear.addEventListener("click", (e) => {
+      e.stopPropagation();
+      ctx.set(meta.path, "");
+    });
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        render();
+        r.syncState();
+      },
+      activate: startCapture,
+      adjust: () => {
+      }
+    };
+  }
+
+  // src/ui/components/select.ts
+  function createSelect(meta, options, ctx) {
+    const sel = h("select", { class: "th-select", "aria-label": meta.label, tabindex: "-1" });
+    for (const o of options) sel.append(h("option", { value: o.value, text: o.label }));
+    const wrap = h("div", { class: "th-select-wrap" }, sel);
+    const r = createRow(meta, wrap, ctx);
+    sel.addEventListener("change", () => ctx.set(meta.path, sel.value));
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        sel.value = String(ctx.get(meta.path) ?? "");
+        r.syncState();
+      },
+      activate: () => sel.focus(),
+      adjust: (dir) => {
+        const idx = options.findIndex((o) => o.value === sel.value);
+        const next = options[(idx + dir + options.length) % options.length];
+        if (next) ctx.set(meta.path, next.value);
+      }
+    };
+  }
+
+  // src/ui/components/slider.ts
+  function snapToStep(value, spec) {
+    const steps = Math.round((value - spec.min) / spec.step);
+    const v = spec.min + steps * spec.step;
+    const decimals = (String(spec.step).split(".")[1] || "").length;
+    return Number(clamp(v, spec.min, spec.max).toFixed(decimals));
+  }
+  function createSlider(meta, spec, ctx) {
+    const input = h("input", {
+      type: "range",
+      class: "th-range",
+      min: spec.min,
+      max: spec.max,
+      step: spec.step,
+      "aria-label": meta.label,
+      tabindex: "-1"
+    });
+    const out = h("output", { class: "th-range-val" });
+    const wrap = h("div", { class: "th-range-wrap" }, input, out);
+    const r = createRow(meta, wrap, ctx);
+    const paint = (v) => {
+      const pct = (clamp(v, spec.min, spec.max) - spec.min) / (spec.max - spec.min || 1) * 100;
+      input.style.setProperty("--fill", `${pct}%`);
+      out.textContent = formatNumber(v, spec.step, spec.unit);
+    };
+    input.addEventListener("input", () => {
+      const v = snapToStep(Number(input.value), spec);
+      paint(v);
+      ctx.set(meta.path, v, { transient: true });
+    });
+    input.addEventListener("change", () => ctx.set(meta.path, snapToStep(Number(input.value), spec)));
+    const current = () => Number(ctx.get(meta.path));
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        const v = current();
+        input.value = String(v);
+        paint(v);
+        r.syncState();
+      },
+      activate: () => input.focus(),
+      adjust: (dir) => ctx.set(meta.path, snapToStep(current() + dir * spec.step, spec))
+    };
+  }
+
+  // src/ui/components/text.ts
+  function createText(meta, maxLength, ctx) {
+    const input = h("input", { type: "text", class: "th-input", maxlength: maxLength, spellcheck: "false", "aria-label": meta.label, tabindex: "-1" });
+    const r = createRow(meta, input, ctx);
+    input.addEventListener("input", () => ctx.set(meta.path, input.value, { transient: true }));
+    input.addEventListener("change", () => ctx.set(meta.path, input.value));
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        if (!isFocused(input)) input.value = String(ctx.get(meta.path) ?? "");
+        r.syncState();
+      },
+      activate: () => input.focus(),
+      adjust: () => {
+      }
+    };
+  }
+  function createTextList(meta, maxLength, ctx) {
+    const list = () => Array.isArray(ctx.get(meta.path)) ? [...ctx.get(meta.path)] : [];
+    const count = Math.max(1, list().length || 4);
+    const inputs = Array.from(
+      { length: count },
+      (_, i) => h("input", { type: "text", class: "th-input", maxlength: maxLength, placeholder: `Message ${i + 1}`, spellcheck: "false", "aria-label": `${meta.label} ${i + 1}`, tabindex: "-1" })
+    );
+    const wrap = h("div", { class: "th-textlist" }, ...inputs);
+    const r = createRow(meta, wrap, ctx);
+    r.row.classList.add("th-row-tall");
+    inputs.forEach((input, i) => {
+      const commit = (transient) => {
+        const next = list();
+        while (next.length < count) next.push("");
+        next[i] = input.value;
+        ctx.set(meta.path, next, { transient });
+      };
+      input.addEventListener("input", () => commit(true));
+      input.addEventListener("change", () => commit(false));
+    });
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        const values = list();
+        inputs.forEach((input, i) => {
+          if (!isFocused(input)) input.value = values[i] ?? "";
+        });
+        r.syncState();
+      },
+      activate: () => inputs[0]?.focus(),
+      adjust: () => {
+      }
+    };
+  }
+
+  // src/ui/components/toggle.ts
+  function createToggle(meta, ctx) {
+    const input = h("input", { type: "checkbox", role: "switch", "aria-label": meta.label, tabindex: "-1" });
+    const sw = h("label", { class: "th-switch" }, input, h("span", { class: "th-switch-track" }, h("span", { class: "th-switch-thumb" })));
+    const r = createRow(meta, sw, ctx);
+    input.addEventListener("change", () => ctx.set(meta.path, input.checked));
+    r.row.querySelector(".th-row-text")?.addEventListener("click", () => ctx.set(meta.path, !ctx.get(meta.path)));
+    return {
+      path: meta.path,
+      row: r.row,
+      sync: () => {
+        input.checked = Boolean(ctx.get(meta.path));
+        r.syncState();
+      },
+      activate: () => ctx.set(meta.path, !ctx.get(meta.path)),
+      adjust: (dir) => ctx.set(meta.path, dir > 0)
+    };
+  }
+
+  // src/ui/components/index.ts
+  function createSettingControl(def, ctx) {
+    const meta = { path: def.path, label: def.label, description: def.description, badge: def.badge, requires: def.requires };
+    switch (def.kind) {
+      case "toggle":
+        return createToggle(meta, ctx);
+      case "slider":
+        return createSlider(meta, def, ctx);
+      case "select":
+        return createSelect(meta, def.options, ctx);
+      case "color":
+        return createColor(meta, ctx);
+      case "text":
+        return createText(meta, def.maxLength, ctx);
+      case "textList":
+        return createTextList(meta, def.maxLength, ctx);
+    }
+  }
+  function createKeybindControl(def, ctx) {
+    return createKeybind({ id: def.id, path: keybindPath(def.id), label: def.label, description: def.description }, ctx);
+  }
+
+  // src/ui/geometry.ts
+  var MENU_MIN_W = 640;
+  var MENU_MIN_H = 420;
+  var MENU_DEFAULT_W = 980;
+  var MENU_DEFAULT_H = 660;
+  function clampToViewport(rect, vp, margin = 0) {
+    const maxX = Math.max(margin, vp.w - rect.w - margin);
+    const maxY = Math.max(margin, vp.h - rect.h - margin);
+    return {
+      ...rect,
+      x: Math.round(Math.min(maxX, Math.max(margin, rect.x))),
+      y: Math.round(Math.min(maxY, Math.max(margin, rect.y)))
+    };
+  }
+  function resolveMenuRect(saved, vp, scale) {
+    const maxW = Math.max(MENU_MIN_W, (vp.w - 16) / scale);
+    const maxH = Math.max(MENU_MIN_H, (vp.h - 16) / scale);
+    const w = Math.round(Math.min(maxW, Math.max(MENU_MIN_W, saved?.w ?? MENU_DEFAULT_W)));
+    const h2 = Math.round(Math.min(maxH, Math.max(MENU_MIN_H, saved?.h ?? MENU_DEFAULT_H)));
+    const x = saved ? saved.x : (vp.w - w * scale) / 2;
+    const y = saved ? saved.y : (vp.h - h2 * scale) / 2;
+    const clamped = clampToViewport({ x, y, w: w * scale, h: h2 * scale }, vp, 0);
+    return { x: clamped.x, y: clamped.y, w, h: h2 };
+  }
+  function snapRect(rect, vp, others, threshold = 10, margin = 8, gap = 6) {
+    const xs = [
+      { value: margin, guide: margin },
+      { value: vp.w - rect.w - margin, guide: vp.w - margin },
+      { value: vp.w / 2 - rect.w / 2, guide: vp.w / 2 }
+    ];
+    const ys = [
+      { value: margin, guide: margin },
+      { value: vp.h - rect.h - margin, guide: vp.h - margin },
+      { value: vp.h / 2 - rect.h / 2, guide: vp.h / 2 }
+    ];
+    for (const o of others) {
+      xs.push(
+        { value: o.x, guide: o.x },
+        { value: o.x + o.w - rect.w, guide: o.x + o.w },
+        { value: o.x + o.w + gap, guide: o.x + o.w + gap / 2 },
+        { value: o.x - rect.w - gap, guide: o.x - gap / 2 }
+      );
+      ys.push(
+        { value: o.y, guide: o.y },
+        { value: o.y + o.h - rect.h, guide: o.y + o.h },
+        { value: o.y + o.h + gap, guide: o.y + o.h + gap / 2 },
+        { value: o.y - rect.h - gap, guide: o.y - gap / 2 }
+      );
+    }
+    const pick = (current, list) => {
+      let best = null;
+      let bestDist = threshold + 1e-3;
+      for (const c of list) {
+        const d = Math.abs(c.value - current);
+        if (d < bestDist) {
+          best = c;
+          bestDist = d;
+        }
+      }
+      return best;
+    };
+    const inside = clampToViewport(rect, vp, 0);
+    const sx = pick(inside.x, xs);
+    const sy = pick(inside.y, ys);
+    const snapped = clampToViewport({ ...rect, x: sx ? sx.value : inside.x, y: sy ? sy.value : inside.y }, vp, 0);
+    return {
+      x: snapped.x,
+      y: snapped.y,
+      guidesX: sx ? [Math.round(sx.guide)] : [],
+      guidesY: sy ? [Math.round(sy.guide)] : []
+    };
+  }
+
+  // src/ui/hud/modules.ts
+  var MODULES = [
+    ["Auto Heal", (s) => s.combat.autoHeal],
+    ["Anti-Sync", (s) => s.combat.antiSync],
+    ["Auto Break Trap", (s) => s.combat.autoBreakTrap],
+    ["Auto Placer", (s) => s.combat.autoPlacer],
+    ["Auto Replacer", (s) => s.combat.autoReplacer],
+    ["Auto Turret", (s) => s.combat.autoTurret],
+    ["Anti-Boost", (s) => s.combat.antiBoost],
+    ["Musket Sync", (s) => s.combat.musketSync],
+    ["Naginata Sync", (s) => s.combat.naginataSync],
+    ["Auto Jungle", (s) => s.combat.autoJungle],
+    ["Auto Boost", (s) => s.combat.autoBoostChase],
+    ["Auto Scuba", (s) => s.combat.autoScuba],
+    ["Auto Immunity", (s) => s.combat.autoImmunity],
+    ["Bullspam", (s) => s.combat.bullspam],
+    ["Aimbot", (s) => s.combat.aimbot],
+    ["Multibox", (s) => s.multibox.enabled],
+    ["Night Mode", (s) => s.visuals.nightMode]
+  ];
+  function getActiveModules(settings) {
+    return MODULES.filter(([, on]) => on(settings)).map(([label]) => label).sort((a, b) => b.length - a.length || a.localeCompare(b));
+  }
+  function hpColor(hp) {
+    const t = Math.max(0, Math.min(100, hp)) / 100;
+    return `hsl(${Math.round(t * 125)}, 78%, 52%)`;
+  }
+  function fightStatus(myHp, enemyHp, enemyTrapped) {
+    if (enemyTrapped) return "Trapped";
+    if (myHp === enemyHp) return "Tie";
+    return myHp > enemyHp ? "Winning" : "Losing";
+  }
+
+  // src/ui/hud/hud.ts
+  var MARGIN = 14;
+  var HudManager2 = class {
+    constructor(root, deps) {
+      this.deps = deps;
+      this.layer = h("div", { class: "th-hud-layer" });
+      this.guideX = h("div", { class: "th-guide th-guide-x" });
+      this.guideY = h("div", { class: "th-guide th-guide-y" });
+      this.layer.append(this.guideX, this.guideY);
+      root.appendChild(this.layer);
+      this.build();
+      window.addEventListener("resize", () => this.layout());
+    }
+    deps;
+    layer;
+    guideX;
+    guideY;
+    items = [];
+    editing = false;
+    lastArrayKey = "";
+    refs = {};
+    ref(id) {
+      return this.refs[id];
+    }
+    build() {
+      const metric = (key2, label) => {
+        const v = h("span", { class: "th-metric-v", text: "\u2013" });
+        this.refs[key2] = v;
+        return h("div", { class: "th-metric" }, h("span", { class: "th-metric-k", text: label }), v);
+      };
+      const keep = (key2, el) => {
+        this.refs[key2] = el;
+        return el;
+      };
+      const status = h(
+        "div",
+        { class: "th-hud th-hud-status", "data-hud": "status" },
+        h("div", { class: "th-hud-head" }, h("span", { class: "th-hud-brand" }, h("i", { class: "th-hud-dot" }), "THALOR"), keep("mode", h("span", { class: "th-hud-pill", text: "RAGE" }))),
+        h("div", { class: "th-metrics" }, metric("fps", "FPS"), metric("ping", "PING"), metric("cps", "CPS"), metric("pps", "PPS"), metric("kills", "KILLS"), metric("hat", "HAT")),
+        keep("coords", h("div", { class: "th-hud-coords", text: "spawn to track coords" })),
+        h(
+          "div",
+          { class: "th-cd" },
+          h("div", { class: "th-cd-lbl" }, h("span", { text: "Hat cooldown" }), keep("cdTxt", h("span", { text: "READY" }))),
+          h("div", { class: "th-cd-bg" }, keep("cdBar", h("div", { class: "th-cd-fill" })))
+        )
+      );
+      const arrayList = h("div", { class: "th-hud th-hud-arraylist", "data-hud": "arrayList" }, keep("arr", h("div", { class: "th-al" })));
+      const target = h(
+        "div",
+        { class: "th-hud th-hud-target", "data-hud": "target" },
+        h("div", { class: "th-target-head" }, keep("tName", h("span", { class: "th-target-name", text: "Target" })), keep("tStatus", h("span", { class: "th-hud-pill", text: "\u2014" }))),
+        h("div", { class: "th-target-bar" }, keep("tHp", h("div", { class: "th-target-fill" })), keep("tHpVal", h("span", { class: "th-target-hp", text: "100" }))),
+        h("div", { class: "th-target-meta" }, keep("tDist", h("span", { class: "th-chip" })), keep("tWep", h("span", { class: "th-chip" })), keep("tHat", h("span", { class: "th-chip" })))
+      );
+      const key = (id, label, wide = false) => keep(id, h("div", { class: `th-ks-key${wide ? " wide" : ""}`, text: label }));
+      const keystrokes = h(
+        "div",
+        { class: "th-hud th-hud-keys", "data-hud": "keystrokes" },
+        h("div", { class: "th-ks-row" }, key("ksW", "W")),
+        h("div", { class: "th-ks-row" }, key("ksA", "A"), key("ksS", "S"), key("ksD", "D")),
+        h("div", { class: "th-ks-row" }, key("ksLmb", "LMB", true), key("ksRmb", "RMB", true))
+      );
+      const add = (item) => {
+        this.items.push(item);
+        item.el.dataset.label = item.label;
+        this.layer.append(item.el);
+        this.makeDraggable(item);
+      };
+      add({ id: "status", label: "Status HUD", el: status, visible: (s) => s.visuals.statusHud, defaultPos: () => ({ x: MARGIN, y: MARGIN }) });
+      add({
+        id: "arrayList",
+        label: "ArrayList",
+        el: arrayList,
+        visible: (s) => s.visuals.arrayList && !s.combat.legitMode,
+        defaultPos: () => {
+          const s = this.deps.getSettings();
+          const st = this.get("status");
+          if (s.visuals.statusHud && st && st.el.offsetHeight > 0) {
+            const r = st.el.getBoundingClientRect();
+            return { x: Math.round(r.left), y: Math.round(r.bottom + 8) };
+          }
+          return { x: MARGIN, y: MARGIN };
+        }
+      });
+      add({
+        id: "target",
+        label: "Target HUD",
+        el: target,
+        visible: (s) => s.visuals.targetHud,
+        defaultPos: (vp, size) => ({ x: Math.round(vp.w / 2 - size.w / 2), y: MARGIN })
+      });
+      add({
+        id: "keystrokes",
+        label: "Keystrokes",
+        el: keystrokes,
+        visible: (s) => s.visuals.keystrokesHud,
+        defaultPos: (vp, size) => ({ x: 210, y: Math.round(vp.h - size.h - 18) })
+      });
+    }
+    get(id) {
+      return this.items.find((i) => i.id === id);
+    }
+    viewport() {
+      return { w: window.innerWidth, h: window.innerHeight };
+    }
+    scaledSize(item) {
+      const scale = this.deps.getSettings().hud[item.id].scale;
+      return { w: item.el.offsetWidth * scale, h: item.el.offsetHeight * scale };
+    }
+    /** Applies visibility, scale and position for every element. */
+    layout() {
+      const s = this.deps.getSettings();
+      const vp = this.viewport();
+      this.layer.classList.toggle("editing", this.editing);
+      for (const item of this.items) {
+        const prefs = s.hud[item.id];
+        const show = item.visible(s);
+        item.el.classList.toggle("hidden", !show);
+        item.el.style.transform = `scale(${prefs.scale})`;
+        const size = this.scaledSize(item);
+        const pos = prefs.pos ?? item.defaultPos(vp, size);
+        const c = clampToViewport({ x: pos.x, y: pos.y, w: size.w, h: size.h }, vp, 0);
+        item.el.style.left = `${c.x}px`;
+        item.el.style.top = `${c.y}px`;
+        item.el.classList.toggle("align-right", c.x + size.w / 2 > vp.w / 2 && item.id === "arrayList");
+      }
+      this.ref("coords").style.display = s.visuals.coordsHud ? "" : "none";
+    }
+    setEditing(on) {
+      this.editing = on;
+      this.layout();
+    }
+    resetPositions() {
+      const s = this.deps.getSettings();
+      for (const item of this.items) s.hud[item.id].pos = null;
+      this.deps.persist();
+      this.layout();
+    }
+    makeDraggable(item) {
+      let drag = null;
+      item.el.addEventListener("pointerdown", (e) => {
+        if (!this.editing || e.button !== 0) return;
+        const r = item.el.getBoundingClientRect();
+        drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+        item.el.setPointerCapture?.(e.pointerId);
+        item.el.classList.add("dragging");
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      item.el.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        const s = this.deps.getSettings();
+        const vp = this.viewport();
+        const size = this.scaledSize(item);
+        const raw = { x: e.clientX - drag.dx, y: e.clientY - drag.dy, w: size.w, h: size.h };
+        let x = raw.x;
+        let y = raw.y;
+        let gx = [];
+        let gy = [];
+        if (s.hud.snapToEdges && !e.altKey) {
+          const others = this.items.filter((o) => o !== item && !o.el.classList.contains("hidden") && o.el.offsetWidth > 0).map((o) => {
+            const r = o.el.getBoundingClientRect();
+            return { x: r.left, y: r.top, w: r.width, h: r.height };
+          });
+          const snapped = snapRect(raw, vp, others);
+          x = snapped.x;
+          y = snapped.y;
+          gx = snapped.guidesX;
+          gy = snapped.guidesY;
+        } else {
+          const c = clampToViewport(raw, vp, 0);
+          x = c.x;
+          y = c.y;
+        }
+        item.el.style.left = `${x}px`;
+        item.el.style.top = `${y}px`;
+        this.showGuides(gx, gy);
+      });
+      const end = () => {
+        if (!drag) return;
+        drag = null;
+        item.el.classList.remove("dragging");
+        this.showGuides([], []);
+        const r = item.el.getBoundingClientRect();
+        this.deps.getSettings().hud[item.id].pos = { x: Math.round(r.left), y: Math.round(r.top) };
+        this.deps.persist();
+        this.layout();
+      };
+      item.el.addEventListener("pointerup", end);
+      item.el.addEventListener("pointercancel", end);
+      item.el.addEventListener("dblclick", () => {
+        if (!this.editing) return;
+        this.deps.getSettings().hud[item.id].pos = null;
+        this.deps.persist();
+        this.layout();
+      });
+    }
+    showGuides(xs, ys) {
+      this.guideX.style.display = xs.length ? "block" : "none";
+      this.guideY.style.display = ys.length ? "block" : "none";
+      if (xs.length) this.guideX.style.left = `${xs[0]}px`;
+      if (ys.length) this.guideY.style.top = `${ys[0]}px`;
+    }
+    /** Live values (called ~7 Hz). */
+    update() {
+      const { state, protocol } = this.deps;
+      const s = this.deps.getSettings();
+      const r = (k) => this.ref(k);
+      if (s.visuals.statusHud) {
+        const fps = state.stats.fps;
+        const ping = state.stats.ping;
+        r("fps").textContent = String(fps);
+        r("fps").dataset.tone = fps >= 50 ? "good" : fps >= 30 ? "warn" : "bad";
+        r("ping").textContent = `${ping}ms`;
+        r("ping").dataset.tone = ping < 60 ? "good" : ping < 130 ? "warn" : "bad";
+        r("cps").textContent = String(pruneTimestamps(state.stats.cpsTimestamps));
+        r("pps").textContent = String(pruneTimestamps(state.stats.ppsTimestamps));
+        r("kills").textContent = String(state.player.kills);
+        r("hat").textContent = HAT_NAMES[state.player.currentHat] || "None";
+        const mode = r("mode");
+        if (s.multibox.enabled) {
+          mode.textContent = s.multibox.role === "master" ? "MB \xB7 MASTER" : "MB \xB7 FOLLOW";
+          mode.dataset.tone = "warn";
+        } else {
+          mode.textContent = s.combat.legitMode ? "LEGIT" : "RAGE";
+          mode.dataset.tone = s.combat.legitMode ? "good" : "accent";
+        }
+        if (s.visuals.coordsHud) {
+          if (!state.player.alive) r("coords").textContent = "spawn to track coords";
+          else {
+            const biome = getBiomeName(state.player.y);
+            const zoom = s.visuals.smoothZoom ? ` \xB7 ${Math.round(state.zoom.current * 100)}%` : "";
+            r("coords").textContent = s.misc.streamerMode ? `${biome}${zoom}` : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} \xB7 ${biome}${zoom}`;
+          }
+        }
+        const prog = protocol.hatCooldownProgress();
+        r("cdBar").style.width = `${Math.round(prog * 100)}%`;
+        r("cdBar").dataset.ready = String(prog >= 1);
+        r("cdTxt").textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1e3)).toFixed(1)}s`;
+      }
+      if (s.visuals.keystrokesHud) {
+        r("ksW").classList.toggle("active", state.keysDown.w);
+        r("ksA").classList.toggle("active", state.keysDown.a);
+        r("ksS").classList.toggle("active", state.keysDown.s);
+        r("ksD").classList.toggle("active", state.keysDown.d);
+        r("ksLmb").classList.toggle("active", state.keysDown.lmb);
+        r("ksRmb").classList.toggle("active", state.keysDown.rmb);
+      }
+      if (s.visuals.arrayList && !s.combat.legitMode) {
+        const active = getActiveModules(s);
+        const key = active.join("|");
+        if (key !== this.lastArrayKey) {
+          const prev = new Set(this.lastArrayKey.split("|"));
+          this.lastArrayKey = key;
+          const list = r("arr");
+          list.textContent = "";
+          if (active.length === 0) list.append(h("div", { class: "th-al-empty", text: "No active modules" }));
+          for (const name of active) list.append(h("div", { class: `th-al-item${prev.has(name) ? "" : " enter"}`, text: name }));
+        }
+      }
+      const target = this.get("target").el;
+      const enemy = state.nearestEnemy;
+      const dist = enemy ? Math.hypot(enemy.x - state.player.x, enemy.y - state.player.y) : Infinity;
+      if (s.visuals.targetHud && state.player.alive && enemy && dist <= 420) {
+        target.classList.add("visible");
+        const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
+        const st = fightStatus(Math.round(state.player.health || 0), hp, isEnemyInAllyTrap(state, enemy));
+        r("tName").textContent = s.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
+        r("tStatus").textContent = st.toUpperCase();
+        r("tStatus").dataset.tone = st === "Winning" ? "good" : st === "Losing" ? "bad" : "warn";
+        r("tHp").style.width = `${hp}%`;
+        r("tHp").style.background = hpColor(hp);
+        r("tHpVal").textContent = `${hp} HP`;
+        r("tDist").textContent = `${Math.round(dist)} px`;
+        r("tWep").textContent = WEAPON_NAMES[enemy.weapon] || "Unknown";
+        r("tHat").textContent = HAT_NAMES[enemy.hat] || "No hat";
+      } else {
+        target.classList.remove("visible");
+        if (this.editing) {
+          r("tName").textContent = "Target preview";
+          r("tStatus").textContent = "DRAG ME";
+          r("tStatus").dataset.tone = "accent";
+          r("tHp").style.width = "72%";
+          r("tHp").style.background = hpColor(72);
+          r("tHpVal").textContent = "72 HP";
+          r("tDist").textContent = "180 px";
+          r("tWep").textContent = "Katana";
+          r("tHat").textContent = "Berserker";
+        }
+      }
+    }
+  };
+
+  // src/ui/panels/card.ts
+  function card(title, ...body) {
+    const head = h("div", { class: "th-card-head" }, h("span", { class: "th-card-title", text: title }));
+    const bodyEl = h("div", { class: "th-card-body" }, ...body);
+    const el = h("section", { class: "th-card" }, head, bodyEl);
+    return { el, head, body: bodyEl };
+  }
+  function button(label, variant = "primary", extra = {}) {
+    return h("button", { class: `th-btn th-btn-${variant}`, type: "button", text: label, ...extra });
+  }
+  function stat(label) {
+    const value = h("div", { class: "th-stat-v", text: "\u2013" });
+    return { el: h("div", { class: "th-stat" }, h("div", { class: "th-stat-k", text: label }), value), value };
+  }
+  function confirmButton(label, confirmLabel, onConfirm, variant = "danger") {
+    const btn = button(label, variant);
+    let armedTimer = null;
+    btn.addEventListener("click", () => {
+      if (armedTimer) {
+        clearTimeout(armedTimer);
+        armedTimer = null;
+        btn.textContent = label;
+        btn.classList.remove("armed");
+        onConfirm();
+        return;
+      }
+      btn.textContent = confirmLabel;
+      btn.classList.add("armed");
+      armedTimer = setTimeout(() => {
+        armedTimer = null;
+        btn.textContent = label;
+        btn.classList.remove("armed");
+      }, 3e3);
+    });
+    return btn;
+  }
+
+  // src/ui/panels/about.ts
+  var changelogPanel = () => {
+    const wrap = h("div", { class: "th-changelog" });
+    CHANGELOG.forEach((entry, i) => {
+      const details = h(
+        "details",
+        { class: "th-release", open: i < 2 },
+        h("summary", {}, h("span", { class: "th-release-v", text: `v${entry.version}` }), h("span", { class: "th-release-d", text: entry.date })),
+        h("ul", {}, ...entry.changes.map((c2) => h("li", { text: c2 })))
+      );
+      wrap.append(details);
+    });
+    const c = card("Releases", wrap);
+    c.el.classList.add("th-card-wide");
+    return { el: c.el };
+  };
+  var creditsPanel = () => {
+    const link = (href, text2) => h("a", { href, target: "_blank", rel: "noopener", class: "th-link", text: text2 });
+    const kv = (k, v) => h("div", { class: "th-kv" }, h("span", { text: k }), typeof v === "string" ? h("span", { text: v }) : v);
+    const project = card(
+      "Project",
+      kv("Mod", "Thalor [Sploop.io]"),
+      kv("Version", `v${VERSION}`),
+      kv("SDK", link("https://github.com/watispro1/sploop.io-api", "watispro1/sploop.io-api")),
+      kv("GitHub", link("https://github.com/watispro1/Thalor-for-sploop.io", "watispro1/Thalor-for-sploop.io"))
+    );
+    const attribution = card("Inspirations & Attribution", kv("Dsync Client", "Murka007 (MIT)"), kv("Lovey Mod", "Ilyax, Bianos, Emre (MIT)"));
+    const wrap = h("div", { class: "th-card-pair" }, project.el, attribution.el);
+    return { el: wrap };
+  };
+
+  // src/ui/panels/bugReport.ts
   function buildBugReportMarkdown(input) {
     const lines = [
       `### Category`,
@@ -6681,1756 +8351,2061 @@
 _(truncated)_` : rawBody;
     return `https://github.com/watispro1/Thalor-for-sploop.io/issues/new?title=${encodeURIComponent(cleanTitle)}&body=${encodeURIComponent(body)}`;
   }
-  function getByPath(obj, path) {
-    return path.split(".").reduce(
-      (acc, part) => acc && typeof acc === "object" ? acc[part] : void 0,
-      obj
+  var CATEGORIES = ["Combat / Trap", "AutoHeal / Shame", "Weapons / Keybinds", "Visuals / UI", "Menu / Settings", "Performance", "Other"];
+  var bugReportPanel = (ctx) => {
+    const title = h("input", { type: "text", class: "th-input th-input-wide", maxlength: "100", placeholder: "e.g. AutoBreak shot an arrow in trap", "aria-label": "Short title" });
+    const category = h("select", { class: "th-select", "aria-label": "Category" });
+    for (const c2 of CATEGORIES) category.append(h("option", { value: c2, text: c2 }));
+    const desc = h("textarea", { class: "th-textarea", rows: "6", placeholder: "What happened, what you were holding, what you expected\u2026", "aria-label": "Description" });
+    const diag = h("input", { type: "checkbox", checked: true, "aria-label": "Attach diagnostics" });
+    const gh = button("Open GitHub issue", "primary");
+    const copy = button("Copy Markdown", "secondary");
+    const field = (label, el) => h("label", { class: "th-field" }, h("span", { class: "th-field-label", text: label }), el);
+    const c = card(
+      "Report Details",
+      h(
+        "div",
+        { class: "th-form" },
+        field("Short title", title),
+        field("Category", h("div", { class: "th-select-wrap th-select-inline" }, category)),
+        field("What happened & steps to reproduce", desc),
+        h("label", { class: "th-check" }, diag, h("span", { text: "Attach diagnostics (version, enabled flags, weapons, last 15 packet headers)" }))
+      ),
+      h("div", { class: "th-actions" }, gh, copy)
     );
-  }
-  function setByPath(obj, path, value) {
-    const parts = path.split(".");
-    const last = parts.pop();
-    const target = parts.reduce(
-      (acc, part) => acc[part],
-      obj
-    );
-    target[last] = value;
-  }
-  var ICONS = {
-    keybinds: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h8"/></svg>`,
-    combat: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`,
-    visuals: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
-    multibox: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/><rect x="8" y="13" width="8" height="8" rx="1.5"/></svg>`,
-    misc: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>`,
-    debug: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
-    changelog: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>`,
-    credits: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`
+    c.el.classList.add("th-card-wide");
+    for (const el of [title, desc]) el.addEventListener("keydown", (e) => e.stopPropagation());
+    const read = () => ({
+      title: title.value,
+      category: category.value,
+      description: desc.value,
+      includeDiagnostics: diag.checked,
+      state: ctx.state,
+      settings: ctx.getSettings()
+    });
+    gh.addEventListener("click", () => {
+      window.open(buildGitHubIssueUrl(read()), "_blank", "noopener,noreferrer");
+      ctx.notify("info", "Bug Report", "Opened a pre-filled GitHub issue in a new tab.", 2500);
+    });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(buildBugReportMarkdown(read()));
+        ctx.notify("success", "Copied", "Bug report Markdown copied to clipboard.", 2200);
+      } catch {
+        ctx.notify("warning", "Clipboard Blocked", "Copy failed \u2014 use Open GitHub issue instead.", 2600);
+      }
+    });
+    return { el: c.el };
   };
+
+  // src/ui/panels/combat.ts
+  var statsPanel = (ctx) => {
+    const kd = stat("Kills / Deaths");
+    const ratio = stat("K/D Ratio");
+    const streak = stat("Streak / Best");
+    const allTime = stat("All-Time Kills");
+    const reset = button("Reset session", "ghost");
+    const c = card("Session Stats", h("div", { class: "th-stats th-stats-4" }, kd.el, ratio.el, streak.el, allTime.el));
+    c.head.append(reset);
+    c.el.classList.add("th-card-wide");
+    reset.addEventListener("click", () => {
+      ctx.api.stats.resetSession();
+      ctx.notify("info", "Session Stats", "Reset session kills, deaths and streaks.", 2e3);
+    });
+    return {
+      el: c.el,
+      update: () => {
+        const s = ctx.api.stats.getSnapshot();
+        kd.value.textContent = `${s.kills} / ${s.deaths}`;
+        ratio.value.textContent = s.kdRatio.toFixed(2);
+        streak.value.textContent = `${s.currentStreak} / ${s.bestStreak}`;
+        allTime.value.textContent = String(s.allTimeKills);
+      }
+    };
+  };
+  var PRESETS = [
+    { id: "balanced", label: "Balanced", desc: "Sensible defaults for everyday play.", variant: "primary" },
+    { id: "rage", label: "Full Rage PvP", desc: "Enables most combat modules.", variant: "danger" },
+    { id: "legit", label: "Legit", desc: "Humanized assists only.", variant: "secondary" }
+  ];
+  var presetsPanel = (ctx) => {
+    const grid = h("div", { class: "th-presets" });
+    for (const p of PRESETS) {
+      const b = h("button", { class: `th-preset th-preset-${p.variant}`, type: "button" }, h("strong", { text: p.label }), h("span", { text: p.desc }));
+      b.addEventListener("click", () => {
+        applyPreset(ctx.getSettings(), p.id);
+        ctx.commit();
+        ctx.notify("success", "Preset Applied", `Switched to the ${p.label} preset.`, 2200);
+      });
+      grid.append(b);
+    }
+    const c = card("Quick Presets", grid);
+    c.el.classList.add("th-card-wide");
+    return { el: c.el };
+  };
+
+  // src/ui/panels/debug.ts
+  var inspectorPanel = (ctx) => {
+    const pos = stat("Player ID / Pos");
+    const wep = stat("Active Weapon");
+    const bar = stat("ItemBar (Pri / Sec)");
+    const ents = stat("Entities / Enemies");
+    const vel = stat("Nearest Enemy Vel");
+    const pkts = stat("PacketDebugger I/O");
+    const c = card("Live State Inspector", h("div", { class: "th-stats th-stats-3 th-mono" }, pos.el, wep.el, bar.el, ents.el, vel.el, pkts.el));
+    c.el.classList.add("th-card-wide");
+    return {
+      el: c.el,
+      update: () => {
+        const st = ctx.state;
+        pos.value.textContent = `#${st.player.id} (${Math.round(st.player.x)}, ${Math.round(st.player.y)})`;
+        wep.value.textContent = `${WEAPON_NAMES[st.player.weapon] || st.player.weapon} (id=${st.player.weapon})`;
+        const pName = WEAPON_NAMES[st.itemBar.primary] || String(st.itemBar.primary);
+        const sName = st.itemBar.secondary === -1 ? "None" : WEAPON_NAMES[st.itemBar.secondary] || String(st.itemBar.secondary);
+        bar.value.textContent = `${pName} / ${sName}`;
+        ents.value.textContent = `${st.entities.size} / ${st.enemiesList.length}`;
+        const ne = st.nearestEnemy;
+        vel.value.textContent = ne ? `(${ne.vx.toFixed(1)}, ${ne.vy.toFixed(1)})` : "None";
+        const d = ctx.api.debugger.getStats();
+        pkts.value.textContent = `${d.totalIn} in / ${d.totalOut} out`;
+      }
+    };
+  };
+  var packetLogPanel = (ctx) => {
+    let filter = "all";
+    let lastKey = "";
+    const log = h("div", { class: "th-log th-log-tall", text: "Waiting for WebSocket traffic\u2026" });
+    const filterBtn = button("Filter: ALL", "ghost");
+    const pause = button("Pause", "ghost");
+    const clear = button("Clear", "ghost");
+    const exp = button("Export", "ghost");
+    const self = button("Self-test", "secondary");
+    const c = card("WebSocket Packet Logger", log);
+    c.head.append(h("div", { class: "th-actions" }, filterBtn, pause, clear, exp, self));
+    c.el.classList.add("th-card-wide");
+    filterBtn.addEventListener("click", () => {
+      const order = ["all", "in", "out"];
+      filter = order[(order.indexOf(filter) + 1) % order.length];
+      filterBtn.textContent = `Filter: ${filter.toUpperCase()}`;
+      lastKey = "";
+    });
+    pause.addEventListener("click", () => {
+      ctx.state.packetLogPaused = !ctx.state.packetLogPaused;
+      pause.textContent = ctx.state.packetLogPaused ? "Resume" : "Pause";
+    });
+    clear.addEventListener("click", () => {
+      ctx.state.packetLog = [];
+      ctx.api.debugger.clear();
+      lastKey = "";
+      log.textContent = "Log cleared.";
+    });
+    exp.addEventListener("click", () => {
+      const blob = new Blob([ctx.api.debugger.exportJSON()], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "thalor-packet-dump.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1e3);
+      ctx.notify("success", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
+    });
+    self.addEventListener("click", () => {
+      const [lo, hi] = encodeAngle162(Math.PI / 2);
+      const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
+      const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
+      const apiOk = Boolean(ctx.api.stats && ctx.api.debugger && ctx.api.theme);
+      const results = [
+        `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
+        `API v2: ${apiOk ? "PASS" : "FAIL"}`,
+        `WS: ${ctx.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
+        `ItemBar: ${ctx.state.itemBar.primary}/${ctx.state.itemBar.secondary}`
+      ];
+      ctx.notify(angleOk && apiOk ? "success" : "error", "Self-Test Complete", results.join(" | "), 4500);
+    });
+    return {
+      el: c.el,
+      update: () => {
+        const all = ctx.state.packetLog;
+        const filtered = filter === "all" ? all : all.filter((p) => p.direction === filter);
+        const last = filtered[filtered.length - 1];
+        const key = `${filter}:${filtered.length}:${last?.time ?? 0}`;
+        if (filtered.length === 0 || key === lastKey) return;
+        lastKey = key;
+        log.innerHTML = filtered.slice(-30).reverse().map(
+          (p) => `<div class="th-log-line"><span class="th-pkt-${p.direction}">${p.direction.toUpperCase()}</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span class="th-log-time">${escapeHtml(formatHexPreview(p.raw))}</span></div>`
+        ).join("");
+      }
+    };
+  };
+
+  // src/ui/panels/misc.ts
+  function describeUpdate(res) {
+    if (!res) return { text: `Current: v${VERSION}`, tone: "muted" };
+    if (res.updateAvailable && res.remoteVersion) return { text: `v${res.remoteVersion} available (you have v${res.currentVersion})`, tone: "new" };
+    if (res.error) return { text: `Check failed (${res.error})`, tone: "warn" };
+    return { text: `Up to date (v${res.currentVersion})`, tone: "ok" };
+  }
+  var updaterPanel = (ctx) => {
+    const status = h("span", { class: "th-update-status" });
+    const check = button("Check now", "secondary");
+    const install = h("a", { class: "th-btn th-btn-success", target: "_blank", rel: "noopener", text: "Install update", href: "#" });
+    const c = card("Version", h("div", { class: "th-update-row" }, status, h("div", { class: "th-actions" }, check, install)));
+    c.el.classList.add("th-card-wide");
+    const render = () => {
+      const d = describeUpdate(ctx.state.updateStatus);
+      status.textContent = d.text;
+      status.dataset.tone = d.tone;
+      const res = ctx.state.updateStatus;
+      install.hidden = !(res?.updateAvailable && res.downloadUrl);
+      if (res?.downloadUrl) install.href = res.downloadUrl;
+    };
+    check.addEventListener("click", async () => {
+      status.textContent = "Checking GitHub\u2026";
+      check.disabled = true;
+      try {
+        await ctx.checkForUpdate();
+      } finally {
+        check.disabled = false;
+        render();
+      }
+    });
+    render();
+    return { el: c.el, update: render };
+  };
+  var chatLogPanel = (ctx) => {
+    const log = h("div", { class: "th-log", text: "No chat messages yet\u2026" });
+    const copy = button("Copy", "ghost");
+    const clear = button("Clear", "ghost");
+    const c = card("Live Chat Log", log);
+    c.head.append(h("div", { class: "th-actions" }, copy, clear));
+    c.el.classList.add("th-card-wide");
+    let lastKey = "";
+    clear.addEventListener("click", () => {
+      ctx.state.chatLog = [];
+      lastKey = "";
+      log.textContent = "Chat log cleared.";
+    });
+    copy.addEventListener("click", async () => {
+      if (ctx.state.chatLog.length === 0) {
+        ctx.notify("warning", "Chat Log", "No messages to copy yet.", 1800);
+        return;
+      }
+      const lines = ctx.state.chatLog.map((m) => `[${new Date(m.time).toLocaleTimeString()}] ${m.senderName}: ${m.text}`).join("\n");
+      try {
+        await navigator.clipboard.writeText(lines);
+        ctx.notify("success", "Chat Log", `Copied ${ctx.state.chatLog.length} messages.`, 2e3);
+      } catch {
+        ctx.notify("warning", "Clipboard Blocked", "Could not copy the chat log.", 2200);
+      }
+    });
+    return {
+      el: c.el,
+      update: () => {
+        const chat = ctx.state.chatLog;
+        if (chat.length === 0) return;
+        const last = chat[chat.length - 1];
+        const key = `${chat.length}:${last.time}`;
+        if (key === lastKey) return;
+        lastKey = key;
+        log.innerHTML = chat.slice(-50).reverse().map((m) => {
+          const t = new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+          return `<div class="th-log-line"><span class="th-log-time">${escapeHtml(t)}</span> <b class="${m.isSelf ? "th-log-self" : "th-log-name"}">${escapeHtml(m.senderName)}</b> ${escapeHtml(m.text)}</div>`;
+        }).join("");
+      }
+    };
+  };
+  var hudLayoutPanel = (ctx) => {
+    const reset = button("Reset all positions", "secondary");
+    reset.addEventListener("click", () => {
+      ctx.resetHudPositions();
+      ctx.notify("info", "HUD Reset", "Restored default HUD positions.", 2e3);
+    });
+    const c = card(
+      "Layout Editor",
+      h(
+        "ul",
+        { class: "th-tips" },
+        h("li", { text: "While this menu is open, every visible HUD panel can be dragged." }),
+        h("li", { text: "Panels snap to screen edges, the centre lines and each other (toggle below)." }),
+        h("li", { text: "Double-click a panel to put it back in its default spot." }),
+        h("li", { text: "The ArrayList right-aligns itself when placed on the right half of the screen." })
+      ),
+      h("div", { class: "th-actions" }, reset)
+    );
+    c.el.classList.add("th-card-wide");
+    return { el: c.el };
+  };
+  var SHORTCUTS = [
+    ["Esc (Toggle Menu bind)", "Open / close the menu (clears the search first)"],
+    ["/  or  Ctrl + F", "Search every setting and keybind"],
+    ["\u2191 \u2193", "Move between settings (or tabs when the sidebar is focused)"],
+    ["\u2190 \u2192", "Adjust the focused setting (slider step, next option, on/off)"],
+    ["Enter / Space", "Toggle or edit the focused setting"],
+    ["P", "Pin / unpin the focused setting to Favorites"],
+    ["PgUp / PgDn", "Previous / next tab"],
+    ["Alt + 1\u20269", "Jump to tab"]
+  ];
+  var shortcutsPanel = () => {
+    const list = h("div", { class: "th-shortcuts" });
+    for (const [k, d] of SHORTCUTS) list.append(h("kbd", { text: k }), h("span", { text: d }));
+    const c = card("Keyboard Shortcuts", list);
+    c.el.classList.add("th-card-wide");
+    return { el: c.el };
+  };
+
+  // src/ui/panels/multibox.ts
+  function describeMultiboxStatus(input) {
+    const channel = input.channel.trim() || "default";
+    if (!input.enabled) return { level: "off", title: "Off", detail: "Enable Multibox below to link this tab." };
+    if (!input.supported) return { level: "unsupported", title: "Unavailable", detail: "This browser has no BroadcastChannel support." };
+    const n = input.peers.length;
+    if (n === 0) return { level: "waiting", title: "Waiting for tabs", detail: `Listening on \u201C${channel}\u201D. Open another tab on the same channel.` };
+    const masters = input.peers.filter((p) => p.role === "master").length;
+    if (input.role === "slave" && masters === 0) {
+      return { level: "no-master", title: "No master", detail: `${n} tab${n === 1 ? "" : "s"} on \u201C${channel}\u201D, but none is set to Master.` };
+    }
+    return { level: "linked", title: `Linked \xB7 ${n} tab${n === 1 ? "" : "s"}`, detail: `Connected on \u201C${channel}\u201D as ${input.role === "master" ? "Master" : "Follower"}.` };
+  }
+  var multiboxStatusPanel = (ctx) => {
+    const dot = h("span", { class: "th-mb-dot" });
+    const title = h("div", { class: "th-mb-title" });
+    const detail = h("div", { class: "th-mb-detail" });
+    const head = h("div", { class: "th-mb-status" }, dot, h("div", {}, title, detail));
+    const tab = stat("This tab");
+    tab.value.textContent = ctx.multibox.tabId;
+    const role = stat("Role");
+    const peers = stat("Linked tabs");
+    const peerList = h("div", { class: "th-mb-peers" });
+    const ping = button("Send test ping", "secondary");
+    ping.addEventListener("click", () => ctx.multibox.sendTestPing());
+    const steps = h(
+      "ol",
+      { class: "th-steps" },
+      h("li", { text: "Open two or more Sploop.io tabs in this browser profile and join the same server." }),
+      h("li", { text: "Use the same Channel Name in every tab." }),
+      h("li", { text: "Set one tab to Master and the others to Follower." })
+    );
+    const c = card("Status", head, h("div", { class: "th-stats th-stats-3" }, tab.el, role.el, peers.el), peerList, h("div", { class: "th-actions" }, ping), steps);
+    c.el.classList.add("th-card-wide");
+    let lastKey = "";
+    return {
+      el: c.el,
+      update: () => {
+        const s = ctx.getSettings().multibox;
+        const list = s.enabled ? ctx.multibox.getPeers() : [];
+        const st = describeMultiboxStatus({
+          enabled: s.enabled,
+          role: s.role,
+          channel: s.channel,
+          peers: list,
+          supported: typeof BroadcastChannel !== "undefined"
+        });
+        dot.dataset.level = st.level;
+        title.textContent = st.title;
+        detail.textContent = st.detail;
+        role.value.textContent = s.enabled ? s.role === "master" ? "Master" : "Follower" : "Off";
+        peers.value.textContent = String(list.length);
+        ping.disabled = !s.enabled;
+        const key = list.map((p) => `${p.id}:${p.role}`).join("|");
+        if (key !== lastKey) {
+          lastKey = key;
+          peerList.textContent = "";
+          for (const p of list) {
+            peerList.append(h("span", { class: `th-chip th-chip-${p.role}`, text: `${p.id} \xB7 ${p.role === "master" ? "Master" : "Follower"}` }));
+          }
+        }
+      }
+    };
+  };
+
+  // src/ui/panels/profiles.ts
+  function slug(name) {
+    return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "profile";
+  }
+  function relTime(ts) {
+    const s = Math.max(0, Math.round((Date.now() - ts) / 1e3));
+    if (s < 60) return "just now";
+    if (s < 3600) return `${Math.round(s / 60)} min ago`;
+    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+    return new Date(ts).toLocaleDateString();
+  }
+  function guard(ctx, fn) {
+    try {
+      fn();
+    } catch (err) {
+      ctx.notify("error", "Profiles", err instanceof ProfileError ? err.message : "Something went wrong.", 2600);
+    }
+  }
+  var profilesPanel = (ctx) => {
+    const nameInput = h("input", { type: "text", class: "th-input", maxlength: MAX_PROFILE_NAME, placeholder: "New profile name", spellcheck: "false" });
+    const create = button("Save current as new", "primary");
+    const list = h("div", { class: "th-profiles" });
+    const c = card("Profiles", h("div", { class: "th-profile-create" }, nameInput, create), list);
+    c.el.classList.add("th-card-wide");
+    let renaming = null;
+    const render = () => {
+      const profiles = ctx.profiles.list();
+      list.textContent = "";
+      if (profiles.length === 0) {
+        list.append(h("div", { class: "th-empty", text: "No profiles yet. Name one above to save your current setup." }));
+        return;
+      }
+      for (const p of profiles) list.append(renderItem(p));
+    };
+    const renderItem = (p) => {
+      const active = ctx.profiles.activeId === p.id;
+      const item = h("div", { class: `th-profile${active ? " active" : ""}`, "data-profile": p.id });
+      if (renaming === p.id) {
+        const input = h("input", { type: "text", class: "th-input", maxlength: MAX_PROFILE_NAME, value: p.name, spellcheck: "false", "aria-label": "Profile name" });
+        const ok = button("Save", "primary");
+        const cancel = button("Cancel", "ghost");
+        const commit = () => guard(ctx, () => {
+          const name = ctx.profiles.rename(p.id, input.value);
+          renaming = null;
+          render();
+          ctx.notify("success", "Profile Renamed", `Renamed to \u201C${name}\u201D.`, 1800);
+        });
+        ok.addEventListener("click", commit);
+        cancel.addEventListener("click", () => {
+          renaming = null;
+          render();
+        });
+        input.addEventListener("keydown", (e) => {
+          e.stopPropagation();
+          if (e.key === "Enter") commit();
+          if (e.key === "Escape") {
+            renaming = null;
+            render();
+          }
+        });
+        item.append(h("div", { class: "th-profile-main" }, input), h("div", { class: "th-actions" }, ok, cancel));
+        setTimeout(() => {
+          input.focus();
+          input.select();
+        }, 0);
+        return item;
+      }
+      const load = button(active ? "Reload" : "Load", active ? "secondary" : "primary");
+      const overwrite = confirmButton("Overwrite", "Confirm?", () => guard(ctx, () => {
+        ctx.profiles.save(p.id, ctx.getSettings());
+        render();
+        ctx.notify("success", "Profile Saved", `Saved current settings to \u201C${p.name}\u201D.`, 2e3);
+      }), "secondary");
+      const rename = button("Rename", "ghost");
+      const dup = button("Duplicate", "ghost");
+      const exp = button("Export", "ghost");
+      const del = confirmButton("Delete", "Delete?", () => guard(ctx, () => {
+        ctx.profiles.delete(p.id);
+        render();
+        ctx.notify("warning", "Profile Deleted", `Deleted \u201C${p.name}\u201D.`, 2e3);
+      }));
+      load.addEventListener("click", () => guard(ctx, () => {
+        ctx.applySettings(ctx.profiles.load(p.id, ctx.getSettings()));
+        render();
+        ctx.notify("success", "Profile Loaded", `Loaded \u201C${p.name}\u201D.`, 2e3);
+      }));
+      rename.addEventListener("click", () => {
+        renaming = p.id;
+        render();
+      });
+      dup.addEventListener("click", () => guard(ctx, () => {
+        const copy = ctx.profiles.duplicate(p.id);
+        render();
+        ctx.notify("success", "Profile Duplicated", `Created \u201C${copy.name}\u201D.`, 2e3);
+      }));
+      exp.addEventListener("click", () => guard(ctx, () => downloadJson(`thalor-profile-${slug(p.name)}.json`, ctx.profiles.exportProfile(p.id))));
+      item.append(
+        h(
+          "div",
+          { class: "th-profile-main" },
+          h("div", { class: "th-profile-name" }, h("span", { text: p.name }), active ? h("span", { class: "th-chip th-chip-active", text: "Active" }) : null),
+          h("div", { class: "th-profile-meta", text: `Updated ${relTime(p.updatedAt)}` })
+        ),
+        h("div", { class: "th-actions" }, load, overwrite, rename, dup, exp, del)
+      );
+      return item;
+    };
+    const doCreate = () => guard(ctx, () => {
+      const p = ctx.profiles.create(nameInput.value || `Profile ${ctx.profiles.list().length + 1}`, ctx.getSettings());
+      nameInput.value = "";
+      render();
+      ctx.notify("success", "Profile Created", `Saved current settings as \u201C${p.name}\u201D.`, 2e3);
+    });
+    create.addEventListener("click", doCreate);
+    nameInput.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") doCreate();
+    });
+    const listKey = () => `${ctx.profiles.activeId}|${ctx.profiles.list().map((p) => `${p.id}:${p.name}:${p.updatedAt}`).join(",")}`;
+    let lastKey = "";
+    const renderIfChanged = () => {
+      const key = listKey();
+      if (key === lastKey || renaming) return;
+      lastKey = key;
+      render();
+    };
+    renderIfChanged();
+    return { el: c.el, sync: renderIfChanged, update: renderIfChanged };
+  };
+  var backupPanel = (ctx) => {
+    const file = h("input", { type: "file", accept: ".json,application/json", hidden: true });
+    let mode = "apply";
+    const exportBtn = button("Export current", "primary");
+    const importApply = button("Import & apply", "secondary");
+    const importProfile = button("Import as profile", "secondary");
+    const reset = confirmButton("Reset to defaults", "Really reset?", () => {
+      ctx.applySettings(ctx.resetAllSettings());
+      ctx.notify("warning", "Settings Reset", "Restored all Thalor defaults.", 2500);
+    });
+    exportBtn.addEventListener("click", () => {
+      downloadJson("thalor-settings.json", serializeSettings(ctx.getSettings()));
+      ctx.notify("success", "Exported", "Saved thalor-settings.json", 2e3);
+    });
+    importApply.addEventListener("click", () => {
+      mode = "apply";
+      file.click();
+    });
+    importProfile.addEventListener("click", () => {
+      mode = "profile";
+      file.click();
+    });
+    file.addEventListener("change", async () => {
+      const f = file.files?.[0];
+      file.value = "";
+      if (!f) return;
+      try {
+        const json = await readJsonFile(f);
+        const fallback = f.name.replace(/\.json$/i, "").replace(/^thalor-(profile-|settings)?/, "") || "Imported";
+        if (mode === "profile") {
+          const p = ctx.profiles.importProfile(json, fallback);
+          ctx.commit();
+          ctx.notify("success", "Imported", `Added profile \u201C${p.name}\u201D.`, 2400);
+        } else {
+          const { settings } = parseSettingsImport(json, fallback);
+          settings.ui = ctx.getSettings().ui;
+          ctx.applySettings(settings);
+          ctx.notify("success", "Imported", "Settings imported and applied (older versions are upgraded automatically).", 2800);
+        }
+      } catch (err) {
+        ctx.notify("error", "Import Failed", err instanceof ProfileError ? err.message : "That file is not valid Thalor JSON.", 3e3);
+      }
+    });
+    const c = card(
+      "Backup & Reset",
+      h("p", { class: "th-card-note", text: "Files from any Thalor version can be imported; they are migrated to the current format." }),
+      h("div", { class: "th-actions" }, exportBtn, importApply, importProfile, reset),
+      file
+    );
+    c.el.classList.add("th-card-wide");
+    return { el: c.el };
+  };
+
+  // src/ui/panels/index.ts
+  var PANELS = {
+    stats: statsPanel,
+    presets: presetsPanel,
+    hudLayout: hudLayoutPanel,
+    multiboxStatus: multiboxStatusPanel,
+    updater: updaterPanel,
+    chatLog: chatLogPanel,
+    profiles: profilesPanel,
+    backup: backupPanel,
+    shortcuts: shortcutsPanel,
+    inspector: inspectorPanel,
+    packetLog: packetLogPanel,
+    bugReport: bugReportPanel,
+    changelog: changelogPanel,
+    credits: creditsPanel
+  };
+
+  // src/ui/search.ts
+  function tokenize(query) {
+    return query.toLowerCase().split(/\s+/).map((t) => t.trim()).filter(Boolean);
+  }
+  function mergeRanges(ranges) {
+    const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const r of sorted) {
+      const last = out[out.length - 1];
+      if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
+      else out.push([r[0], r[1]]);
+    }
+    return out;
+  }
+  function searchSettings(query, entries, limit = 12) {
+    const tokens = tokenize(query);
+    if (tokens.length === 0) return [];
+    const full = tokens.join(" ");
+    const hits = [];
+    for (const entry of entries) {
+      const label = entry.label.toLowerCase();
+      const kw = entry.keywords.join(" ").toLowerCase();
+      const ctx = `${entry.group} ${entry.tabLabel}`.toLowerCase();
+      const desc = entry.description.toLowerCase();
+      let score = 0;
+      const ranges = [];
+      let ok = true;
+      for (const t of tokens) {
+        const li = label.indexOf(t);
+        if (li >= 0) {
+          const wordStart = li === 0 || /[\s(/&+-]/.test(label[li - 1]);
+          score += wordStart ? 30 : 18;
+          ranges.push([li, li + t.length]);
+        } else if (kw.includes(t)) score += 12;
+        else if (ctx.includes(t)) score += 8;
+        else if (desc.includes(t)) score += 5;
+        else {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      if (label.startsWith(full)) score += 40;
+      else if (label.includes(full)) score += 15;
+      score -= label.length * 0.05;
+      hits.push({ entry, score, ranges: mergeRanges(ranges) });
+    }
+    hits.sort((a, b) => b.score - a.score || a.entry.label.localeCompare(b.entry.label));
+    return hits.slice(0, limit);
+  }
+  function highlightSegments(text2, ranges) {
+    const out = [];
+    let pos = 0;
+    for (const [s, e] of mergeRanges(ranges)) {
+      if (s > pos) out.push({ text: text2.slice(pos, s), match: false });
+      if (e > s) out.push({ text: text2.slice(s, e), match: true });
+      pos = Math.max(pos, e);
+    }
+    if (pos < text2.length) out.push({ text: text2.slice(pos), match: false });
+    return out;
+  }
+  function renderHighlighted(el, text2, ranges) {
+    el.textContent = "";
+    for (const seg of highlightSegments(text2, ranges)) {
+      if (seg.match) {
+        const m = document.createElement("mark");
+        m.textContent = seg.text;
+        el.append(m);
+      } else {
+        el.append(seg.text);
+      }
+    }
+  }
+
+  // src/ui/searchBox.ts
+  var SearchBox = class {
+    constructor(opts) {
+      this.opts = opts;
+      this.input = h("input", {
+        type: "search",
+        class: "th-search-input",
+        placeholder: "Search settings & keybinds\u2026",
+        spellcheck: "false",
+        autocomplete: "off",
+        "aria-label": "Search settings",
+        role: "combobox",
+        "aria-expanded": "false"
+      });
+      this.results = h("div", { class: "th-search-results", role: "listbox" });
+      this.el = h(
+        "div",
+        { class: "th-search" },
+        h("span", { class: "th-search-icon", html: ICONS.search }),
+        this.input,
+        h("kbd", { class: "th-search-kbd", text: "/" }),
+        this.results
+      );
+      this.input.addEventListener("input", () => this.run());
+      this.input.addEventListener("focus", () => this.run());
+      this.input.addEventListener("blur", () => setTimeout(() => this.close(), 120));
+      this.input.addEventListener("keydown", (e) => this.onKey(e));
+    }
+    opts;
+    el;
+    input;
+    results;
+    hits = [];
+    selected = 0;
+    get hasQuery() {
+      return this.input.value.trim().length > 0;
+    }
+    focus() {
+      this.input.focus();
+      this.input.select();
+    }
+    clear() {
+      this.input.value = "";
+      this.close();
+    }
+    close() {
+      this.results.classList.remove("open");
+      this.input.setAttribute("aria-expanded", "false");
+    }
+    run() {
+      this.hits = searchSettings(this.input.value, this.opts.entries(), 10);
+      this.selected = 0;
+      this.render();
+    }
+    render() {
+      this.results.textContent = "";
+      if (!this.hasQuery) {
+        this.close();
+        return;
+      }
+      if (this.hits.length === 0) {
+        this.results.append(h("div", { class: "th-search-empty", text: "No settings match." }));
+      }
+      this.hits.forEach((hit, i) => {
+        const name = h("span", { class: "th-sr-name" });
+        renderHighlighted(name, hit.entry.label, hit.ranges);
+        const item = h(
+          "div",
+          { class: `th-sr${i === this.selected ? " selected" : ""}`, role: "option", "aria-selected": String(i === this.selected) },
+          h("div", { class: "th-sr-main" }, name, h("span", { class: "th-sr-crumb", text: `${hit.entry.tabLabel} \u203A ${hit.entry.group}` })),
+          h("span", { class: "th-sr-value", text: this.opts.describeValue(hit.entry.path) })
+        );
+        item.addEventListener("pointerdown", (e) => {
+          e.preventDefault();
+          this.pick(i);
+        });
+        item.addEventListener("pointerenter", () => {
+          this.selected = i;
+          this.paintSelection();
+        });
+        this.results.append(item);
+      });
+      this.results.classList.add("open");
+      this.input.setAttribute("aria-expanded", "true");
+    }
+    paintSelection() {
+      Array.from(this.results.children).forEach((c, i) => {
+        c.classList.toggle("selected", i === this.selected);
+        c.setAttribute("aria-selected", String(i === this.selected));
+      });
+      this.results.children[this.selected]?.scrollIntoView?.({ block: "nearest" });
+    }
+    pick(i) {
+      const hit = this.hits[i];
+      if (!hit) return;
+      this.clear();
+      this.input.blur();
+      this.opts.onPick(hit.entry);
+    }
+    onKey(e) {
+      e.stopPropagation();
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (this.hits.length === 0) return;
+        this.selected = (this.selected + (e.key === "ArrowDown" ? 1 : -1) + this.hits.length) % this.hits.length;
+        this.paintSelection();
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        this.pick(this.selected);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        if (this.hasQuery) this.clear();
+        else this.input.blur();
+      }
+    }
+  };
+
+  // src/ui/tabs.ts
+  var TABS = [
+    { id: "favorites", label: "Favorites", icon: ICONS.favorites, section: "Settings", description: "Settings you pinned with the \u2606 star. Hover any setting and press P (or click the star) to pin it here." },
+    { id: "combat", label: "Combat", icon: ICONS.combat, section: "Settings", description: "Healing, traps, placement, syncs, hats and presets.", before: ["stats", "presets"] },
+    { id: "keybinds", label: "Keybinds", icon: ICONS.keybinds, section: "Settings", description: "Click a binding and press any key or RMB/MMB/MB4/MB5. Backspace unbinds. Conflicts are outlined in red." },
+    { id: "visuals", label: "Visuals", icon: ICONS.visuals, section: "Settings", description: "Theme, overlays, camera, radar, tracers and atmosphere." },
+    { id: "hud", label: "HUD", icon: ICONS.hud, section: "Settings", description: "On-screen panels. Drag them while the menu is open; they snap to edges and to each other.", before: ["hudLayout"] },
+    { id: "multibox", label: "Multibox", icon: ICONS.multibox, section: "Settings", badge: "beta", description: "Link Thalor tabs in this browser over a local channel.", before: ["multiboxStatus"] },
+    { id: "misc", label: "Misc", icon: ICONS.misc, section: "Settings", description: "Updates, automation, privacy and chat.", before: ["updater"], after: ["chatLog"] },
+    { id: "profiles", label: "Profiles", icon: ICONS.profiles, section: "Manage", description: "Save, switch and share complete configurations. Interface preferences stay as they are.", before: ["profiles", "backup"] },
+    { id: "interface", label: "Interface", icon: ICONS.interface, section: "Manage", description: "Menu size, density and motion.", after: ["shortcuts"] },
+    { id: "debug", label: "Debug", icon: ICONS.debug, section: "Tools", description: "PacketDebugger and OverlayRenderer tools. Console handle: window.Thalor", after: ["inspector", "packetLog"] },
+    { id: "bugs", label: "Bug Report", icon: ICONS.bugs, section: "Tools", description: "Report a bug on GitHub with optional diagnostics (no tokens or private chat).", before: ["bugReport"] },
+    { id: "changelog", label: "Changelog", icon: ICONS.changelog, section: "About", description: "Release history.", before: ["changelog"] },
+    { id: "credits", label: "Credits", icon: ICONS.credits, section: "About", description: "Open-source MIT userscript powered by sploop.io-api.", before: ["credits"] }
+  ];
+  function getTab(id) {
+    return TABS.find((t) => t.id === id);
+  }
+  function isTabId(id) {
+    return TABS.some((t) => t.id === id);
+  }
+  function groupsForTab(tab) {
+    const out = [];
+    for (const def of SETTING_DEFS) {
+      if (def.tab !== tab || def.hidden) continue;
+      let g = out.find((x) => x.name === def.group);
+      if (!g) {
+        g = { name: def.group, defs: [] };
+        out.push(g);
+      }
+      g.defs.push(def);
+    }
+    return out;
+  }
+  function stepTab(current, dir) {
+    const idx = Math.max(0, TABS.findIndex((t) => t.id === current));
+    return TABS[(idx + dir + TABS.length) % TABS.length].id;
+  }
+
+  // src/ui/window.ts
+  var MenuWindow = class {
+    constructor(parent, opts) {
+      this.opts = opts;
+      this.backdrop = h("div", { class: "th-backdrop" });
+      this.panel = h("div", { class: "th-panel", role: "dialog", "aria-label": "Thalor menu", "aria-modal": "true" });
+      this.grip = h("div", { class: "th-grip", "data-tip": "Drag to resize \xB7 double-click to reset size", html: ICONS.grip });
+      this.win = h("div", { class: "th-window" }, this.panel, this.grip);
+      this.root = h("div", { class: "th-menu-root", "aria-hidden": "true" }, this.backdrop, this.win);
+      parent.appendChild(this.root);
+      this.backdrop.addEventListener("pointerdown", () => opts.onRequestClose());
+      this.bindResize();
+      window.addEventListener("resize", () => this.applyGeometry());
+    }
+    opts;
+    root;
+    win;
+    panel;
+    backdrop;
+    grip;
+    rect = { x: 0, y: 0, w: 0, h: 0 };
+    get isOpen() {
+      return this.root.classList.contains("open");
+    }
+    setOpen(open) {
+      if (open) this.applyGeometry();
+      this.root.classList.toggle("open", open);
+      this.root.setAttribute("aria-hidden", String(!open));
+    }
+    /** Re-reads saved rect + scale and positions the window. */
+    applyGeometry() {
+      const scale = this.opts.getScale();
+      this.rect = resolveMenuRect(this.opts.getRect(), { w: window.innerWidth, h: window.innerHeight }, scale);
+      this.paint();
+    }
+    paint() {
+      const scale = this.opts.getScale();
+      const s = this.win.style;
+      s.left = `${this.rect.x}px`;
+      s.top = `${this.rect.y}px`;
+      s.width = `${this.rect.w}px`;
+      s.height = `${this.rect.h}px`;
+      s.transform = scale === 1 ? "" : `scale(${scale})`;
+    }
+    save() {
+      this.opts.saveRect({ ...this.rect });
+    }
+    /** Makes `handle` drag the window (ignores presses on buttons/inputs inside it). */
+    setDragHandle(handle) {
+      let drag = null;
+      handle.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        const t = e.target;
+        if (t.closest("button, input, select, textarea, a, .th-search")) return;
+        drag = { dx: e.clientX - this.rect.x, dy: e.clientY - this.rect.y };
+        handle.setPointerCapture?.(e.pointerId);
+        this.win.classList.add("moving");
+        e.preventDefault();
+      });
+      handle.addEventListener("pointermove", (e) => {
+        if (!drag) return;
+        const scale = this.opts.getScale();
+        const c = clampToViewport(
+          { x: e.clientX - drag.dx, y: e.clientY - drag.dy, w: this.rect.w * scale, h: this.rect.h * scale },
+          { w: window.innerWidth, h: window.innerHeight },
+          0
+        );
+        this.rect.x = c.x;
+        this.rect.y = c.y;
+        this.paint();
+      });
+      const end = () => {
+        if (!drag) return;
+        drag = null;
+        this.win.classList.remove("moving");
+        this.save();
+      };
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
+      handle.addEventListener("dblclick", (e) => {
+        if (e.target.closest("button, input, select, textarea, a, .th-search")) return;
+        this.opts.saveRect({ ...this.rect, x: (window.innerWidth - this.rect.w * this.opts.getScale()) / 2, y: (window.innerHeight - this.rect.h * this.opts.getScale()) / 2 });
+        this.applyGeometry();
+        this.save();
+      });
+    }
+    bindResize() {
+      let start = null;
+      this.grip.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        start = { x: e.clientX, y: e.clientY, w: this.rect.w, h: this.rect.h };
+        this.grip.setPointerCapture?.(e.pointerId);
+        this.win.classList.add("resizing");
+        e.preventDefault();
+        e.stopPropagation();
+      });
+      this.grip.addEventListener("pointermove", (e) => {
+        if (!start) return;
+        const scale = this.opts.getScale();
+        const maxW = (window.innerWidth - this.rect.x) / scale;
+        const maxH = (window.innerHeight - this.rect.y) / scale;
+        this.rect.w = Math.round(Math.max(MENU_MIN_W, Math.min(maxW, start.w + (e.clientX - start.x) / scale)));
+        this.rect.h = Math.round(Math.max(MENU_MIN_H, Math.min(maxH, start.h + (e.clientY - start.y) / scale)));
+        this.paint();
+      });
+      const end = () => {
+        if (!start) return;
+        start = null;
+        this.win.classList.remove("resizing");
+        this.save();
+      };
+      this.grip.addEventListener("pointerup", end);
+      this.grip.addEventListener("pointercancel", end);
+      this.grip.addEventListener("dblclick", () => {
+        this.opts.saveRect({ ...this.rect, w: MENU_DEFAULT_W, h: MENU_DEFAULT_H });
+        this.applyGeometry();
+        this.save();
+      });
+    }
+  };
+
+  // src/ui/menu.ts
+  var TEXT_INPUT_TYPES = /* @__PURE__ */ new Set(["text", "search", "number", "email", "url", "password"]);
+  function isTypingTarget(el) {
+    if (!el) return false;
+    if (el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+    return el.tagName === "INPUT" && TEXT_INPUT_TYPES.has(el.type);
+  }
+  var ThalorMenu = class {
+    constructor(shadow, ctx, controlCtx, hooks) {
+      this.shadow = shadow;
+      this.ctx = ctx;
+      this.controlCtx = controlCtx;
+      this.hooks = hooks;
+      const s = ctx.getSettings();
+      this.window = new MenuWindow(shadow, {
+        getRect: () => this.ctx.getSettings().ui.window,
+        saveRect: (rect) => {
+          this.ctx.getSettings().ui.window = rect;
+          this.ctx.commit();
+        },
+        getScale: () => this.ctx.getSettings().ui.scale,
+        onRequestClose: () => this.setOpen(false)
+      });
+      this.search = new SearchBox({
+        entries: () => this.searchEntries,
+        describeValue: (path) => this.describeValue(path),
+        onPick: (entry) => this.jumpTo(entry.path)
+      });
+      this.wsPill = h("span", { class: "th-pill", text: "WS \xB7 WAITING" });
+      this.kdPill = h("span", { class: "th-pill th-hide-sm", text: "K/D 0.00" });
+      this.compactBtn = h("button", { class: "th-icon-btn", type: "button", "data-tip": "Compact mode", "aria-label": "Toggle compact mode", html: ICONS.compact });
+      const close = h("button", { class: "th-icon-btn th-close", type: "button", "data-tip": "Close (Esc)", "aria-label": "Close menu", html: ICONS.close });
+      const header = h(
+        "header",
+        { class: "th-header" },
+        h(
+          "div",
+          { class: "th-brand" },
+          h("div", { class: "th-logo", html: ICONS.logo }),
+          h("div", { class: "th-brand-text" }, h("span", { class: "th-brand-name", text: "THALOR" }), h("span", { class: "th-brand-ver", text: `v${VERSION}` }))
+        ),
+        h("div", { class: "th-header-pills" }, this.wsPill, this.kdPill),
+        this.search.el,
+        h("div", { class: "th-header-actions" }, this.compactBtn, close)
+      );
+      close.addEventListener("click", () => this.setOpen(false));
+      this.compactBtn.addEventListener("click", () => this.ctx.setSetting("ui.compact", !this.ctx.getSettings().ui.compact));
+      this.banner = h("div", { class: "th-banner", hidden: true });
+      this.favCount = h("span", { class: "th-nav-count" });
+      this.nav = h("nav", { class: "th-nav", "aria-label": "Menu sections" });
+      let section = "";
+      TABS.forEach((tab, i) => {
+        if (tab.section !== section) {
+          section = tab.section;
+          this.nav.append(h("div", { class: "th-nav-section", text: section }));
+        }
+        const btn = h(
+          "button",
+          { class: "th-nav-btn", type: "button", "data-tab": tab.id, "data-tip": `${tab.label}${i < 9 ? ` (Alt+${i + 1})` : ""}`, "aria-label": tab.label },
+          h("span", { class: "th-nav-icon", html: tab.icon }),
+          h("span", { class: "th-nav-label", text: tab.label }),
+          tab.id === "favorites" ? this.favCount : null,
+          tab.badge ? h("span", { class: "th-badge th-badge-beta", text: "BETA" }) : null
+        );
+        btn.addEventListener("click", () => this.openTab(tab.id));
+        this.nav.append(btn);
+      });
+      this.quickLegit = h("button", { class: "th-quick", type: "button", text: "LEGIT", "data-tip": "Toggle Legit Mode" });
+      this.quickPerf = h("button", { class: "th-quick", type: "button", text: "PERF", "data-tip": "Toggle Performance Mode" });
+      this.quickLegit.addEventListener("click", () => this.ctx.setSetting("combat.legitMode", !this.ctx.getSettings().combat.legitMode));
+      this.quickPerf.addEventListener("click", () => this.ctx.setSetting("visuals.performanceMode", !this.ctx.getSettings().visuals.performanceMode));
+      this.profileLabel = h("button", { class: "th-nav-profile", type: "button", "data-tip": "Manage profiles" });
+      this.profileLabel.addEventListener("click", () => this.openTab("profiles"));
+      this.nav.append(h("div", { class: "th-nav-footer" }, this.profileLabel, h("div", { class: "th-quick-row" }, this.quickLegit, this.quickPerf)));
+      this.pageTitle = h("h2", { class: "th-page-title" });
+      this.pageDesc = h("p", { class: "th-page-desc" });
+      this.pagesEl = h("div", { class: "th-pages" });
+      this.content = h("main", { class: "th-content" }, h("div", { class: "th-page-head" }, this.pageTitle, this.pageDesc), this.pagesEl);
+      this.window.panel.append(header, this.banner, h("div", { class: "th-body" }, this.nav, this.content));
+      this.window.setDragHandle(header);
+      this.buildSearchEntries();
+      for (const tab of TABS) this.buildPage(tab.id);
+      this.openTab(isTabId(s.ui.lastTab) ? s.ui.lastTab : "combat", { silent: true });
+    }
+    shadow;
+    ctx;
+    controlCtx;
+    hooks;
+    window;
+    nav;
+    content;
+    pageTitle;
+    pageDesc;
+    pagesEl;
+    search;
+    banner;
+    wsPill;
+    kdPill;
+    favCount;
+    quickLegit;
+    quickPerf;
+    profileLabel;
+    compactBtn;
+    pages = /* @__PURE__ */ new Map();
+    rowControls = /* @__PURE__ */ new WeakMap();
+    activeTab = "combat";
+    searchEntries = [];
+    favoritesKey = "";
+    // ───────────────────────── Pages ─────────────────────────
+    buildSearchEntries() {
+      const entries = [];
+      for (const def of SETTING_DEFS) {
+        if (def.hidden) continue;
+        const tab = getTab(def.tab);
+        entries.push({ path: def.path, label: def.label, description: def.description, keywords: def.keywords ?? [], tab: def.tab, tabLabel: tab.label, group: def.group });
+      }
+      for (const kb2 of KEYBIND_DEFS) {
+        entries.push({ path: keybindPath(kb2.id), label: kb2.label, description: kb2.description, keywords: ["keybind", "hotkey", "key"], tab: "keybinds", tabLabel: "Keybinds", group: kb2.group });
+      }
+      this.searchEntries = entries;
+    }
+    buildPage(id) {
+      const tab = getTab(id);
+      const page = { el: h("div", { class: "th-page", "data-page": id }), controls: [], panels: [] };
+      const addPanels = (ids) => {
+        for (const pid of ids ?? []) {
+          const panel = PANELS[pid](this.ctx);
+          page.panels.push(panel);
+          page.el.append(panel.el);
+        }
+      };
+      addPanels(tab.before);
+      const grid = h("div", { class: "th-grid" });
+      if (id === "keybinds") {
+        const groups = /* @__PURE__ */ new Map();
+        for (const kb2 of KEYBIND_DEFS) {
+          let body = groups.get(kb2.group);
+          if (!body) {
+            const c = card(kb2.group);
+            body = c.body;
+            groups.set(kb2.group, body);
+            grid.append(c.el);
+          }
+          body.append(this.addControl(page, createKeybindControl(kb2, this.controlCtx)).row);
+        }
+      } else if (id === "favorites") {
+      } else {
+        for (const g of groupsForTab(id)) {
+          const c = card(g.name);
+          for (const def of g.defs) c.body.append(this.addControl(page, createSettingControl(def, this.controlCtx)).row);
+          grid.append(c.el);
+        }
+      }
+      if (grid.childElementCount > 0 || id === "favorites") page.el.append(grid);
+      addPanels(tab.after);
+      this.pages.set(id, page);
+      this.pagesEl.append(page.el);
+      if (id === "favorites") this.renderFavorites();
+    }
+    addControl(page, control) {
+      page.controls.push(control);
+      this.rowControls.set(control.row, control);
+      control.sync();
+      return control;
+    }
+    renderFavorites() {
+      const page = this.pages.get("favorites");
+      if (!page) return;
+      const favs = this.ctx.getSettings().ui.favorites;
+      this.favoritesKey = favs.join("|");
+      this.favCount.textContent = favs.length ? String(favs.length) : "";
+      const grid = page.el.querySelector(".th-grid");
+      grid.textContent = "";
+      page.controls = [];
+      if (favs.length === 0) {
+        grid.append(
+          h(
+            "div",
+            { class: "th-empty th-empty-big" },
+            h("div", { class: "th-empty-icon", html: ICONS.star }),
+            h("strong", { text: "Nothing pinned yet" }),
+            h("span", { text: "Hover any setting and click its star, or focus it and press P." })
+          )
+        );
+        return;
+      }
+      const byTab = /* @__PURE__ */ new Map();
+      for (const path of favs) {
+        let control = null;
+        let tabLabel = "";
+        if (path.startsWith("keybinds.")) {
+          const kb2 = KEYBIND_DEFS.find((k) => keybindPath(k.id) === path);
+          if (kb2) {
+            control = createKeybindControl(kb2, this.controlCtx);
+            tabLabel = "Keybinds";
+          }
+        } else {
+          const def = findDef(path);
+          if (def && !def.hidden) {
+            control = createSettingControl(def, this.controlCtx);
+            tabLabel = getTab(def.tab).label;
+          }
+        }
+        if (!control) continue;
+        let body = byTab.get(tabLabel);
+        if (!body) {
+          const c = card(tabLabel);
+          body = c.body;
+          byTab.set(tabLabel, body);
+          grid.append(c.el);
+        }
+        body.append(this.addControl(page, control).row);
+      }
+    }
+    // ───────────────────────── Navigation ─────────────────────────
+    get isOpen() {
+      return this.window.isOpen;
+    }
+    get currentTab() {
+      return this.activeTab;
+    }
+    setOpen(open) {
+      if (open === this.isOpen) return;
+      if (!open) {
+        this.search.clear();
+        this.controlCtx.keys.cancel();
+      }
+      this.window.setOpen(open);
+      this.hooks.onOpenChange(open);
+      if (open) {
+        this.syncAll();
+        this.update();
+      }
+    }
+    openTab(id, opts = {}) {
+      if (!isTabId(id)) return;
+      const tab = getTab(id);
+      const changed = id !== this.activeTab;
+      this.activeTab = id;
+      this.nav.querySelectorAll(".th-nav-btn").forEach((b) => {
+        const on = b.dataset.tab === id;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-current", on ? "page" : "false");
+      });
+      for (const [pid, page] of this.pages) {
+        const on = pid === id;
+        page.el.classList.toggle("active", on);
+        if (on && changed) {
+          page.el.classList.remove("enter");
+          void page.el.offsetWidth;
+          page.el.classList.add("enter");
+        }
+      }
+      this.pageTitle.textContent = tab.label;
+      this.pageDesc.textContent = tab.description;
+      if (changed) this.content.scrollTop = 0;
+      if (!opts.silent) {
+        const s = this.ctx.getSettings();
+        if (s.ui.lastTab !== id) {
+          s.ui.lastTab = id;
+          this.ctx.commit();
+        }
+      }
+      this.updatePanels();
+    }
+    /** Opens the setting's tab, scrolls it into view, flashes and focuses it. */
+    jumpTo(path) {
+      const tab = path.startsWith("keybinds.") ? "keybinds" : findDef(path)?.tab ?? "combat";
+      if (!this.isOpen) this.setOpen(true);
+      this.openTab(tab);
+      const row = this.pages.get(tab)?.el.querySelector(`.th-row[data-path="${CSS.escape(path)}"]`);
+      if (!row) return;
+      const smooth = this.ctx.getSettings().ui.animations;
+      row.scrollIntoView?.({ block: "center", behavior: smooth ? "smooth" : "auto" });
+      row.classList.remove("flash");
+      void row.offsetWidth;
+      row.classList.add("flash");
+      row.focus({ preventScroll: true });
+      setTimeout(() => row.classList.remove("flash"), 1600);
+    }
+    focusSearch() {
+      if (!this.isOpen) this.setOpen(true);
+      this.search.focus();
+    }
+    /** Esc pressed: clears an active search first; returns true when it did. */
+    consumeEscape() {
+      if (this.search.hasQuery || isFocused(this.search.input)) {
+        this.search.clear();
+        this.search.input.blur();
+        return true;
+      }
+      return false;
+    }
+    describeValue(path) {
+      if (path.startsWith("keybinds.")) return formatKey(String(getByPath(this.ctx.getSettings(), path) ?? ""));
+      const def = findDef(path);
+      const v = getByPath(this.ctx.getSettings(), path);
+      if (!def) return "";
+      switch (def.kind) {
+        case "toggle":
+          return v ? "On" : "Off";
+        case "slider":
+          return formatNumber(Number(v), def.step, def.unit);
+        case "select":
+          return def.options.find((o) => o.value === v)?.label ?? String(v);
+        case "color":
+          return String(v);
+        default:
+          return "";
+      }
+    }
+    // ───────────────────────── Keyboard ─────────────────────────
+    /** Menu keyboard navigation. Returns true when the key was handled. */
+    handleKey(e) {
+      if (!this.isOpen || this.controlCtx.keys.isActive) return false;
+      const active = activeElementOf(this.shadow);
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyF") {
+        this.focusSearch();
+        return true;
+      }
+      if (isTypingTarget(active)) return false;
+      if (e.key === "/") {
+        this.focusSearch();
+        return true;
+      }
+      if (e.key === "PageDown" || e.key === "PageUp") {
+        this.openTab(stepTab(this.activeTab, e.key === "PageDown" ? 1 : -1));
+        return true;
+      }
+      if (e.altKey && /^Digit[1-9]$/.test(e.code)) {
+        const tab = TABS[Number(e.code.slice(5)) - 1];
+        if (tab) this.openTab(tab.id);
+        return true;
+      }
+      const navBtn = active instanceof HTMLElement && active.classList.contains("th-nav-btn") ? active : null;
+      if (navBtn && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        const next = stepTab(navBtn.dataset.tab, e.key === "ArrowDown" ? 1 : -1);
+        this.openTab(next);
+        this.nav.querySelector(`.th-nav-btn[data-tab="${next}"]`)?.focus();
+        return true;
+      }
+      const row = active instanceof HTMLElement ? active.closest(".th-row") : null;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        this.moveRowFocus(row, e.key === "ArrowDown" ? 1 : -1);
+        return true;
+      }
+      if (!row || row !== active) return false;
+      const control = this.rowControls.get(row);
+      if (!control) return false;
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+        control.adjust(e.key === "ArrowRight" ? 1 : -1);
+        return true;
+      }
+      if (e.key === "Enter" || e.key === " ") {
+        control.activate();
+        return true;
+      }
+      if (e.key === "p" || e.key === "P") {
+        this.controlCtx.toggleFavorite(control.path);
+        return true;
+      }
+      return false;
+    }
+    moveRowFocus(current, dir) {
+      const page = this.pages.get(this.activeTab);
+      if (!page) return;
+      const rows = Array.from(page.el.querySelectorAll(".th-row")).filter((r) => r.offsetParent !== null || r.isConnected);
+      if (rows.length === 0) return;
+      const idx = current ? rows.indexOf(current) : -1;
+      const next = idx < 0 ? rows[dir > 0 ? 0 : rows.length - 1] : rows[Math.max(0, Math.min(rows.length - 1, idx + dir))];
+      next.focus({ preventScroll: true });
+      next.scrollIntoView?.({ block: "nearest" });
+    }
+    // ───────────────────────── Sync / live ─────────────────────────
+    /** Re-reads every control and window option from settings. */
+    syncAll() {
+      const s = this.ctx.getSettings();
+      if (s.ui.favorites.join("|") !== this.favoritesKey) this.renderFavorites();
+      for (const page of this.pages.values()) {
+        for (const c of page.controls) c.sync();
+        for (const p of page.panels) p.sync?.();
+      }
+      const panel = this.window.panel;
+      const win = this.window.win;
+      win.classList.toggle("compact", s.ui.compact);
+      win.classList.toggle("no-desc", !s.ui.showDescriptions);
+      win.classList.toggle("transparent", s.visuals.menuTransparency);
+      this.window.root.classList.toggle("no-anim", !s.ui.animations);
+      panel.classList.toggle("perf", s.visuals.performanceMode);
+      this.compactBtn.classList.toggle("on", s.ui.compact);
+      this.quickLegit.classList.toggle("on", s.combat.legitMode);
+      this.quickPerf.classList.toggle("on", s.visuals.performanceMode);
+      const activeId = this.ctx.profiles.activeId;
+      const active = activeId ? this.ctx.profiles.list().find((p) => p.id === activeId) : void 0;
+      this.profileLabel.textContent = active ? `Profile \xB7 ${active.name}` : "No profile loaded";
+      if (this.isOpen) this.window.applyGeometry();
+    }
+    updatePanels() {
+      const page = this.pages.get(this.activeTab);
+      for (const p of page?.panels ?? []) p.update?.();
+    }
+    /** Live values (~7 Hz) while open. */
+    update() {
+      if (!this.isOpen) return;
+      const connected = this.ctx.protocol.isConnected();
+      this.wsPill.textContent = connected ? "WS \xB7 LIVE" : "WS \xB7 WAITING";
+      this.wsPill.dataset.tone = connected ? "good" : "warn";
+      const snap = this.ctx.api.stats.getSnapshot();
+      this.kdPill.textContent = `K/D ${snap.kdRatio.toFixed(2)} \xB7 ${snap.currentStreak} streak`;
+      this.updatePanels();
+    }
+    showUpdate(res) {
+      if (res.updateAvailable && res.remoteVersion) {
+        this.banner.hidden = false;
+        this.banner.textContent = "";
+        const link = h("a", { class: "th-btn th-btn-success", href: res.downloadUrl, target: "_blank", rel: "noopener", text: "Install update" });
+        this.banner.append(h("span", { text: `Thalor v${res.remoteVersion} is available (you have v${res.currentVersion}).` }), link);
+      } else {
+        this.banner.hidden = true;
+      }
+      this.updatePanels();
+    }
+  };
+
+  // src/ui/styles.ts
+  var STYLES = (
+    /* css */
+    `
+:host {
+  all: initial;
+  --th-accent: #8b5cf6;
+  --th-accent-hi: #c4b5fd;
+  --th-accent-rgb: 139, 92, 246;
+  --th-border: rgba(167, 139, 250, 0.30);
+  --th-bg: #0b0b12;
+  --th-surface: #11111b;
+  --th-surface-2: #161623;
+  --th-surface-3: #1d1d2d;
+  --th-line: rgba(255, 255, 255, 0.07);
+  --th-line-2: rgba(255, 255, 255, 0.12);
+  --th-text: #eef0f6;
+  --th-text-2: #c3c7d4;
+  --th-muted: #8a90a6;
+  --th-good: #4ade80;
+  --th-warn: #fbbf24;
+  --th-bad: #f87171;
+  --th-radius: 12px;
+  --th-ease: cubic-bezier(.2, .8, .2, 1);
+  --th-hud-bg: rgba(12, 12, 20, 0.82);
+  font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--th-text);
+  -webkit-font-smoothing: antialiased;
+}
+*, *::before, *::after { box-sizing: border-box; font-family: inherit; }
+svg { width: 16px; height: 16px; flex-shrink: 0; }
+[hidden] { display: none !important; }
+button { font: inherit; color: inherit; }
+mark { background: rgba(var(--th-accent-rgb), 0.35); color: #fff; border-radius: 3px; padding: 0 1px; }
+kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Menu root, backdrop & window \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-menu-root { position: fixed; inset: 0; z-index: 99990; pointer-events: none; visibility: hidden; transition: visibility 0s linear .2s; }
+.th-menu-root.open { pointer-events: auto; visibility: visible; transition: none; }
+.th-backdrop { position: absolute; inset: 0; background: radial-gradient(ellipse at center, rgba(5,6,12,.45), rgba(5,6,12,.72)); opacity: 0; transition: opacity .2s ease; }
+.th-menu-root.open .th-backdrop { opacity: 1; }
+.th-window { position: absolute; transform-origin: top left; min-width: 0; }
+.th-panel {
+  width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden;
+  background: linear-gradient(170deg, rgba(19,19,30,.985), rgba(10,10,16,.99));
+  border: 1px solid var(--th-border); border-radius: 16px;
+  box-shadow: 0 30px 90px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.03) inset, 0 0 60px rgba(var(--th-accent-rgb), .08);
+  opacity: 0; transform: translateY(10px) scale(.975);
+  transition: opacity .2s var(--th-ease), transform .24s var(--th-ease);
+  user-select: none;
+}
+.th-menu-root.open .th-panel { opacity: 1; transform: none; }
+.th-window.transparent .th-panel { background: rgba(14,14,22,.78); backdrop-filter: blur(18px) saturate(1.2); }
+.th-panel.perf, .th-panel.perf * { backdrop-filter: none !important; }
+.th-window.moving .th-panel, .th-window.resizing .th-panel { transition: none; }
+.th-menu-root.no-anim *, .th-menu-root.no-anim *::before, .th-menu-root.no-anim *::after { transition: none !important; animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .th-menu-root *, .th-menu-root *::before { transition-duration: 0s !important; animation-duration: 0s !important; }
+}
+.th-grip { position: absolute; right: 2px; bottom: 2px; width: 18px; height: 18px; cursor: nwse-resize; color: var(--th-muted); display: flex; align-items: center; justify-content: center; opacity: .55; }
+.th-grip:hover { opacity: 1; color: var(--th-accent-hi); }
+.th-grip svg { width: 12px; height: 12px; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Header \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-header { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--th-line); background: rgba(255,255,255,.015); cursor: grab; flex-shrink: 0; }
+.th-window.moving .th-header { cursor: grabbing; }
+.th-brand { display: flex; align-items: center; gap: 10px; }
+.th-logo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--th-accent), rgba(var(--th-accent-rgb), .35)); box-shadow: 0 0 18px rgba(var(--th-accent-rgb), .45); }
+.th-brand-text { display: flex; flex-direction: column; line-height: 1.05; }
+.th-brand-name { font-size: 15px; font-weight: 900; letter-spacing: 1.8px; color: #fff; }
+.th-brand-ver { font-size: 10.5px; font-weight: 700; color: var(--th-accent-hi); letter-spacing: .3px; }
+.th-header-pills { display: flex; gap: 6px; }
+.th-pill { font-size: 10.5px; font-weight: 800; letter-spacing: .4px; padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid var(--th-line); color: var(--th-muted); white-space: nowrap; font-family: ui-monospace, monospace; }
+.th-pill[data-tone="good"] { color: var(--th-good); border-color: rgba(74,222,128,.3); }
+.th-pill[data-tone="warn"] { color: var(--th-warn); border-color: rgba(251,191,36,.3); }
+.th-header-actions { display: flex; gap: 6px; }
+.th-icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; border: 1px solid var(--th-line); background: rgba(255,255,255,.03); color: var(--th-muted); cursor: pointer; transition: .15s; padding: 0; }
+.th-icon-btn:hover { color: #fff; background: rgba(255,255,255,.07); }
+.th-icon-btn.on { color: var(--th-accent-hi); border-color: var(--th-border); background: rgba(var(--th-accent-rgb), .14); }
+.th-close:hover { background: rgba(248,113,113,.18); border-color: rgba(248,113,113,.4); color: #fff; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Search \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-search { position: relative; margin-left: auto; display: flex; align-items: center; width: 290px; max-width: 40%; cursor: text; }
+.th-search-icon { position: absolute; left: 11px; color: var(--th-muted); display: flex; pointer-events: none; }
+.th-search-icon svg { width: 14px; height: 14px; }
+.th-search-input { width: 100%; height: 34px; padding: 0 34px 0 33px; border-radius: 10px; border: 1px solid var(--th-line-2); background: var(--th-bg); color: #fff; font-size: 12.5px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.th-search-input::-webkit-search-cancel-button { display: none; }
+.th-search-input::placeholder { color: #5f6478; }
+.th-search-input:focus { border-color: var(--th-accent); box-shadow: 0 0 0 3px rgba(var(--th-accent-rgb), .18); }
+.th-search-kbd { position: absolute; right: 9px; font-size: 10px; color: var(--th-muted); border: 1px solid var(--th-line-2); border-radius: 5px; padding: 1px 5px; pointer-events: none; }
+.th-search-input:focus ~ .th-search-kbd { display: none; }
+.th-search-results { position: absolute; top: calc(100% + 6px); left: 0; right: 0; min-width: 340px; max-height: 360px; overflow-y: auto; z-index: 5; padding: 6px; border-radius: 12px; background: #151521; border: 1px solid var(--th-line-2); box-shadow: 0 18px 50px rgba(0,0,0,.6); opacity: 0; transform: translateY(-4px); pointer-events: none; transition: .14s var(--th-ease); }
+.th-search-results.open { opacity: 1; transform: none; pointer-events: auto; }
+.th-sr { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
+.th-sr.selected { background: rgba(var(--th-accent-rgb), .16); }
+.th-sr-main { display: flex; flex-direction: column; min-width: 0; }
+.th-sr-name { font-size: 12.5px; font-weight: 650; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-sr-crumb { font-size: 10.5px; color: var(--th-muted); margin-top: 1px; }
+.th-sr-value { font-size: 10.5px; font-weight: 700; color: var(--th-accent-hi); white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+.th-search-empty { padding: 14px; text-align: center; font-size: 12px; color: var(--th-muted); }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Banner \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 18px; background: rgba(74,222,128,.1); border-bottom: 1px solid rgba(74,222,128,.3); color: #bbf7d0; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Body / sidebar \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-body { display: flex; flex: 1; min-height: 0; }
+.th-nav { width: 196px; flex-shrink: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 12px; border-right: 1px solid var(--th-line); background: rgba(0,0,0,.18); overflow-y: auto; }
+.th-nav::-webkit-scrollbar { width: 0; }
+.th-nav-section { font-size: 9.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: #5f6478; padding: 8px 10px 3px; }
+.th-nav-section:first-child { padding-top: 2px; }
+.th-nav-btn { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--th-muted); font-size: 12.5px; font-weight: 650; text-align: left; cursor: pointer; transition: background .15s, color .15s; outline: none; }
+.th-nav-btn:hover { background: rgba(255,255,255,.04); color: #fff; }
+.th-nav-btn:focus-visible { border-color: var(--th-border); }
+.th-nav-btn.active { color: #fff; background: linear-gradient(90deg, rgba(var(--th-accent-rgb), .22), rgba(var(--th-accent-rgb), .04)); }
+.th-nav-btn.active::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--th-accent); box-shadow: 0 0 10px var(--th-accent); }
+.th-nav-icon { display: flex; }
+.th-nav-btn.active .th-nav-icon { color: var(--th-accent-hi); }
+.th-nav-label { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-nav-count { font-size: 10px; font-weight: 800; color: var(--th-accent-hi); min-width: 16px; text-align: center; }
+.th-nav-count:empty { display: none; }
+.th-nav-footer { margin-top: auto; padding-top: 10px; display: flex; flex-direction: column; gap: 6px; border-top: 1px solid var(--th-line); }
+.th-nav-profile { width: 100%; font-size: 11px; font-weight: 650; color: var(--th-text-2); background: rgba(255,255,255,.03); border: 1px solid var(--th-line); border-radius: 8px; padding: 6px 8px; cursor: pointer; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-nav-profile:hover { border-color: var(--th-border); color: #fff; }
+.th-quick-row { display: flex; gap: 6px; }
+.th-quick { flex: 1; height: 28px; border-radius: 8px; border: 1px solid var(--th-line); background: var(--th-bg); color: var(--th-muted); font-size: 10.5px; font-weight: 800; letter-spacing: .6px; cursor: pointer; transition: .15s; }
+.th-quick:hover { color: #fff; }
+.th-quick.on { background: var(--th-accent); color: #fff; border-color: var(--th-accent-hi); box-shadow: 0 0 12px rgba(var(--th-accent-rgb), .4); }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Content \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-content { flex: 1; min-width: 0; overflow-y: auto; padding: 18px 22px 26px; scroll-behavior: auto; }
+.th-content::-webkit-scrollbar { width: 8px; }
+.th-content::-webkit-scrollbar-thumb { background: #2a2a3e; border-radius: 8px; border: 2px solid transparent; background-clip: padding-box; }
+.th-page-head { margin-bottom: 14px; }
+.th-page-title { margin: 0; font-size: 20px; font-weight: 850; color: #fff; letter-spacing: -.2px; }
+.th-page-desc { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--th-muted); max-width: 680px; }
+.th-page { display: none; flex-direction: column; gap: 12px; }
+.th-page.active { display: flex; }
+.th-page.enter { animation: thPageIn .26s var(--th-ease); }
+@keyframes thPageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.th-grid { columns: 2 330px; column-gap: 12px; }
+.th-grid > * { break-inside: avoid; margin-bottom: 12px; }
+.th-card-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Cards \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-card { background: var(--th-surface-2); border: 1px solid var(--th-line); border-radius: var(--th-radius); padding: 12px 14px 8px; transition: border-color .2s; display: block; }
+.th-card:hover { border-color: var(--th-line-2); }
+.th-card-wide { padding-bottom: 14px; }
+.th-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; min-height: 22px; }
+.th-card-title { font-size: 10.5px; font-weight: 850; letter-spacing: 1px; text-transform: uppercase; color: var(--th-accent-hi); }
+.th-card-body { display: flex; flex-direction: column; }
+.th-card-note { margin: 0 0 10px; font-size: 12px; color: var(--th-muted); line-height: 1.5; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Rows \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-row { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 6px 8px 22px; margin: 0 -6px; border-radius: 9px; outline: none; transition: background .15s, opacity .2s; }
+.th-row + .th-row { border-top: 1px solid rgba(255,255,255,.035); }
+.th-row:hover { background: rgba(255,255,255,.025); }
+.th-row:focus-visible { background: rgba(var(--th-accent-rgb), .1); box-shadow: 0 0 0 1px var(--th-border) inset; }
+.th-row.inactive { opacity: .5; }
+.th-row.inactive:hover, .th-row.inactive:focus-visible { opacity: .85; }
+.th-row.flash { animation: thFlash 1.5s ease; }
+@keyframes thFlash { 0%, 40% { background: rgba(var(--th-accent-rgb), .28); box-shadow: 0 0 0 1px var(--th-accent) inset; } 100% { background: transparent; box-shadow: none; } }
+.th-row-tall { align-items: flex-start; }
+.th-row-text { flex: 1 1 170px; min-width: 140px; cursor: default; }
+.th-row-label { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--th-text); }
+.th-row-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-row-desc { margin-top: 2px; font-size: 11px; line-height: 1.4; color: var(--th-muted); }
+.th-row-info { display: none; color: var(--th-muted); cursor: help; }
+.th-row-info svg { width: 13px; height: 13px; }
+.th-row-ctrl { display: flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: auto; max-width: 100%; }
+.th-fav { position: absolute; left: 2px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; padding: 0; border: none; background: none; color: #4a4f63; cursor: pointer; opacity: 0; transition: opacity .15s, color .15s; display: grid; place-items: center; }
+.th-row-tall .th-fav { top: 18px; }
+.th-fav svg { width: 12px; height: 12px; }
+.th-row:hover .th-fav, .th-row:focus-visible .th-fav, .th-fav.on { opacity: 1; }
+.th-fav:hover { color: var(--th-accent-hi); }
+.th-fav.on { color: #facc15; }
+.th-reset { width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--th-muted); cursor: pointer; display: grid; place-items: center; visibility: hidden; opacity: 0; transition: .15s; }
+.th-reset svg { width: 12px; height: 12px; }
+.th-row.modified .th-reset { visibility: visible; opacity: .6; }
+.th-reset:hover { opacity: 1 !important; color: #fff; background: rgba(255,255,255,.06); }
+.th-badge { font-size: 8.5px; font-weight: 900; letter-spacing: .6px; padding: 1px 5px; border-radius: 999px; }
+.th-badge-beta { background: rgba(251,191,36,.16); color: #fcd34d; border: 1px solid rgba(251,191,36,.4); }
+.th-badge-new { background: rgba(var(--th-accent-rgb), .18); color: var(--th-accent-hi); border: 1px solid var(--th-border); }
+
+/* Compact / no-description modes */
+.th-window.compact .th-row { padding-top: 5px; padding-bottom: 5px; }
+.th-window.compact .th-row-desc, .th-window.no-desc .th-row-desc { display: none; }
+.th-window.compact .th-row-info, .th-window.no-desc .th-row-info { display: inline-flex; }
+.th-window.compact .th-card { padding: 10px 12px 6px; }
+.th-window.compact .th-nav { width: 58px; padding-left: 8px; padding-right: 8px; }
+.th-window.compact .th-nav-label, .th-window.compact .th-nav-section, .th-window.compact .th-nav-count, .th-window.compact .th-nav-btn .th-badge, .th-window.compact .th-nav-profile { display: none; }
+.th-window.compact .th-nav-btn { justify-content: center; padding: 9px 0; }
+.th-window.compact .th-quick-row { flex-direction: column; }
+.th-window.compact .th-quick { font-size: 8.5px; letter-spacing: .2px; height: 24px; }
+.th-window.compact .th-row-text { flex-basis: 130px; min-width: 110px; }
+.th-window.compact .th-content { padding: 14px 16px 20px; }
+.th-window.compact .th-grid { columns: 3 280px; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Controls \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-switch { position: relative; display: inline-flex; cursor: pointer; }
+.th-switch input { position: absolute; opacity: 0; width: 0; height: 0; margin: 0; }
+.th-switch-track { width: 36px; height: 20px; border-radius: 999px; background: #2a2b3d; transition: background .18s; position: relative; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+.th-switch-thumb { position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #c9cedd; transition: transform .2s var(--th-ease), background .2s; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+.th-switch input:checked + .th-switch-track { background: var(--th-accent); box-shadow: 0 0 10px rgba(var(--th-accent-rgb), .45); }
+.th-switch input:checked + .th-switch-track .th-switch-thumb { transform: translateX(16px); background: #fff; }
+
+.th-range-wrap { display: flex; align-items: center; gap: 8px; }
+.th-range { -webkit-appearance: none; appearance: none; width: 120px; height: 4px; border-radius: 999px; margin: 0; cursor: pointer; outline: none; background: linear-gradient(90deg, var(--th-accent) var(--fill, 50%), #2a2b3d var(--fill, 50%)); }
+.th-range::-webkit-slider-thumb { -webkit-appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 3px solid var(--th-accent); box-shadow: 0 0 0 3px rgba(var(--th-accent-rgb), .18); transition: transform .12s; }
+.th-range::-webkit-slider-thumb:hover { transform: scale(1.15); }
+.th-range::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid var(--th-accent); }
+.th-range-val { min-width: 54px; text-align: right; font-size: 11px; font-weight: 750; color: var(--th-accent-hi); font-family: ui-monospace, monospace; }
+
+.th-select-wrap { position: relative; }
+.th-select-wrap::after { content: ""; position: absolute; right: 10px; top: 50%; width: 6px; height: 6px; border-right: 2px solid var(--th-muted); border-bottom: 2px solid var(--th-muted); transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.th-select, .th-input, .th-textarea { height: 30px; border-radius: 8px; border: 1px solid var(--th-line-2); background: var(--th-bg); color: #fff; font-size: 12px; outline: none; transition: border-color .15s, box-shadow .15s; }
+.th-select { -webkit-appearance: none; appearance: none; padding: 0 28px 0 10px; min-width: 150px; max-width: 230px; cursor: pointer; }
+.th-select option { background: #151521; }
+.th-input { width: 190px; padding: 0 10px; }
+.th-input-wide { width: 100%; }
+.th-textarea { width: 100%; height: auto; padding: 9px 10px; resize: vertical; line-height: 1.45; user-select: text; }
+.th-select:focus, .th-input:focus, .th-textarea:focus { border-color: var(--th-accent); box-shadow: 0 0 0 3px rgba(var(--th-accent-rgb), .16); }
+.th-textlist { display: flex; flex-direction: column; gap: 5px; }
+.th-color-wrap { display: flex; align-items: center; gap: 6px; }
+.th-color { width: 30px; height: 26px; padding: 0; border: 1px solid var(--th-line-2); border-radius: 7px; background: none; cursor: pointer; }
+.th-color::-webkit-color-swatch-wrapper { padding: 2px; }
+.th-color::-webkit-color-swatch { border: none; border-radius: 5px; }
+.th-hex { width: 78px; font-family: ui-monospace, monospace; text-transform: lowercase; }
+
+.th-key-wrap { display: flex; align-items: center; gap: 2px; }
+.th-keybtn { min-width: 92px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--th-border); background: var(--th-bg); color: var(--th-accent-hi); font-size: 11px; font-weight: 800; letter-spacing: .4px; cursor: pointer; font-family: ui-monospace, monospace; transition: .15s; }
+.th-keybtn:hover { background: rgba(var(--th-accent-rgb), .12); }
+.th-keybtn.unbound { color: #5f6478; border-color: var(--th-line-2); border-style: dashed; }
+.th-keybtn.listening { background: var(--th-accent); color: #fff; border-color: #fff; animation: thPulse 1.1s ease infinite; }
+.th-keybtn.conflict { border-color: var(--th-bad); color: #fecaca; box-shadow: 0 0 0 2px rgba(248,113,113,.15); }
+@keyframes thPulse { 50% { box-shadow: 0 0 0 4px rgba(var(--th-accent-rgb), .3); } }
+.th-key-clear { width: 22px; height: 22px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--th-muted); cursor: pointer; display: grid; place-items: center; opacity: 0; transition: .15s; }
+.th-key-clear svg { width: 11px; height: 11px; }
+.th-row:hover .th-key-clear { opacity: .7; }
+.th-key-clear:hover { opacity: 1 !important; color: var(--th-bad); }
+.th-row-key .th-reset { display: none; }
+.th-row-key.modified .th-reset { display: grid; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Buttons & bits \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-btn { height: 30px; padding: 0 13px; border-radius: 8px; border: 1px solid transparent; font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-decoration: none; white-space: nowrap; transition: filter .15s, background .15s, transform .1s; }
+.th-btn:active { transform: translateY(1px); }
+.th-btn:disabled { opacity: .45; cursor: not-allowed; }
+.th-btn-primary { background: var(--th-accent); color: #fff; box-shadow: 0 4px 14px rgba(var(--th-accent-rgb), .3); }
+.th-btn-primary:hover { filter: brightness(1.12); }
+.th-btn-secondary { background: var(--th-surface-3); color: var(--th-text); border-color: var(--th-line-2); }
+.th-btn-secondary:hover { background: #26263a; }
+.th-btn-ghost { height: 26px; padding: 0 10px; font-size: 11px; background: transparent; color: var(--th-text-2); border-color: var(--th-line); }
+.th-btn-ghost:hover { background: rgba(255,255,255,.05); color: #fff; }
+.th-btn-danger { background: rgba(248,113,113,.14); color: #fecaca; border-color: rgba(248,113,113,.35); }
+.th-btn-danger:hover, .th-btn.armed { background: #dc2626; color: #fff; border-color: #ef4444; }
+.th-btn-success { background: #16a34a; color: #fff; }
+.th-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.th-card-body > .th-actions { margin-top: 10px; }
+.th-chip { display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(255,255,255,.05); border: 1px solid var(--th-line); color: var(--th-text-2); white-space: nowrap; }
+.th-chip-master, .th-chip-active { color: var(--th-accent-hi); border-color: var(--th-border); background: rgba(var(--th-accent-rgb), .12); }
+.th-stats { display: grid; gap: 8px; }
+.th-stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.th-stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.th-stat { background: var(--th-bg); border: 1px solid var(--th-line); border-radius: 10px; padding: 9px 11px; min-width: 0; }
+.th-stat-k { font-size: 9.5px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--th-muted); margin-bottom: 3px; }
+.th-stat-v { font-size: 14px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-mono .th-stat-v { font-family: ui-monospace, monospace; font-size: 12px; color: var(--th-accent-hi); }
+.th-presets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.th-preset { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--th-line); background: var(--th-bg); cursor: pointer; text-align: left; transition: .15s; }
+.th-preset strong { font-size: 12.5px; color: #fff; }
+.th-preset span { font-size: 11px; color: var(--th-muted); }
+.th-preset:hover { border-color: var(--th-border); background: rgba(var(--th-accent-rgb), .08); transform: translateY(-1px); }
+.th-preset-danger:hover { border-color: rgba(248,113,113,.45); background: rgba(248,113,113,.08); }
+.th-log { height: 150px; overflow-y: auto; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--th-line); background: #08080e; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.55; color: var(--th-text-2); user-select: text; }
+.th-log-tall { height: 200px; }
+.th-log-time { color: #5f6478; }
+.th-log-name { color: var(--th-accent-hi); }
+.th-log-self { color: var(--th-good); }
+.th-pkt-in { color: #38bdf8; font-weight: 800; }
+.th-pkt-out { color: #f59e0b; font-weight: 800; }
+.th-empty { padding: 14px; text-align: center; font-size: 12px; color: var(--th-muted); }
+.th-empty-big { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 46px 20px; border: 1px dashed var(--th-line-2); border-radius: var(--th-radius); column-span: all; }
+.th-empty-big strong { color: #fff; font-size: 14px; }
+.th-empty-icon svg { width: 28px; height: 28px; color: #facc15; opacity: .8; }
+.th-steps, .th-tips { margin: 10px 0 0; padding-left: 18px; font-size: 12px; line-height: 1.6; color: var(--th-text-2); }
+.th-shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 7px 14px; align-items: center; font-size: 12px; color: var(--th-text-2); }
+.th-shortcuts kbd { font-size: 10.5px; padding: 3px 7px; border-radius: 6px; background: var(--th-bg); border: 1px solid var(--th-line-2); color: var(--th-accent-hi); white-space: nowrap; }
+.th-update-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.th-update-status { font-size: 12.5px; font-weight: 700; color: var(--th-muted); }
+.th-update-status[data-tone="ok"] { color: var(--th-text-2); }
+.th-update-status[data-tone="new"] { color: var(--th-good); }
+.th-update-status[data-tone="warn"] { color: var(--th-warn); }
+.th-kv { display: flex; justify-content: space-between; gap: 10px; padding: 7px 0; font-size: 12.5px; border-top: 1px solid rgba(255,255,255,.035); }
+.th-kv:first-child { border-top: none; }
+.th-kv span:first-child { color: var(--th-muted); }
+.th-link { color: var(--th-accent-hi); text-decoration: none; }
+.th-link:hover { text-decoration: underline; }
+.th-form { display: flex; flex-direction: column; gap: 10px; }
+.th-field { display: flex; flex-direction: column; gap: 5px; }
+.th-field-label { font-size: 11px; font-weight: 700; color: var(--th-text-2); }
+.th-field .th-select { max-width: 260px; }
+.th-select-inline { align-self: flex-start; }
+.th-check { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--th-text-2); cursor: pointer; }
+.th-check input { accent-color: var(--th-accent); }
+.th-changelog { display: flex; flex-direction: column; gap: 6px; }
+.th-release { border: 1px solid var(--th-line); border-radius: 10px; background: var(--th-bg); padding: 0 12px; }
+.th-release summary { display: flex; align-items: center; gap: 10px; padding: 10px 0; cursor: pointer; list-style: none; }
+.th-release summary::-webkit-details-marker { display: none; }
+.th-release summary::before { content: "\u25B8"; color: var(--th-muted); transition: transform .15s; }
+.th-release[open] summary::before { transform: rotate(90deg); }
+.th-release-v { font-weight: 850; font-size: 12.5px; color: #fff; }
+.th-release-d { font-size: 11px; color: var(--th-muted); }
+.th-release ul { margin: 0 0 12px; padding-left: 20px; font-size: 12px; line-height: 1.6; color: var(--th-text-2); user-select: text; }
+.th-release li { margin-bottom: 3px; }
+
+/* Multibox */
+.th-mb-status { display: flex; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--th-bg); border: 1px solid var(--th-line); }
+.th-mb-dot { width: 12px; height: 12px; border-radius: 50%; background: #4a4f63; flex-shrink: 0; }
+.th-mb-dot[data-level="linked"] { background: var(--th-good); box-shadow: 0 0 10px var(--th-good); }
+.th-mb-dot[data-level="waiting"], .th-mb-dot[data-level="no-master"] { background: var(--th-warn); animation: thBlink 1.4s ease infinite; }
+.th-mb-dot[data-level="unsupported"] { background: var(--th-bad); }
+@keyframes thBlink { 50% { opacity: .35; } }
+.th-mb-title { font-size: 13px; font-weight: 800; color: #fff; }
+.th-mb-detail { font-size: 11.5px; color: var(--th-muted); margin-top: 1px; }
+.th-mb-peers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.th-mb-peers:empty { display: none; }
+
+/* Profiles */
+.th-profile-create { display: flex; gap: 8px; margin-bottom: 10px; }
+.th-profile-create .th-input { flex: 1; width: auto; }
+.th-profiles { display: flex; flex-direction: column; gap: 6px; }
+.th-profile { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--th-line); background: var(--th-bg); transition: border-color .15s; }
+.th-profile.active { border-color: var(--th-border); box-shadow: 0 0 0 1px rgba(var(--th-accent-rgb), .2) inset; }
+.th-profile-main { display: flex; flex-direction: column; gap: 2px; min-width: 140px; flex: 1; }
+.th-profile-main .th-input { width: 100%; }
+.th-profile-name { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 750; color: #fff; }
+.th-profile-meta { font-size: 10.5px; color: var(--th-muted); }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Tooltip \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-tooltip { position: fixed; z-index: 100000; max-width: 280px; padding: 7px 10px; border-radius: 8px; background: #1c1c2b; border: 1px solid var(--th-line-2); color: var(--th-text); font-size: 11.5px; line-height: 1.45; box-shadow: 0 10px 30px rgba(0,0,0,.55); pointer-events: none; opacity: 0; transform: translateY(3px); transition: opacity .12s, transform .12s; }
+.th-tooltip.show { opacity: 1; transform: none; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HUD \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-hud-layer { position: fixed; inset: 0; pointer-events: none; z-index: 99995; }
+.th-hud { position: fixed; top: 0; left: 0; transform-origin: top left; pointer-events: none; color: var(--th-text); background: var(--th-hud-bg); border: 1px solid var(--th-border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.42); backdrop-filter: blur(10px); }
+.th-hud.hidden { display: none; }
+.th-hud-layer.editing .th-hud { pointer-events: auto; cursor: grab; outline: 1px dashed rgba(var(--th-accent-rgb), .8); outline-offset: 3px; }
+.th-hud-layer.editing .th-hud::after { content: attr(data-label); position: absolute; left: 10px; top: -8px; font-size: 9.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: var(--th-accent); color: #fff; white-space: nowrap; }
+.th-hud.dragging { cursor: grabbing; box-shadow: 0 0 0 2px var(--th-accent), 0 18px 40px rgba(0,0,0,.6); }
+.th-guide { position: fixed; display: none; background: var(--th-accent); box-shadow: 0 0 6px var(--th-accent); opacity: .85; }
+.th-guide-x { top: 0; bottom: 0; width: 1px; }
+.th-guide-y { left: 0; right: 0; height: 1px; }
+
+.th-hud-status { width: 218px; padding: 10px 12px; }
+.th-hud-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.th-hud-brand { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 900; letter-spacing: 1.5px; color: #fff; }
+.th-hud-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--th-accent); box-shadow: 0 0 8px var(--th-accent); }
+.th-hud-pill { font-size: 9.5px; font-weight: 850; letter-spacing: .7px; padding: 2px 7px; border-radius: 999px; background: rgba(var(--th-accent-rgb), .16); color: var(--th-accent-hi); border: 1px solid var(--th-border); white-space: nowrap; }
+.th-hud-pill[data-tone="good"] { background: rgba(74,222,128,.12); color: var(--th-good); border-color: rgba(74,222,128,.35); }
+.th-hud-pill[data-tone="warn"] { background: rgba(251,191,36,.12); color: var(--th-warn); border-color: rgba(251,191,36,.35); }
+.th-hud-pill[data-tone="bad"] { background: rgba(248,113,113,.12); color: var(--th-bad); border-color: rgba(248,113,113,.35); }
+.th-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.th-metric { display: flex; flex-direction: column; padding: 4px 6px; border-radius: 7px; background: rgba(255,255,255,.035); min-width: 0; }
+.th-metric-k { font-size: 8.5px; font-weight: 800; letter-spacing: .7px; color: var(--th-muted); }
+.th-metric-v { font-size: 12px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-metric-v[data-tone="good"] { color: var(--th-good); }
+.th-metric-v[data-tone="warn"] { color: var(--th-warn); }
+.th-metric-v[data-tone="bad"] { color: var(--th-bad); }
+.th-hud-coords { margin-top: 7px; font-size: 10.5px; font-weight: 650; color: var(--th-muted); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-cd { margin-top: 7px; }
+.th-cd-lbl { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 750; color: var(--th-muted); margin-bottom: 3px; }
+.th-cd-bg { height: 4px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; }
+.th-cd-fill { height: 100%; width: 100%; background: var(--th-warn); transition: width .1s linear; }
+.th-cd-fill[data-ready="true"] { background: var(--th-accent); box-shadow: 0 0 8px var(--th-accent); }
+
+.th-hud-arraylist { background: transparent; border: none; box-shadow: none; backdrop-filter: none; padding: 2px; }
+.th-al { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.th-hud-arraylist.align-right .th-al { align-items: flex-end; }
+.th-al-item { position: relative; font-size: 12px; font-weight: 750; color: #fff; padding: 3px 9px 3px 11px; border-radius: 4px; background: var(--th-hud-bg); text-shadow: 0 1px 2px rgba(0,0,0,.6); white-space: nowrap; }
+.th-al-item::before { content: ""; position: absolute; left: 0; top: 3px; bottom: 3px; width: 3px; border-radius: 3px; background: var(--th-accent); box-shadow: 0 0 6px var(--th-accent); }
+.th-hud-arraylist.align-right .th-al-item { padding: 3px 11px 3px 9px; }
+.th-hud-arraylist.align-right .th-al-item::before { left: auto; right: 0; }
+.th-al-item.enter { animation: thSlideIn .3s var(--th-ease); }
+@keyframes thSlideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+.th-al-empty { font-size: 11px; color: var(--th-muted); padding: 3px 8px; border-radius: 4px; background: var(--th-hud-bg); }
+
+.th-hud-target { width: 270px; padding: 10px 12px; opacity: 0; transition: opacity .18s ease; }
+.th-hud-target.visible, .th-hud-layer.editing .th-hud-target { opacity: 1; }
+.th-target-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
+.th-target-name { font-size: 13px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-target-bar { position: relative; height: 14px; border-radius: 999px; background: rgba(255,255,255,.08); overflow: hidden; margin-bottom: 7px; }
+.th-target-fill { height: 100%; width: 100%; border-radius: 999px; transition: width .12s linear, background .2s; }
+.th-target-hp { position: absolute; inset: 0; display: grid; place-items: center; font-size: 9.5px; font-weight: 850; color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.8); }
+.th-target-meta { display: flex; gap: 5px; flex-wrap: wrap; }
+
+.th-hud-keys { display: flex; flex-direction: column; gap: 4px; padding: 6px; background: transparent; border: none; box-shadow: none; backdrop-filter: none; }
+.th-ks-row { display: flex; gap: 4px; justify-content: center; }
+.th-ks-key { width: 36px; height: 32px; display: grid; place-items: center; border-radius: 8px; background: var(--th-hud-bg); border: 1px solid var(--th-border); color: var(--th-text-2); font-size: 11.5px; font-weight: 800; transition: background .06s, transform .06s; }
+.th-ks-key.wide { width: 56px; font-size: 10.5px; }
+.th-ks-key.active { background: var(--th-accent); color: #fff; border-color: var(--th-accent-hi); transform: scale(.94); box-shadow: 0 0 10px rgba(var(--th-accent-rgb), .5); }
+:host(.perf-mode) .th-hud, :host(.perf-mode) .th-panel { backdrop-filter: none !important; }
+
+/* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Toasts \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
+.th-toasts { position: fixed; right: 16px; bottom: 166px; display: flex; flex-direction: column; gap: 8px; z-index: 99999; pointer-events: none; }
+.th-toast { position: relative; display: flex; gap: 10px; width: 280px; padding: 10px 12px; border-radius: 12px; overflow: hidden; background: rgba(18,18,28,.96); border: 1px solid var(--th-line-2); box-shadow: 0 14px 34px rgba(0,0,0,.5); opacity: 0; transform: translateX(24px); transition: opacity .22s var(--th-ease), transform .22s var(--th-ease); pointer-events: auto; cursor: pointer; }
+.th-toast.show { opacity: 1; transform: none; }
+.th-toast-icon { width: 22px; height: 22px; flex-shrink: 0; border-radius: 7px; display: grid; place-items: center; font-size: 12px; font-weight: 900; color: #fff; background: var(--th-accent); }
+.th-toast-success .th-toast-icon { background: #16a34a; }
+.th-toast-warning .th-toast-icon { background: #d97706; }
+.th-toast-error .th-toast-icon { background: #dc2626; }
+.th-toast-body { min-width: 0; }
+.th-toast-title { font-size: 12.5px; font-weight: 800; color: #fff; margin-bottom: 1px; }
+.th-toast-desc { font-size: 11.5px; line-height: 1.4; color: var(--th-text-2); word-wrap: break-word; }
+.th-toast-bar { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: var(--th-accent); transform-origin: left; animation: thToastBar linear forwards; opacity: .7; }
+.th-toast-warning .th-toast-bar { background: var(--th-warn); }
+.th-toast-error .th-toast-bar { background: var(--th-bad); }
+@keyframes thToastBar { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+@media (max-width: 760px) {
+  .th-hide-sm { display: none; }
+  .th-header-pills { display: none; }
+}
+`
+  );
+
+  // src/ui/toast.ts
+  var GLYPH = { info: "i", success: "\u2713", warning: "!", error: "\xD7" };
+  var MAX_TOASTS = 5;
+  var Toasts = class {
+    container;
+    constructor(root) {
+      this.container = h("div", { class: "th-toasts", "aria-live": "polite" });
+      root.appendChild(this.container);
+    }
+    show(type, title, desc, duration = 3e3) {
+      while (this.container.childElementCount >= MAX_TOASTS) this.container.firstElementChild?.remove();
+      const bar = h("div", { class: "th-toast-bar" });
+      bar.style.animationDuration = `${duration}ms`;
+      const card2 = h(
+        "div",
+        { class: `th-toast th-toast-${type}`, role: "status" },
+        h("div", { class: "th-toast-icon", text: GLYPH[type] }),
+        h("div", { class: "th-toast-body" }, h("div", { class: "th-toast-title", text: title }), h("div", { class: "th-toast-desc", text: desc })),
+        bar
+      );
+      const dismiss = () => {
+        card2.classList.remove("show");
+        setTimeout(() => card2.remove(), 220);
+      };
+      card2.addEventListener("click", dismiss);
+      this.container.appendChild(card2);
+      requestAnimationFrame(() => card2.classList.add("show"));
+      setTimeout(dismiss, duration);
+    }
+  };
+
+  // src/ui/tooltip.ts
+  var Tooltip = class {
+    constructor(root) {
+      this.root = root;
+      this.el = h("div", { class: "th-tooltip", role: "tooltip" });
+      root.appendChild(this.el);
+      root.addEventListener("pointerover", (e) => this.onOver(e));
+      root.addEventListener("pointerout", (e) => this.onOut(e));
+      root.addEventListener("focusin", (e) => this.onOver(e));
+      root.addEventListener("focusout", () => this.hide());
+      root.addEventListener("pointerdown", () => this.hide());
+    }
+    root;
+    el;
+    timer = null;
+    current = null;
+    findTarget(e) {
+      const path = e.composedPath();
+      for (const n of path) {
+        if (n instanceof HTMLElement && n.dataset.tip) return n;
+        if (n === this.root) break;
+      }
+      return null;
+    }
+    onOver(e) {
+      const target = this.findTarget(e);
+      if (!target || target === this.current) return;
+      this.current = target;
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.show(target), 380);
+    }
+    onOut(e) {
+      const to = e.relatedTarget;
+      if (this.current && to && this.current.contains(to)) return;
+      this.hide();
+    }
+    show(target) {
+      const text2 = target.dataset.tip;
+      if (!text2 || !target.isConnected) return;
+      this.el.textContent = text2;
+      this.el.classList.add("show");
+      const r = target.getBoundingClientRect();
+      const tw = this.el.offsetWidth;
+      const th = this.el.offsetHeight;
+      let x = r.left + r.width / 2 - tw / 2;
+      let y = r.top - th - 8;
+      if (y < 6) y = r.bottom + 8;
+      x = Math.max(6, Math.min(window.innerWidth - tw - 6, x));
+      this.el.style.left = `${Math.round(x)}px`;
+      this.el.style.top = `${Math.round(y)}px`;
+    }
+    hide() {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = null;
+      this.current = null;
+      this.el.classList.remove("show");
+    }
+  };
+
+  // src/ui/index.ts
   var ThalorUI = class {
+    constructor(opts) {
+      this.opts = opts;
+      this.atmosphere = new Atmosphere(opts.getSettings);
+    }
+    opts;
     host = null;
     shadow = null;
-    notifContainer = null;
-    menuRoot = null;
-    statusHud = null;
-    targetHud = null;
-    keystrokesHud = null;
-    nightOverlay = null;
-    hudRefs = null;
-    packetFilter = "all";
-    lastArrayKey = "";
-    lastPacketKey = "";
-    lastChatKey = "";
-    activeStars = 0;
-    rebindingButton = null;
-    api;
-    state;
-    getSettings;
-    replaceSettings;
-    persistSettings;
-    resetAllSettings;
-    protocol;
-    multibox;
-    onCheckUpdate;
-    constructor(opts) {
-      this.api = opts.api;
-      this.state = opts.state;
-      this.getSettings = opts.getSettings;
-      this.replaceSettings = opts.replaceSettings;
-      this.persistSettings = opts.persistSettings;
-      this.resetAllSettings = opts.resetAllSettings;
-      this.protocol = opts.protocol;
-      this.multibox = opts.multibox;
-      this.onCheckUpdate = opts.onCheckUpdate;
+    menu = null;
+    hud = null;
+    toasts = null;
+    atmosphere;
+    keys = new KeyCapture();
+    persistTimer = null;
+    syncQueued = false;
+    get settings() {
+      return this.opts.getSettings();
     }
     init() {
       if (typeof document === "undefined") return;
-      this.createShadowHost();
-      this.injectStyles();
-      this.applyTheme();
-      this.createNightModeLayer();
-      this.createNotificationContainer();
-      this.createStatusHud();
-      this.createTargetHud();
-      this.createKeystrokesHud();
-      this.createMenu();
-      this.cacheHudRefs();
-      this.applyCleanUi();
-      this.syncAllUi();
-      setInterval(() => this.updateDynamicHud(), 140);
-      setTimeout(() => {
-        const key = formatKey(this.getSettings().keybinds.toggleMenu || "Escape");
-        this.notify("info", `Thalor v${VERSION}`, `sploop.io-api v2 \u2022 Press ${key} for menu.`, 3400);
-      }, 1100);
-    }
-    $(sel) {
-      return this.shadow ? this.shadow.querySelector(sel) : null;
-    }
-    cacheHudRefs() {
-      this.hudRefs = {
-        fps: this.$("#th-fps"),
-        ping: this.$("#th-ping"),
-        cps: this.$("#th-cps"),
-        pps: this.$("#th-pps"),
-        kills: this.$("#th-kills"),
-        hatCur: this.$("#th-hat-cur"),
-        coords: this.$("#th-coords"),
-        mode: this.$("#th-hud-mode"),
-        cdBar: this.$("#th-hat-cd-bar"),
-        cdTxt: this.$("#th-hat-cd-txt"),
-        arrList: this.$("#thalor-arraylist"),
-        arrDiv: this.$("#th-arr-div"),
-        tName: this.$("#th-t-name"),
-        tStatus: this.$("#th-t-status"),
-        tHp: this.$("#th-t-hp"),
-        tDist: this.$("#th-t-dist"),
-        tHat: this.$("#th-t-hat"),
-        tHpVal: this.$("#th-t-hpval"),
-        ksW: this.$("#th-ks-w"),
-        ksA: this.$("#th-ks-a"),
-        ksS: this.$("#th-ks-s"),
-        ksD: this.$("#th-ks-d"),
-        ksLmb: this.$("#th-ks-lmb"),
-        ksRmb: this.$("#th-ks-rmb"),
-        headerKd: this.$("#th-hdr-kd"),
-        headerWs: this.$("#th-hdr-ws")
-      };
-    }
-    createShadowHost() {
       this.host = document.createElement("div");
       this.host.id = "thalor-shadow-host";
       this.host.style.cssText = "position:fixed;inset:0;width:0;height:0;z-index:99990;pointer-events:none;";
       document.body.appendChild(this.host);
       this.shadow = this.host.attachShadow({ mode: "open" });
+      const style = document.createElement("style");
+      style.textContent = STYLES;
+      this.shadow.appendChild(style);
+      this.applyTheme();
+      this.atmosphere.mount();
+      this.hud = new HudManager2(this.shadow, {
+        state: this.opts.state,
+        protocol: this.opts.protocol,
+        getSettings: this.opts.getSettings,
+        persist: () => this.persistNow()
+      });
+      this.toasts = new Toasts(this.shadow);
+      this.menu = new ThalorMenu(this.shadow, this.panelContext(), this.controlContext(), {
+        onOpenChange: (open) => {
+          this.opts.state.menuOpen = open;
+          this.hud?.setEditing(open);
+        }
+      });
+      new Tooltip(this.shadow);
+      window.addEventListener("keydown", (e) => {
+        if (this.menu?.handleKey(e)) e.preventDefault();
+      });
+      this.syncAllUi();
+      setInterval(() => this.tick(), 140);
+      setTimeout(() => {
+        const key = formatKey(this.settings.keybinds.toggleMenu || "Escape");
+        this.notify("info", `Thalor v${VERSION}`, `New menu! Press ${key} to open it, / to search.`, 3600);
+      }, 1100);
     }
-    applyTheme() {
-      const t = THEMES[this.getSettings().visuals.theme] || THEMES.violet;
-      if (this.host) {
-        this.host.style.setProperty("--th-accent", t.accent);
-        this.host.style.setProperty("--th-accent-hi", t.hi);
-        this.host.style.setProperty("--th-border", t.border);
+    // ───────────────────────── contexts ─────────────────────────
+    controlContext() {
+      return {
+        get: (path) => getByPath(this.settings, path),
+        set: (path, value, o) => this.setSetting(path, value, o?.transient ?? false),
+        getDefault: (path) => getByPath(DEFAULT_SETTINGS, path),
+        isFavorite: (path) => this.settings.ui.favorites.includes(path),
+        toggleFavorite: (path) => {
+          const favs = this.settings.ui.favorites;
+          const i = favs.indexOf(path);
+          if (i >= 0) favs.splice(i, 1);
+          else favs.push(path);
+          this.commit();
+        },
+        keybindConflicts: (id) => {
+          const code = this.settings.keybinds[id];
+          if (!code) return [];
+          return KEYBIND_DEFS.filter((k) => k.id !== id && this.settings.keybinds[k.id] === code).map((k) => k.label);
+        },
+        keys: this.keys
+      };
+    }
+    panelContext() {
+      return {
+        api: this.opts.api,
+        state: this.opts.state,
+        protocol: this.opts.protocol,
+        multibox: this.opts.multibox,
+        profiles: this.opts.profiles,
+        getSettings: this.opts.getSettings,
+        setSetting: (path, value) => this.setSetting(path, value, false),
+        commit: () => this.commit(),
+        applySettings: (next) => this.applySettings(next),
+        resetAllSettings: this.opts.resetAllSettings,
+        notify: (type, title, desc, ms) => this.notify(type, title, desc, ms),
+        checkForUpdate: async () => {
+          const res = await this.opts.onCheckUpdate();
+          this.showUpdateStatus(res);
+          return res;
+        },
+        resetHudPositions: () => this.hud?.resetPositions(),
+        openTab: (id) => this.openTab(id)
+      };
+    }
+    // ───────────────────────── settings plumbing ─────────────────────────
+    persistNow() {
+      if (this.persistTimer) clearTimeout(this.persistTimer);
+      this.persistTimer = null;
+      this.opts.persistSettings();
+    }
+    persistSoon() {
+      if (this.persistTimer) clearTimeout(this.persistTimer);
+      this.persistTimer = setTimeout(() => this.persistNow(), 250);
+    }
+    /** Writes one setting and runs its side effects. */
+    setSetting(path, value, transient = false) {
+      setByPath(this.settings, path, value);
+      if (path.startsWith("multibox.")) this.opts.multibox.syncChannel();
+      if (path === "debug.logPackets") {
+        if (value) this.opts.api.debugger.start();
+        else this.opts.api.debugger.stop();
       }
-      this.api.theme.setCustomCrosshair("none", t.hi, 12);
+      if (path === "visuals.theme") this.applyTheme();
+      if (transient) {
+        this.persistSoon();
+        this.queueSync();
+      } else {
+        this.persistNow();
+        this.syncAllUi();
+      }
+    }
+    commit() {
+      this.persistNow();
+      this.syncAllUi();
+    }
+    queueSync() {
+      if (this.syncQueued) return;
+      this.syncQueued = true;
+      requestAnimationFrame(() => {
+        this.syncQueued = false;
+        this.syncAllUi();
+      });
+    }
+    /** Replaces the whole settings object (profile load, import, reset) and re-applies everything. */
+    applySettings(next) {
+      this.opts.replaceSettings(next);
+      this.persistNow();
+      this.applyTheme();
+      this.opts.multibox.syncChannel();
+      if (next.debug.logPackets) this.opts.api.debugger.start();
+      else this.opts.api.debugger.stop();
+      this.syncAllUi();
+    }
+    // ───────────────────────── public API (index.ts) ─────────────────────────
+    applyTheme() {
+      const theme = this.host ? applyThemeVars(this.host, this.settings.visuals.theme) : null;
+      if (theme) this.opts.api.theme.setCustomCrosshair("none", theme.hi, 12);
     }
     notify(type, title, desc, duration = 3e3) {
-      if (!this.getSettings().misc.notifications || !this.notifContainer) return;
-      const card = document.createElement("div");
-      card.className = `thalor-toast thalor-toast-${type}`;
-      card.innerHTML = `<div class="thalor-toast-title">${escapeHtml(title)}</div><div class="thalor-toast-desc">${escapeHtml(desc)}</div>`;
-      this.notifContainer.appendChild(card);
-      requestAnimationFrame(() => card.classList.add("show"));
-      setTimeout(() => {
-        card.classList.remove("show");
-        setTimeout(() => card.remove(), 240);
-      }, duration);
+      if (!this.settings.misc.notifications) return;
+      this.toasts?.show(type, title, desc, duration);
     }
     showUpdateStatus(res) {
-      this.state.updateStatus = res;
-      const banner = this.$("#th-update-banner");
-      const bannerTxt = this.$("#th-update-banner-txt");
-      const bannerLink = this.$("#th-update-banner-link");
-      const miscTxt = this.$("#th-update-status-txt");
+      this.opts.state.updateStatus = res;
+      this.menu?.showUpdate(res);
       if (res.updateAvailable && res.remoteVersion) {
-        if (banner && bannerTxt && bannerLink) {
-          banner.style.display = "flex";
-          bannerTxt.textContent = `Update available: v${res.remoteVersion} (current v${res.currentVersion})`;
-          bannerLink.href = res.downloadUrl;
-        }
-        if (miscTxt) {
-          miscTxt.textContent = `v${res.remoteVersion} available!`;
-          miscTxt.style.color = "#4ade80";
-        }
-        this.notify("info", `Update Available: v${res.remoteVersion}`, "Open Thalor menu and click Install Update.", 5e3);
-      } else if (res.error) {
-        if (miscTxt) {
-          miscTxt.textContent = `Check failed (${res.error})`;
-          miscTxt.style.color = "#f59e0b";
-        }
-      } else {
-        if (banner) banner.style.display = "none";
-        if (miscTxt) {
-          miscTxt.textContent = `Up to date (v${res.currentVersion})`;
-          miscTxt.style.color = "#9ca3af";
-        }
+        this.notify("info", `Update available: v${res.remoteVersion}`, "Open the Thalor menu to install it.", 5e3);
       }
     }
     toggleMenu() {
-      if (!this.menuRoot) return;
-      this.state.menuOpen = !this.state.menuOpen;
-      this.menuRoot.classList.toggle("open", this.state.menuOpen);
-      this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
-      this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
+      this.menu?.setOpen(!this.menu.isOpen);
     }
-    openTab(tabName) {
-      if (!this.menuRoot) return;
-      if (!this.state.menuOpen) this.toggleMenu();
-      this.menuRoot.querySelectorAll(".th-nav-btn").forEach((b) => {
-        b.classList.toggle("active", b.dataset.tab === tabName);
-      });
-      this.menuRoot.querySelectorAll(".th-page").forEach((p) => {
-        p.classList.toggle("active", p.dataset.page === tabName);
-      });
+    /** The Toggle Menu key: closes an active search first, otherwise toggles the menu. */
+    handleToggleMenuKey() {
+      if (this.menu?.isOpen && this.menu.consumeEscape()) return;
+      this.toggleMenu();
     }
-    makeDraggable(el, onSave) {
-      let dragging = false;
-      let offsetX = 0;
-      let offsetY = 0;
-      el.addEventListener("mousedown", (e) => {
-        if (!this.state.menuOpen) return;
-        dragging = true;
-        const rect = el.getBoundingClientRect();
-        offsetX = e.clientX - rect.left;
-        offsetY = e.clientY - rect.top;
-        el.style.bottom = "auto";
-        el.style.transform = "none";
-        e.stopPropagation();
-      });
-      window.addEventListener("mousemove", (e) => {
-        if (!dragging) return;
-        const nx = Math.max(0, Math.min(window.innerWidth - 60, e.clientX - offsetX));
-        const ny = Math.max(0, Math.min(window.innerHeight - 40, e.clientY - offsetY));
-        el.style.left = `${nx}px`;
-        el.style.top = `${ny}px`;
-      });
-      window.addEventListener("mouseup", () => {
-        if (!dragging) return;
-        dragging = false;
-        const rect = el.getBoundingClientRect();
-        onSave(Math.round(rect.left), Math.round(rect.top));
-        this.persistSettings();
-      });
+    openTab(tab) {
+      this.menu?.setOpen(true);
+      this.menu?.openTab(tab);
     }
-    injectStyles() {
-      const style = document.createElement("style");
-      style.textContent = `
-      :host {
-        all: initial;
-        --th-bg: #0c0c13;
-        --th-panel: #12121d;
-        --th-card: #181826;
-        --th-card-hi: #1f1f31;
-        --th-border: rgba(167, 139, 250, 0.30);
-        --th-accent: #8b5cf6;
-        --th-accent-hi: #c4b5fd;
-        --th-text: #f3f4f6;
-        --th-muted: #94a3b8;
-        --th-danger: #ef4444;
-        --th-success: #4ade80;
-        --th-warn: #f59e0b;
-        font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
-        color: var(--th-text);
-        -webkit-font-smoothing: antialiased;
-      }
-      *, *::before, *::after { box-sizing: border-box; font-family: inherit; }
-
-      /* Redesigned Tactical-Glass Menu */
-      #thalor-menu-backdrop {
-        position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
-        z-index: 99990; background: rgba(5, 6, 12, 0.62);
-        opacity: 0; pointer-events: none; transition: opacity 0.16s ease; user-select: none;
-      }
-      #thalor-menu-backdrop.open { opacity: 1; pointer-events: auto; }
-
-      #thalor-menu {
-        width: 940px; max-width: 95vw; height: 630px; max-height: 90vh;
-        background: linear-gradient(165deg, rgba(16, 16, 26, 0.98), rgba(10, 10, 16, 0.99));
-        border: 1px solid var(--th-border); border-radius: 16px;
-        box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255,255,255,0.04) inset;
-        display: flex; flex-direction: column; overflow: hidden; color: var(--th-text);
-        transform: scale(0.97) translateY(6px); transition: transform 0.16s ease;
-      }
-      #thalor-menu-backdrop.open #thalor-menu { transform: scale(1) translateY(0); }
-      #thalor-menu.transparent { background: rgba(13, 13, 21, 0.76); backdrop-filter: blur(16px); }
-      :host(.perf-mode) #thalor-menu.transparent,
-      :host(.perf-mode) #thalor-status-hud,
-      :host(.perf-mode) #thalor-target-hud { backdrop-filter: none !important; }
-
-      .th-header {
-        display: flex; align-items: center; gap: 12px; padding: 12px 18px;
-        background: rgba(20, 20, 32, 0.92); border-bottom: 1px solid rgba(255,255,255,0.07); flex-shrink: 0;
-      }
-      .th-brand { display: flex; align-items: center; gap: 10px; }
-      .th-logo {
-        width: 28px; height: 28px; border-radius: 8px;
-        background: linear-gradient(135deg, var(--th-accent), rgba(255,255,255,0.12));
-        display: flex; align-items: center; justify-content: center; color: #fff;
-        box-shadow: 0 0 16px var(--th-border);
-      }
-      .th-brand-name { font-size: 16px; font-weight: 900; letter-spacing: 1.4px; color: #fff; }
-      .th-brand-pill {
-        font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
-        background: rgba(255, 255, 255, 0.06); color: var(--th-accent-hi);
-        border: 1px solid var(--th-border);
-      }
-      .th-hdr-stat {
-        font-size: 11px; font-weight: 700; padding: 3px 10px; border-radius: 999px;
-        background: rgba(255,255,255,0.04); color: var(--th-muted);
-        border: 1px solid rgba(255,255,255,0.07); font-family: ui-monospace, monospace;
-      }
-      .th-beta-pill {
-        font-size: 9px; font-weight: 800; padding: 1px 5px; border-radius: 999px;
-        background: rgba(245, 158, 11, 0.18); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.45);
-      }
-      #th-update-banner {
-        display: none; align-items: center; justify-content: space-between; gap: 10px;
-        padding: 8px 18px; background: rgba(74, 222, 128, 0.12); border-bottom: 1px solid rgba(74, 222, 128, 0.35);
-        font-size: 12px; font-weight: 700; color: #bbf7d0; flex-shrink: 0;
-      }
-      .th-search-wrap {
-        margin-left: auto; position: relative; display: flex; align-items: center;
-      }
-      .th-search {
-        width: 230px; height: 32px; background: #0b0b12;
-        border: 1px solid rgba(255,255,255,0.10); border-radius: 999px; color: #fff;
-        padding: 0 14px; font-size: 12px; outline: none; transition: border-color 0.15s, width 0.15s;
-      }
-      .th-search::placeholder { color: #64748b; }
-      .th-search:focus { border-color: var(--th-accent); width: 255px; }
-      .th-close {
-        width: 30px; height: 30px; display: flex; align-items: center; justify-content: center;
-        background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.07);
-        color: var(--th-muted); font-size: 18px; cursor: pointer; border-radius: 8px; padding: 0;
-      }
-      .th-close:hover { background: rgba(239,68,68,0.2); border-color: rgba(239,68,68,0.4); color: #fff; }
-
-      .th-body { display: flex; flex: 1; min-height: 0; }
-      .th-nav {
-        width: 192px; flex-shrink: 0; background: var(--th-panel);
-        border-right: 1px solid rgba(255,255,255,0.06); padding: 12px 10px;
-        display: flex; flex-direction: column; gap: 3px;
-      }
-      .th-nav-btn {
-        width: 100%; background: transparent; border: 1px solid transparent;
-        color: var(--th-muted); font-size: 12.5px; font-weight: 700; text-align: left;
-        padding: 9px 11px; border-radius: 9px; cursor: pointer; transition: 0.14s;
-        display: flex; align-items: center; gap: 9px;
-      }
-      .th-nav-btn:hover { background: rgba(255,255,255,0.045); color: #fff; }
-      .th-nav-btn.active {
-        background: linear-gradient(90deg, rgba(255,255,255,0.09), rgba(255,255,255,0.03));
-        color: #fff; border-color: var(--th-border);
-        box-shadow: 0 0 12px rgba(0,0,0,0.25);
-      }
-      .th-nav-btn.active svg { color: var(--th-accent-hi); }
-      .th-nav-btn .th-nav-right { margin-left: auto; }
-      .th-nav-footer {
-        margin-top: auto; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.07);
-        display: flex; flex-direction: column; gap: 6px;
-      }
-      .th-quick-row { display: flex; gap: 6px; }
-      .th-pill-toggle {
-        flex: 1; height: 28px; border-radius: 7px; border: 1px solid rgba(255,255,255,0.08);
-        background: #0e0e17; color: var(--th-muted); font-size: 11px; font-weight: 800;
-        cursor: pointer; transition: 0.14s;
-      }
-      .th-pill-toggle.on { background: var(--th-accent); color: #fff; border-color: var(--th-accent-hi); }
-
-      .th-content { flex: 1; overflow-y: auto; padding: 18px 22px; }
-      .th-content::-webkit-scrollbar { width: 6px; }
-      .th-content::-webkit-scrollbar-thumb { background: #2d2d44; border-radius: 6px; }
-
-      .th-page { display: none; }
-      .th-page.active, .th-page.search-match { display: block; }
-      .th-page h2 { font-size: 18px; font-weight: 800; margin: 0 0 3px 0; color: #fff; display: flex; align-items: center; gap: 8px; }
-      .th-page-sub { font-size: 12px; color: var(--th-muted); margin: 0 0 14px 0; line-height: 1.45; }
-
-      .th-section {
-        background: var(--th-card); border: 1px solid rgba(255,255,255,0.065);
-        border-radius: 12px; padding: 14px 16px; margin-bottom: 12px;
-        transition: border-color 0.15s;
-      }
-      .th-section:hover { border-color: rgba(255,255,255,0.11); }
-      .th-section-title {
-        font-size: 10.5px; font-weight: 800; text-transform: uppercase;
-        letter-spacing: 0.9px; color: var(--th-accent-hi); margin-bottom: 11px;
-        display: flex; align-items: center; justify-content: space-between;
-      }
-      .th-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px 22px; }
-      .th-grid.one-col { grid-template-columns: 1fr; }
-
-      .th-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
-      .th-row.hidden { display: none; }
-      .th-label { font-size: 12.5px; font-weight: 600; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-      .th-keybtn {
-        min-width: 84px; height: 28px; padding: 0 10px; border-radius: 7px;
-        border: 1px solid var(--th-border); background: #101019; color: var(--th-accent-hi);
-        font-size: 11px; font-weight: 800; cursor: pointer; flex-shrink: 0; transition: 0.12s;
-      }
-      .th-keybtn:hover { border-color: var(--th-accent); background: #1d1a31; }
-      .th-keybtn.listening { background: var(--th-accent); color: #fff; border-color: #fff; }
-
-      .th-switch { position: relative; width: 38px; height: 20px; display: inline-block; flex-shrink: 0; }
-      .th-switch input { opacity: 0; width: 0; height: 0; margin: 0; }
-      .th-slider { position: absolute; inset: 0; background: #2c2c42; border-radius: 999px; cursor: pointer; transition: 0.15s; }
-      .th-slider::before {
-        content: ""; position: absolute; width: 14px; height: 14px; left: 3px; top: 3px;
-        border-radius: 50%; background: #cbd5e1; transition: 0.15s;
-      }
-      .th-switch input:checked + .th-slider { background: var(--th-accent); }
-      .th-switch input:checked + .th-slider::before { transform: translateX(18px); background: #fff; }
-
-      .th-range-wrap { display: flex; align-items: center; gap: 8px; }
-      .th-range { accent-color: var(--th-accent); cursor: pointer; width: 120px; margin: 0; }
-      .th-range-val { font-size: 11.5px; font-weight: 700; color: var(--th-accent-hi); min-width: 34px; text-align: right; font-family: ui-monospace, monospace; }
-
-      .th-input, .th-select {
-        height: 30px; background: #101019; border: 1px solid rgba(255,255,255,0.12);
-        border-radius: 7px; color: #fff; padding: 0 10px; font-size: 12px; outline: none;
-      }
-      .th-input { width: 205px; }
-      .th-select { cursor: pointer; min-width: 158px; }
-      .th-input:focus, .th-select:focus { border-color: var(--th-accent); }
-
-      .th-color { width: 30px; height: 24px; padding: 0; border: 1px solid rgba(255,255,255,0.15); border-radius: 6px; background: transparent; cursor: pointer; }
-
-      .th-btn {
-        height: 30px; background: var(--th-accent); color: #fff; border: none;
-        border-radius: 7px; padding: 0 13px; font-size: 12px; font-weight: 700; cursor: pointer;
-        text-decoration: none; display: inline-flex; align-items: center; justify-content: center; transition: 0.12s;
-      }
-      .th-btn:hover { filter: brightness(1.12); }
-      .th-btn.danger { background: var(--th-danger); }
-      .th-btn.secondary { background: #26263a; color: #e2e8f0; border: 1px solid rgba(255,255,255,0.08); }
-      .th-btn.success { background: #16a34a; color: #fff; }
-
-      .th-changelog-list { margin: 0; padding-left: 18px; color: #cbd5e1; font-size: 12px; line-height: 1.6; }
-      .th-changelog-list li { margin-bottom: 4px; }
-
-      .th-beta-notice {
-        background: rgba(245, 158, 11, 0.10); border: 1px solid rgba(245, 158, 11, 0.35);
-        border-radius: 10px; padding: 10px 13px; font-size: 12px; color: #fde68a; margin-bottom: 12px; line-height: 1.45;
-      }
-
-      /* Bento Stat Cards */
-      .th-dbg-grid {
-        display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px;
-      }
-      .th-dbg-grid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-      .th-dbg-stat { background: #101019; border: 1px solid rgba(255,255,255,0.06); border-radius: 8px; padding: 8px 10px; }
-      .th-dbg-stat-k { font-size: 9.5px; color: var(--th-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 3px; }
-      .th-dbg-stat-v { color: var(--th-accent-hi); font-weight: 800; word-break: break-all; font-size: 12.5px; }
-      .th-pkt-log {
-        height: 170px; overflow-y: auto; background: #0a0a12; border: 1px solid rgba(255,255,255,0.08);
-        border-radius: 8px; padding: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 11px; line-height: 1.5; color: #cbd5e1;
-      }
-      .th-pkt-in { color: #38bdf8; }
-      .th-pkt-out { color: #f59e0b; }
-
-      /* Status HUD */
-      #thalor-status-hud {
-        position: fixed; top: 14px; left: 14px; width: 216px;
-        background: rgba(12, 12, 19, 0.84); backdrop-filter: blur(10px);
-        border: 1px solid var(--th-border); border-radius: 11px; padding: 10px 12px;
-        color: #f3f4f6; font-size: 12px; z-index: 99995; pointer-events: none;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
-      }
-      #thalor-status-hud.draggable, #thalor-target-hud.draggable {
-        pointer-events: auto; cursor: grab; box-shadow: 0 0 0 2px var(--th-accent), 0 8px 24px rgba(0, 0, 0, 0.5);
-      }
-      .th-hud-title { font-weight: 900; font-size: 12.5px; letter-spacing: 0.8px; color: var(--th-accent-hi); margin-bottom: 7px; display: flex; justify-content: space-between; }
-      .th-hud-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; font-weight: 600; font-size: 11.5px; color: #d1d5db; }
-      .th-hud-coords { margin-top: 6px; font-size: 11px; color: var(--th-muted); font-family: ui-monospace, monospace; font-weight: 600; }
-      .th-hat-cd-wrap { margin-top: 7px; }
-      .th-hat-cd-lbl { display: flex; justify-content: space-between; font-size: 10px; color: var(--th-muted); margin-bottom: 3px; font-weight: 700; }
-      .th-hat-cd-bg { width: 100%; height: 5px; background: #262638; border-radius: 999px; overflow: hidden; }
-      .th-hat-cd-fill { height: 100%; width: 100%; background: var(--th-accent); transition: width 0.08s linear; }
-      .th-hud-divider { height: 1px; background: var(--th-border); margin: 8px 0; }
-      #thalor-arraylist { display: flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 700; }
-      .th-mod-on { color: #4ade80; }
-      .th-mod-off { color: #64748b; }
-
-      /* Target HUD */
-      #thalor-target-hud {
-        position: fixed; top: 14px; left: 50%; transform: translateX(-50%); width: 274px;
-        background: rgba(12, 12, 19, 0.86); backdrop-filter: blur(10px);
-        border: 1px solid var(--th-border); border-radius: 11px; padding: 9px 13px;
-        color: #fff; z-index: 99995; pointer-events: none; opacity: 0; transition: opacity 0.16s ease;
-        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48);
-      }
-      #thalor-target-hud.visible, #thalor-target-hud.draggable { opacity: 1; }
-      .th-target-top { display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; font-weight: 800; margin-bottom: 6px; }
-      .th-target-bar-bg { width: 100%; height: 8px; background: #262638; border-radius: 999px; overflow: hidden; margin-bottom: 6px; }
-      .th-target-bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #4ade80); width: 100%; transition: width 0.1s linear; }
-      .th-target-meta { display: flex; justify-content: space-between; font-size: 11px; color: var(--th-muted); font-weight: 600; }
-
-      /* Keystrokes HUD */
-      #thalor-keystrokes {
-        position: fixed; bottom: 18px; left: 210px; display: none; flex-direction: column; gap: 4px;
-        z-index: 99994; pointer-events: none; user-select: none;
-      }
-      .th-ks-row { display: flex; gap: 4px; justify-content: center; }
-      .th-ks-key {
-        width: 36px; height: 32px; display: flex; align-items: center; justify-content: center;
-        border-radius: 7px; background: rgba(12, 12, 19, 0.80); border: 1px solid var(--th-border);
-        color: #d1d5db; font-size: 11.5px; font-weight: 800; transition: 0.07s;
-      }
-      .th-ks-key.wide { width: 56px; font-size: 10.5px; }
-      .th-ks-key.active { background: var(--th-accent); color: #fff; border-color: #fff; }
-
-      /* Toasts */
-      #thalor-toast-container {
-        position: fixed; bottom: 166px; right: 16px; display: flex; flex-direction: column;
-        gap: 8px; z-index: 99999; pointer-events: none;
-      }
-      .thalor-toast {
-        width: 268px; padding: 9px 13px; border-radius: 10px; background: rgba(16, 16, 26, 0.95);
-        border: 1px solid rgba(255,255,255,0.08); border-left: 4px solid var(--th-accent);
-        color: #fff; box-shadow: 0 12px 28px rgba(0,0,0,0.48);
-        opacity: 0; transform: translateX(20px); transition: 0.2s ease;
-      }
-      .thalor-toast.show { opacity: 1; transform: translateX(0); }
-      .thalor-toast-warning { border-left-color: var(--th-warn); }
-      .thalor-toast-error { border-left-color: var(--th-danger); }
-      .thalor-toast-title { font-size: 12.5px; font-weight: 800; margin-bottom: 2px; }
-      .thalor-toast-desc { font-size: 11.5px; color: #cbd5e1; line-height: 1.35; }
-    `;
-      this.shadow.appendChild(style);
-      const nightStyle = document.createElement("style");
-      nightStyle.id = "thalor-night-styles";
-      nightStyle.textContent = `
-      #thalor-night-overlay {
-        position: fixed; inset: 0; background: rgba(10, 12, 42, 0.55);
-        pointer-events: none; z-index: 1; opacity: 0; transition: opacity 0.35s ease;
-      }
-      #thalor-night-overlay.active { opacity: 1; }
-      .thalor-star {
-        position: fixed; top: -12px; width: 4px; height: 4px; border-radius: 50%;
-        background: #c4b5fd; box-shadow: 0 0 10px #c4b5fd, 0 0 20px #8b5cf6;
-        pointer-events: none; z-index: 2; animation: thalorFall 4.5s linear forwards;
-      }
-      @keyframes thalorFall {
-        0% { transform: translateY(0); opacity: 0.95; }
-        85% { opacity: 0.8; }
-        100% { transform: translateY(105vh); opacity: 0; }
-      }
-    `;
-      document.head.appendChild(nightStyle);
+    get isCapturingKey() {
+      return this.keys.isActive;
     }
-    createNotificationContainer() {
-      this.notifContainer = document.createElement("div");
-      this.notifContainer.id = "thalor-toast-container";
-      this.shadow.appendChild(this.notifContainer);
+    /** Feed raw keydown codes; returns true when a keybind capture consumed it. */
+    handleCaptureKey(code) {
+      return this.keys.handleKey(code);
     }
-    createNightModeLayer() {
-      this.nightOverlay = document.createElement("div");
-      this.nightOverlay.id = "thalor-night-overlay";
-      document.body.appendChild(this.nightOverlay);
-      setInterval(() => {
-        const v = this.getSettings().visuals;
-        if (!v.nightMode || v.performanceMode || document.hidden || this.activeStars >= 14) return;
-        this.activeStars++;
-        const star = document.createElement("div");
-        star.className = "thalor-star";
-        star.style.left = `${Math.random() * 100}vw`;
-        star.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
-        document.body.appendChild(star);
-        setTimeout(() => {
-          star.remove();
-          this.activeStars = Math.max(0, this.activeStars - 1);
-        }, 5100);
-      }, 360);
-    }
-    createStatusHud() {
-      const s = this.getSettings();
-      this.statusHud = document.createElement("div");
-      this.statusHud.id = "thalor-status-hud";
-      if (s.visuals.hudPos) {
-        this.statusHud.style.left = `${s.visuals.hudPos.x}px`;
-        this.statusHud.style.top = `${s.visuals.hudPos.y}px`;
-      }
-      this.statusHud.innerHTML = `
-      <div class="th-hud-title"><span>THALOR</span><span id="th-hud-mode">RAGE</span></div>
-      <div class="th-hud-metrics">
-        <span id="th-fps">FPS: 60</span>
-        <span id="th-ping">Ping: 0ms</span>
-        <span id="th-cps">CPS: 0</span>
-        <span id="th-pps">PPS: 0</span>
-        <span id="th-kills">Kills: 0</span>
-        <span id="th-hat-cur">Hat: None</span>
-      </div>
-      <div class="th-hud-coords" id="th-coords">spawn to track coords</div>
-      <div class="th-hat-cd-wrap">
-        <div class="th-hat-cd-lbl"><span>Hat Cooldown</span><span id="th-hat-cd-txt">READY</span></div>
-        <div class="th-hat-cd-bg"><div class="th-hat-cd-fill" id="th-hat-cd-bar"></div></div>
-      </div>
-      <div class="th-hud-divider" id="th-arr-div"></div>
-      <div id="thalor-arraylist"></div>
-    `;
-      this.shadow.appendChild(this.statusHud);
-      this.makeDraggable(this.statusHud, (x, y) => {
-        this.getSettings().visuals.hudPos = { x, y };
-      });
-    }
-    createTargetHud() {
-      const s = this.getSettings();
-      this.targetHud = document.createElement("div");
-      this.targetHud.id = "thalor-target-hud";
-      if (s.visuals.targetPos && s.visuals.targetPos.x !== null && s.visuals.targetPos.y !== null) {
-        this.targetHud.style.left = `${s.visuals.targetPos.x}px`;
-        this.targetHud.style.top = `${s.visuals.targetPos.y}px`;
-        this.targetHud.style.transform = "none";
-      }
-      this.targetHud.innerHTML = `
-      <div class="th-target-top">
-        <span id="th-t-name">Target</span>
-        <span id="th-t-status">Winning</span>
-      </div>
-      <div class="th-target-bar-bg"><div class="th-target-bar-fill" id="th-t-hp"></div></div>
-      <div class="th-target-meta">
-        <span id="th-t-dist">Dist: 0</span>
-        <span id="th-t-hat">Hat: None</span>
-        <span id="th-t-hpval">100 HP</span>
-      </div>
-    `;
-      this.shadow.appendChild(this.targetHud);
-      this.makeDraggable(this.targetHud, (x, y) => {
-        this.getSettings().visuals.targetPos = { x, y };
-      });
-    }
-    createKeystrokesHud() {
-      this.keystrokesHud = document.createElement("div");
-      this.keystrokesHud.id = "thalor-keystrokes";
-      this.keystrokesHud.innerHTML = `
-      <div class="th-ks-row"><div class="th-ks-key" id="th-ks-w">W</div></div>
-      <div class="th-ks-row">
-        <div class="th-ks-key" id="th-ks-a">A</div>
-        <div class="th-ks-key" id="th-ks-s">S</div>
-        <div class="th-ks-key" id="th-ks-d">D</div>
-      </div>
-      <div class="th-ks-row">
-        <div class="th-ks-key wide" id="th-ks-lmb">LMB</div>
-        <div class="th-ks-key wide" id="th-ks-rmb">RMB</div>
-      </div>
-    `;
-      this.shadow.appendChild(this.keystrokesHud);
-    }
-    createMenu() {
-      const backdrop = document.createElement("div");
-      backdrop.id = "thalor-menu-backdrop";
-      backdrop.innerHTML = `
-      <div id="thalor-menu">
-        <div class="th-header">
-          <div class="th-brand">
-            <div class="th-logo">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4">
-                <polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/>
-              </svg>
-            </div>
-            <span class="th-brand-name">THALOR</span>
-            <span class="th-brand-pill">v${VERSION} &bull; api v2</span>
-            <span class="th-hdr-stat" id="th-hdr-ws">WS: WAITING</span>
-            <span class="th-hdr-stat" id="th-hdr-kd">K/D 0.0 &bull; Streak 0</span>
-          </div>
-          <div class="th-search-wrap">
-            <input type="text" id="th-search-input" class="th-search" placeholder="Search all settings & keybinds...">
-          </div>
-          <button class="th-close" id="th-close-btn" title="Close">&times;</button>
-        </div>
-        <div id="th-update-banner">
-          <span id="th-update-banner-txt">Update available!</span>
-          <a id="th-update-banner-link" class="th-btn success" href="#" target="_blank" style="height:24px;font-size:11px;">Install Update</a>
-        </div>
-        <div class="th-body">
-          <nav class="th-nav">
-            <button class="th-nav-btn active" data-tab="keybinds">${ICONS.keybinds}<span>Keybinds</span></button>
-            <button class="th-nav-btn" data-tab="combat">${ICONS.combat}<span>Combat</span></button>
-            <button class="th-nav-btn" data-tab="visuals">${ICONS.visuals}<span>Visuals</span></button>
-            <button class="th-nav-btn" data-tab="multibox">${ICONS.multibox}<span>Multibox</span><span class="th-beta-pill th-nav-right">BETA</span></button>
-            <button class="th-nav-btn" data-tab="misc">${ICONS.misc}<span>Misc</span></button>
-            <button class="th-nav-btn" data-tab="debug">${ICONS.debug}<span>Debug</span></button>
-            <button class="th-nav-btn" data-tab="changelog">${ICONS.changelog}<span>Changelog</span></button>
-            <button class="th-nav-btn" data-tab="bugs">${ICONS.debug}<span>Bug Report</span></button>
-            <button class="th-nav-btn" data-tab="credits">${ICONS.credits}<span>Credits</span></button>
-            <div class="th-nav-footer">
-              <div class="th-quick-row">
-                <button class="th-pill-toggle" id="th-quick-legit" title="Toggle Legit Mode">LEGIT</button>
-                <button class="th-pill-toggle" id="th-quick-perf" title="Toggle Performance Mode">PERF</button>
-              </div>
-            </div>
-          </nav>
-          <div class="th-content">
-            ${this.buildKeybindsTab()}
-            ${this.buildCombatTab()}
-            ${this.buildVisualsTab()}
-            ${this.buildMultiboxTab()}
-            ${this.buildMiscTab()}
-            ${this.buildDebugTab()}
-            ${this.buildChangelogTab()}
-            ${this.buildBugReportTab()}
-            ${this.buildCreditsTab()}
-          </div>
-        </div>
-      </div>
-    `;
-      this.shadow.appendChild(backdrop);
-      this.menuRoot = backdrop;
-      this.bindMenuEvents();
-    }
-    buildKeybindsTab() {
-      const kb = this.getSettings().keybinds;
-      const keyRow = (label, key) => `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><button class="th-keybtn" data-keybind="${key}">${formatKey(kb[key] || "")}</button></div>`;
-      return `
-      <div class="th-page active" data-page="keybinds">
-        <h2>Keybinds</h2>
-        <div class="th-page-sub">Click any button and press a keyboard key or mouse button (RMB/MB4/MB5). Backspace unbinds.</div>
-        <div class="th-section">
-          <div class="th-section-title">Items &amp; Weapons</div>
-          <div class="th-grid">
-            ${keyRow("Primary Weapon", "primary")}
-            ${keyRow("Secondary Weapon", "secondary")}
-            ${keyRow("Heal (Food)", "heal")}
-            ${keyRow("Wall", "wall")}
-            ${keyRow("Spike", "spike")}
-            ${keyRow("Windmill", "windmill")}
-            ${keyRow("Trap / Boost", "trap")}
-            ${keyRow("Platform", "platform")}
-            ${keyRow("Turret", "turret")}
-            ${keyRow("Cosy Bed", "spawn")}
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Combat &amp; Menu</div>
-          <div class="th-grid">
-            ${keyRow("Fast Break (Hold)", "fastBreak")}
-            ${keyRow("Spike Insta", "spikeInsta")}
-            ${keyRow("Spike Circle (360\xB0)", "spikeCircle")}
-            ${keyRow("Toggle Auto Attack", "autoAttack")}
-            ${keyRow("Toggle Thalor Menu", "toggleMenu")}
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Hats</div>
-          <div class="th-grid">
-            ${keyRow("Unequip Hat", "hatUnequip")}
-            ${keyRow("Bush Hat", "hatBush")}
-            ${keyRow("Berserker Gear", "hatBerserker")}
-            ${keyRow("Jungle Gear", "hatJungle")}
-            ${keyRow("Crystal Gear", "hatCrystal")}
-            ${keyRow("Spike Gear", "hatSpike")}
-            ${keyRow("Immunity Gear", "hatImmunity")}
-            ${keyRow("Boost Hat", "hatBoost")}
-            ${keyRow("Apple Hat", "hatApple")}
-            ${keyRow("Scuba Gear", "hatScuba")}
-            ${keyRow("Hood", "hatHood")}
-            ${keyRow("Demolist", "hatDemolist")}
-            ${keyRow("Pumpkin Hat", "hatPumpkin")}
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildCombatTab() {
-      const sw = (label, path) => `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
-      return `
-      <div class="th-page" data-page="combat">
-        <h2>Combat</h2>
-        <div class="th-page-sub">Session stats via sploop.io-api v2 StatsTracker, predictive syncs, hat automation, and presets.</div>
-        <div class="th-section">
-          <div class="th-section-title">
-            <span>Session Stats (StatsTracker)</span>
-            <button class="th-btn secondary" id="th-reset-stats-btn" style="height:22px;font-size:10.5px;">Reset Session</button>
-          </div>
-          <div class="th-dbg-grid four">
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Kills / Deaths</div><div class="th-dbg-stat-v" id="th-st-kd">0 / 0</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">K/D Ratio</div><div class="th-dbg-stat-v" id="th-st-ratio">0.00</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Streak / Best</div><div class="th-dbg-stat-v" id="th-st-streak">0 / 0</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">All-Time Kills</div><div class="th-dbg-stat-v" id="th-st-alltime">0</div></div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Quick Playstyle Presets</div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="th-btn" data-preset="balanced">Balanced</button>
-            <button class="th-btn danger" data-preset="rage">Full Rage PvP</button>
-            <button class="th-btn secondary" data-preset="legit">Legit Mode</button>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Core Automation</div>
-          <div class="th-grid">
-            ${sw("Auto Heal", "combat.autoHeal")}
-            <div class="th-row" data-search="heal mode lovey hybrid safe">
-              <span class="th-label">Heal Mode</span>
-              <select class="th-select" data-select="combat.healMode">
-                <option value="hybrid">Hybrid (Lovey + Anti-Clown)</option>
-                <option value="lovey">Lovey Fast (Max Speed)</option>
-                <option value="high_ping">High-Ping (200ms @ >=80ms)</option>
-                <option value="safe">Safe (Strict Anti-Shame)</option>
-              </select>
-            </div>
-            ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
-            ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
-            ${sw("Auto Break Trap", "combat.autoBreakTrap")}
-            ${sw("Auto Break Spike First", "combat.autoBreakSpike")}
-            ${sw("Trap After Break", "combat.trapAfterBreak")}
-            <div class="th-row" data-search="auto break weapon primary secondary hammer">
-              <span class="th-label">Auto Break Weapon</span>
-              <select class="th-select" data-select="combat.autoBreakWeapon">
-                <option value="auto">Auto (Hammer or Primary)</option>
-                <option value="primary">Primary Only</option>
-                <option value="secondary">Secondary</option>
-              </select>
-            </div>
-            ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
-            ${sw("Auto Placer", "combat.autoPlacer")}
-            <div class="th-row" data-search="auto place style dsync lovey flank">
-              <span class="th-label">Auto Place Style</span>
-              <select class="th-select" data-select="combat.autoPlaceStyle">
-                <option value="dsync_plus">Dsync+ (3-Spike Kill + Lead)</option>
-                <option value="lovey_flank">Lovey v0.4 (\xB11.5 Spike / \xB10.45 Trap)</option>
-              </select>
-            </div>
-            ${sw("Auto Replacer", "combat.autoReplacer")}
-            ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
-            ${sw("Auto Turret", "combat.autoTurret")}
-            ${sw("Anti-Fireball Platform", "combat.antiFireball")}
-            ${sw("Anti-Boost Trap", "combat.antiBoost")}
-            ${sw("Musket Sync", "combat.musketSync")}
-            ${sw("Double Musket Sync (<=70 HP)", "combat.doubleMusketSync")}
-            ${sw("Naginata Sync", "combat.naginataSync")}
-            ${sw("Aimbot (Auto Aim)", "combat.aimbot")}
-            ${sw("Predictive Velocity Aim", "combat.predictiveAim")}
-            ${sw("Auto Mill", "combat.autoMill")}
-            ${sw("Auto Bed on Spawn", "combat.autoBed")}
-            ${sw("Auto Scuba (River)", "combat.autoScuba")}
-            ${sw("Auto Immunity (PvP)", "combat.autoImmunity")}
-            ${sw("Auto Jungle (Low HP)", "combat.autoJungle")}
-            ${sw("Auto Boost Chase", "combat.autoBoostChase")}
-            ${sw("Bullspam / Hitspam (No Hat Swap)", "combat.bullspam")}
-            <div class="th-row" data-search="bullspam hitspam trigger space left click">
-              <span class="th-label">Bullspam Trigger</span>
-              <select class="th-select" data-select="combat.bullspamTrigger">
-                <option value="space">Hold Space</option>
-                <option value="lmb">Hold Left Click</option>
-                <option value="both">Both (Space + LMB)</option>
-              </select>
-            </div>
-            ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
-          </div>
-          <div class="th-row" style="margin-top:12px;" data-search="auto heal delay clown speed">
-            <span class="th-label">AutoHeal Delay (ms)</span>
-            <div class="th-range-wrap">
-              <input type="range" class="th-range" min="95" max="260" step="5" data-range="combat.autoHealDelay">
-              <span class="th-range-val" data-range-val="combat.autoHealDelay"></span>
-            </div>
-          </div>
-          <div class="th-row" style="margin-top:8px;" data-search="target priority">
-            <span class="th-label">Target Priority</span>
-            <select class="th-select" data-select="combat.targetPriority">
-              <option value="nearest">Nearest Enemy</option>
-              <option value="lowest-hp">Lowest HP</option>
-              <option value="threat">Highest Threat (Berserker)</option>
-            </select>
-          </div>
-          <div class="th-row" style="margin-top:8px;" data-search="placement speed cps">
-            <span class="th-label">Placement Speed (CPS)</span>
-            <div class="th-range-wrap">
-              <input type="range" class="th-range" min="1" max="60" step="1" data-range="combat.placementCps">
-              <span class="th-range-val" data-range-val="combat.placementCps"></span>
-            </div>
-          </div>
-          <div class="th-row" style="margin-top:8px;" data-search="placement mode">
-            <span class="th-label">Placement Mode</span>
-            <select class="th-select" data-select="combat.placementMode">
-              <option value="standard">Standard (Cursor)</option>
-              <option value="double">Triple Spread (Fan)</option>
-              <option value="enemy">Smart Enemy-Aimed</option>
-            </select>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Legit Mode</div>
-          <div class="th-grid">
-            ${sw("Enable Legit Mode", "combat.legitMode")}
-            ${sw("Legit Auto Heal", "combat.legitAutoHeal")}
-            ${sw("Place Assist (Humanized)", "combat.placeAssist")}
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildVisualsTab() {
-      const sw = (label, path) => `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
-      const themeOpts = Object.entries(THEMES).map(([id, t]) => `<option value="${id}">${t.name}</option>`).join("");
-      return `
-      <div class="th-page" data-page="visuals">
-        <h2>Visuals</h2>
-        <div class="th-page-sub">HUD panels (drag while menu is open), Performance Mode, Keystrokes, Zoom, Radar, and 7 Themes.</div>
-        <div class="th-section">
-          <div class="th-section-title">Theme, Performance &amp; HUD</div>
-          <div class="th-grid">
-            <div class="th-row" data-search="accent theme color">
-              <span class="th-label">Accent Theme</span>
-              <select class="th-select" data-select="visuals.theme">${themeOpts}</select>
-            </div>
-            ${sw("Performance Mode (Low CPU)", "visuals.performanceMode")}
-            ${sw("Menu Transparency", "visuals.menuTransparency")}
-            ${sw("Status HUD", "visuals.statusHud")}
-            ${sw("Active Module ArrayList", "visuals.arrayList")}
-            ${sw("Coordinates & Biome", "visuals.coordsHud")}
-            ${sw("Target HUD", "visuals.targetHud")}
-            ${sw("Keystrokes HUD (WASD)", "visuals.keystrokesHud")}
-            ${sw("Damage Vignette Flash", "visuals.damageVignette")}
-            ${sw("Visual Aim Line", "visuals.visualAim")}
-            ${sw("Predictive Lead Dot", "visuals.leadIndicator")}
-            ${sw("Custom Crosshair", "visuals.customCrosshair")}
-          </div>
-          <div style="margin-top:10px;">
-            <button class="th-btn secondary" id="th-reset-hud-btn">Reset HUD Positions</button>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Camera &amp; Radar</div>
-          <div class="th-grid">
-            ${sw("Smooth Wheel Zoom", "visuals.smoothZoom")}
-            ${sw("Reverse Zoom Direction", "visuals.reverseZoom")}
-            ${sw("Corner Radar / Minimap", "visuals.radar")}
-            <div class="th-row" data-search="radar size">
-              <span class="th-label">Radar Size (px)</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="96" max="200" step="4" data-range="visuals.radarSize">
-                <span class="th-range-val" data-range-val="visuals.radarSize"></span>
-              </div>
-            </div>
-            <div class="th-row" data-search="radar range">
-              <span class="th-label">Radar Range</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="500" max="2400" step="100" data-range="visuals.radarRange">
-                <span class="th-range-val" data-range-val="visuals.radarRange"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Tracers</div>
-          <div class="th-grid">
-            ${sw("Enemy Tracers", "visuals.enemyTracers")}
-            <div class="th-row" data-search="enemy color"><span class="th-label">Enemy Color</span><input type="color" class="th-color" data-color="visuals.enemyColor"></div>
-            ${sw("Teammate Tracers", "visuals.teammateTracers")}
-            <div class="th-row" data-search="teammate color"><span class="th-label">Teammate Color</span><input type="color" class="th-color" data-color="visuals.teammateColor"></div>
-            ${sw("Tracer Dist & HP Badges", "visuals.tracerInfo")}
-            ${sw("Rainbow Mode", "visuals.rainbowTracers")}
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">World &amp; Atmosphere</div>
-          <div class="th-grid">
-            ${sw("Spinning Spikes", "visuals.spinningSpikes")}
-            <div class="th-row" data-search="spin speed">
-              <span class="th-label">Spin Speed</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="0.5" max="8" step="0.5" data-range="visuals.spikeSpinSpeed">
-                <span class="th-range-val" data-range-val="visuals.spikeSpinSpeed"></span>
-              </div>
-            </div>
-            ${sw("Night Mode + Stars", "visuals.nightMode")}
-            ${sw("Winter Snow (Canvas)", "visuals.winterSnow")}
-            ${sw("Kill Border Effect", "visuals.killEffect")}
-            ${sw("Clean UI / Hide Ads", "visuals.cleanUi")}
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildMultiboxTab() {
-      const sw = (label, path) => `<div class="th-row" data-search="multibox ${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
-      return `
-      <div class="th-page" data-page="multibox">
-        <h2>Multibox <span class="th-beta-pill" style="font-size:11px;">BETA</span></h2>
-        <div class="th-page-sub">Synchronize multiple Sploop.io browser tabs locally via BroadcastChannel (no external server required).</div>
-        <div class="th-beta-notice">
-          <b>BETA Notice:</b> Open 2+ Sploop.io tabs in the same browser profile, join the same server, set one tab to <b>Master</b> and the others to <b>Slave</b> on the same channel name.
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Live Multibox Status</div>
-          <div class="th-dbg-grid" style="margin-bottom:10px;">
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">This Tab ID</div><div class="th-dbg-stat-v">${escapeHtml(this.multibox.tabId)}</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Active Role</div><div class="th-dbg-stat-v" id="th-mb-role">OFF</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Connected Peers</div><div class="th-dbg-stat-v" id="th-mb-peers">0</div></div>
-          </div>
-          <button class="th-btn secondary" id="th-mb-ping-btn">Send Test Sync Ping</button>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Connection &amp; Role</div>
-          <div class="th-grid">
-            ${sw("Enable Multibox (BETA)", "multibox.enabled")}
-            <div class="th-row" data-search="multibox role">
-              <span class="th-label">Tab Role</span>
-              <select class="th-select" data-select="multibox.role">
-                <option value="master">Master (Controller)</option>
-                <option value="slave">Slave (Follower)</option>
-              </select>
-            </div>
-            <div class="th-row" data-search="multibox channel">
-              <span class="th-label">Channel Name</span>
-              <input type="text" class="th-input" style="width:155px;" maxlength="24" data-text="multibox.channel">
-            </div>
-            <div class="th-row" data-search="multibox follow distance">
-              <span class="th-label">Follow Distance</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="40" max="350" step="10" data-range="multibox.followDistance">
-                <span class="th-range-val" data-range-val="multibox.followDistance"></span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Sync Modules</div>
-          <div class="th-grid">
-            ${sw("Follow Master Position", "multibox.followMaster")}
-            ${sw("Sync Raw Movement", "multibox.syncMove")}
-            ${sw("Sync Aim & Attack", "multibox.syncAttack")}
-            ${sw("Sync Place & Heal", "multibox.syncPlace")}
-            ${sw("Sync Hats", "multibox.syncHats")}
-            ${sw("Sync Chat", "multibox.syncChat")}
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildMiscTab() {
-      const sw = (label, path) => `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
-      return `
-      <div class="th-page" data-page="misc">
-        <h2>Misc</h2>
-        <div class="th-page-sub">Auto Updater, Auto Upgrade Path, lowercase // commands, and settings backup.</div>
-        <div class="th-section">
-          <div class="th-section-title">Auto Updater</div>
-          <div class="th-grid">
-            ${sw("Auto Check Updates on Start", "misc.autoCheckUpdates")}
-            <div class="th-row">
-              <span class="th-label" id="th-update-status-txt" style="color:var(--th-muted);">Current: v${VERSION}</span>
-              <button class="th-btn" id="th-check-update-btn">Check Now</button>
-            </div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Automation &amp; Privacy</div>
-          <div class="th-grid">
-            <div class="th-row" data-search="auto upgrade path">
-              <span class="th-label">Auto Upgrade Path</span>
-              <select class="th-select" data-select="misc.autoUpgradePath">
-                <option value="none">Disabled</option>
-                <option value="katana_musket">Katana + Musket</option>
-                <option value="katana_hammer">Katana + Hammer</option>
-                <option value="naginata_musket">Naginata + Musket</option>
-                <option value="stick_shield">Stick + Shield</option>
-              </select>
-            </div>
-            ${sw("Auto Spawn", "misc.autoSpawn")}
-            <div class="th-row" data-search="auto spawn delay">
-              <span class="th-label">Auto Spawn Delay (ms)</span>
-              <div class="th-range-wrap">
-                <input type="range" class="th-range" min="100" max="2000" step="50" data-range="misc.autoSpawnDelay">
-                <span class="th-range-val" data-range-val="misc.autoSpawnDelay"></span>
-              </div>
-            </div>
-            ${sw("Auto Accept Clan Requests", "misc.autoAcceptClan")}
-            ${sw("Anti-AFK Nudge", "misc.antiAfk")}
-            ${sw("Streamer / Privacy Mode", "misc.streamerMode")}
-            ${sw("Hide Game Chat Box", "misc.hideGameChat")}
-            ${sw("PPS Kick Protection", "misc.ppsGuard")}
-            ${sw("Toast Notifications", "misc.notifications")}
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Chat</div>
-          <div class="th-grid one-col">
-            ${sw("Kill Chat ({KILL}, {NAME})", "misc.killChat")}
-            <div class="th-row" data-search="kill message">
-              <span class="th-label">Kill Message</span>
-              <input type="text" class="th-input" maxlength="35" data-text="misc.killMessage">
-            </div>
-            ${sw("Auto Chat (Rotating)", "misc.autoChat")}
-            <div class="th-row" data-search="auto chat 1">
-              <span class="th-label">Auto Chat #1</span>
-              <input type="text" class="th-input" maxlength="35" data-autochat="0">
-            </div>
-            <div class="th-row" data-search="auto chat 2">
-              <span class="th-label">Auto Chat #2</span>
-              <input type="text" class="th-input" maxlength="35" data-autochat="1">
-            </div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;">
-            <span class="th-label" style="font-weight:700;">Live Chat Log</span>
-            <div style="display:flex;gap:6px;">
-              <button class="th-btn secondary" id="th-chat-copy" style="height:24px;font-size:11px;">Copy Log</button>
-              <button class="th-btn secondary" id="th-chat-clear" style="height:24px;font-size:11px;">Clear</button>
-            </div>
-          </div>
-          <div class="th-pkt-log" id="th-chat-log" style="max-height:140px;">No chat messages yet...</div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Settings Profile</div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <button class="th-btn" id="th-export-btn">Export JSON</button>
-            <button class="th-btn secondary" id="th-import-btn">Import JSON</button>
-            <input type="file" id="th-import-file" accept=".json" style="display:none;">
-            <button class="th-btn danger" id="th-reset-btn">Reset Defaults</button>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="th-btn secondary" data-prof-save="1" style="height:28px;font-size:11px;">Save Slot 1</button>
-            <button class="th-btn secondary" data-prof-load="1" style="height:28px;font-size:11px;">Load Slot 1</button>
-            <button class="th-btn secondary" data-prof-save="2" style="height:28px;font-size:11px;">Save Slot 2</button>
-            <button class="th-btn secondary" data-prof-load="2" style="height:28px;font-size:11px;">Load Slot 2</button>
-            <button class="th-btn secondary" data-prof-save="3" style="height:28px;font-size:11px;">Save Slot 3</button>
-            <button class="th-btn secondary" data-prof-load="3" style="height:28px;font-size:11px;">Load Slot 3</button>
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildDebugTab() {
-      const sw = (label, path) => `<div class="th-row" data-search="${label.toLowerCase()}"><span class="th-label">${label}</span><label class="th-switch"><input type="checkbox" data-setting="${path}"><span class="th-slider"></span></label></div>`;
-      return `
-      <div class="th-page" data-page="debug">
-        <h2>Debug &amp; Modder Tools</h2>
-        <div class="th-page-sub">Powered by sploop.io-api v2 PacketDebugger &amp; OverlayRenderer. Console handle: window.Thalor</div>
-        <div class="th-section">
-          <div class="th-section-title">Debug Canvas Overlays</div>
-          <div class="th-grid">
-            ${sw("Enemy Hitboxes & HP Bars", "debug.showHitboxes")}
-            ${sw("Range Rings (65 / 165 / 200)", "debug.showRangeRings")}
-            ${sw("Entity ID & Velocity Labels", "debug.showEntityLabels")}
-            ${sw("Enemy Velocity Vectors", "debug.showVelocityVectors")}
-            ${sw("Capture Packet Log", "debug.logPackets")}
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Live State &amp; Weapon-Bar Inspector</div>
-          <div class="th-dbg-grid">
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Player ID / Pos</div><div class="th-dbg-stat-v" id="th-dbg-pos">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Active Weapon</div><div class="th-dbg-stat-v" id="th-dbg-wep">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">ItemBar (Pri / Sec)</div><div class="th-dbg-stat-v" id="th-dbg-bar">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Entities / Enemies</div><div class="th-dbg-stat-v" id="th-dbg-ents">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">Nearest Enemy Vel</div><div class="th-dbg-stat-v" id="th-dbg-vel">--</div></div>
-            <div class="th-dbg-stat"><div class="th-dbg-stat-k">PacketDebugger I/O</div><div class="th-dbg-stat-v" id="th-dbg-pkts">0 / 0</div></div>
-          </div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">
-            <span>Live WebSocket Packet Logger</span>
-            <div style="display:flex;gap:6px;">
-              <button class="th-btn secondary" id="th-pkt-filter" style="height:24px;font-size:11px;">Filter: ALL</button>
-              <button class="th-btn secondary" id="th-pkt-pause" style="height:24px;font-size:11px;">Pause</button>
-              <button class="th-btn secondary" id="th-pkt-clear" style="height:24px;font-size:11px;">Clear</button>
-              <button class="th-btn secondary" id="th-pkt-export" style="height:24px;font-size:11px;">Export Dump</button>
-              <button class="th-btn" id="th-selftest-btn" style="height:24px;font-size:11px;">Self-Test</button>
-            </div>
-          </div>
-          <div class="th-pkt-log" id="th-pkt-log">Waiting for WebSocket traffic...</div>
-        </div>
-      </div>
-    `;
-    }
-    buildChangelogTab() {
-      const blocks = CHANGELOG.map(
-        (entry) => `
-        <div class="th-section">
-          <div class="th-section-title">v${escapeHtml(entry.version)} &mdash; ${escapeHtml(entry.date)}</div>
-          <ul class="th-changelog-list">
-            ${entry.changes.map((c) => `<li>${escapeHtml(c)}</li>`).join("")}
-          </ul>
-        </div>
-      `
-      ).join("");
-      return `
-      <div class="th-page" data-page="changelog">
-        <h2>Changelog</h2>
-        <div class="th-page-sub">Release history for Thalor [Sploop.io].</div>
-        ${blocks}
-      </div>
-    `;
-    }
-    buildBugReportTab() {
-      return `
-      <div class="th-page" data-page="bugs">
-        <h2>Bug Report</h2>
-        <div class="th-page-sub">Report a bug on GitHub with optional diagnostic info (no tokens or private chat included).</div>
-        <div class="th-section">
-          <div class="th-section-title">Report Details</div>
-          <div class="th-grid one-col">
-            <div class="th-row" data-search="bug report title">
-              <span class="th-label">Short Title</span>
-              <input type="text" class="th-input" id="th-bug-title" maxlength="100" placeholder="e.g. AutoBreak shot an arrow in trap">
-            </div>
-            <div class="th-row" data-search="bug report category">
-              <span class="th-label">Category</span>
-              <select class="th-select" id="th-bug-category">
-                <option value="Combat / Trap">Combat / Trap</option>
-                <option value="AutoHeal / Shame">AutoHeal / Shame</option>
-                <option value="Weapons / Keybinds">Weapons / Keybinds</option>
-                <option value="Visuals / UI">Visuals / UI</option>
-                <option value="Performance">Performance</option>
-                <option value="Other">Other</option>
-              </select>
-            </div>
-            <div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;">
-              <span class="th-label">What happened &amp; steps to reproduce</span>
-              <textarea id="th-bug-desc" rows="5" placeholder="Describe what happened, what you were holding, and what you expected..." style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.04);color:var(--th-text);border:1px solid var(--th-border);border-radius:8px;padding:10px;font-family:inherit;font-size:12.5px;resize:vertical;"></textarea>
-            </div>
-            <div class="th-row" data-search="attach diagnostics">
-              <span class="th-label">Attach Diagnostic Snapshot (version, flags, weapons, last 15 packet headers)</span>
-              <label class="th-switch"><input type="checkbox" id="th-bug-diag" checked><span class="th-slider"></span></label>
-            </div>
-          </div>
-          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
-            <button class="th-btn" id="th-bug-github-btn">Open GitHub Issue</button>
-            <button class="th-btn secondary" id="th-bug-copy-btn">Copy Markdown Report</button>
-          </div>
-        </div>
-      </div>
-    `;
-    }
-    buildCreditsTab() {
-      return `
-      <div class="th-page" data-page="credits">
-        <h2>Credits</h2>
-        <div class="th-page-sub">Thalor for Sploop.io \u2014 Open-source MIT userscript powered by sploop.io-api v2.</div>
-        <div class="th-section">
-          <div class="th-section-title">Project</div>
-          <div class="th-row"><span class="th-label">Mod Name</span><span class="th-label" style="color:var(--th-accent-hi);">Thalor [Sploop.io]</span></div>
-          <div class="th-row"><span class="th-label">Version</span><span class="th-label">v${VERSION}</span></div>
-          <div class="th-row"><span class="th-label">SDK</span><a href="https://github.com/watispro1/sploop.io-api" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/sploop.io-api (v2.0.0)</a></div>
-          <div class="th-row"><span class="th-label">GitHub</span><a href="https://github.com/watispro1/Thalor-for-sploop.io" target="_blank" style="color:var(--th-accent-hi);font-size:12.5px;text-decoration:none;">watispro1/Thalor-for-sploop.io</a></div>
-        </div>
-        <div class="th-section">
-          <div class="th-section-title">Inspirations &amp; Attribution</div>
-          <div class="th-row"><span class="th-label">Dsync Client</span><span class="th-label" style="color:#94a3b8;">Murka007 (MIT)</span></div>
-          <div class="th-row"><span class="th-label">Lovey Mod</span><span class="th-label" style="color:#94a3b8;">Ilyax, Bianos, Emre (MIT)</span></div>
-        </div>
-      </div>
-    `;
-    }
-    runSelfTest() {
-      const [lo, hi] = encodeAngle16(Math.PI / 2);
-      const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
-      const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
-      const shadowOk = Boolean(this.shadow && this.host?.shadowRoot);
-      const apiV2Ok = Boolean(this.api.stats && this.api.debugger && this.api.theme);
-      const results = [
-        `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
-        `ShadowDOM: ${shadowOk ? "PASS" : "FAIL"}`,
-        `WS: ${this.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
-        `ItemBar: ${this.state.itemBar.primary}/${this.state.itemBar.secondary}`
-      ];
-      this.notify(angleOk && shadowOk && apiV2Ok ? "info" : "error", "Self-Test Complete", results.join(" | "), 4500);
-    }
-    bindMenuEvents() {
-      const root = this.menuRoot;
-      root.querySelector("#th-close-btn")?.addEventListener("click", () => this.toggleMenu());
-      root.addEventListener("click", (e) => {
-        if (e.target === root) this.toggleMenu();
-      });
-      root.querySelectorAll(".th-nav-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const searchEl = root.querySelector("#th-search-input");
-          if (searchEl && searchEl.value) {
-            searchEl.value = "";
-            root.querySelectorAll(".th-row[data-search]").forEach((r) => r.classList.remove("hidden"));
-            root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("search-match"));
-          }
-          root.querySelectorAll(".th-nav-btn").forEach((b) => b.classList.remove("active"));
-          root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("active"));
-          btn.classList.add("active");
-          const page = root.querySelector(`.th-page[data-page="${btn.dataset.tab}"]`);
-          page?.classList.add("active");
-        });
-      });
-      const searchInput = root.querySelector("#th-search-input");
-      searchInput?.addEventListener("input", () => {
-        const q = searchInput.value.trim().toLowerCase();
-        if (!q) {
-          root.querySelectorAll(".th-row[data-search]").forEach((row) => row.classList.remove("hidden"));
-          root.querySelectorAll(".th-page").forEach((p) => p.classList.remove("search-match"));
-          return;
-        }
-        root.querySelectorAll(".th-page").forEach((page) => {
-          let hasMatch = false;
-          page.querySelectorAll(".th-row[data-search]").forEach((row) => {
-            const match = row.dataset.search.includes(q);
-            row.classList.toggle("hidden", !match);
-            if (match) hasMatch = true;
-          });
-          page.classList.toggle("search-match", hasMatch);
-        });
-      });
-      root.querySelector("#th-quick-legit")?.addEventListener("click", () => {
-        const s = this.getSettings();
-        s.combat.legitMode = !s.combat.legitMode;
-        this.persistSettings();
-        this.syncAllUi();
-      });
-      root.querySelector("#th-quick-perf")?.addEventListener("click", () => {
-        const s = this.getSettings();
-        s.visuals.performanceMode = !s.visuals.performanceMode;
-        this.persistSettings();
-        this.syncAllUi();
-      });
-      root.querySelector("#th-reset-stats-btn")?.addEventListener("click", () => {
-        this.api.stats.resetSession();
-        this.notify("info", "Session Stats", "Reset session kills, deaths, and streaks.", 2e3);
-      });
-      root.querySelectorAll("button[data-preset]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const preset = btn.dataset.preset;
-          applyPreset(this.getSettings(), preset);
-          this.persistSettings();
-          this.syncAllUi();
-          this.notify("info", "Preset Applied", `Switched to ${btn.textContent} preset.`, 2200);
-        });
-      });
-      root.querySelectorAll(".th-keybtn").forEach((btn) => {
-        btn.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (this.rebindingButton) {
-            this.rebindingButton.classList.remove("listening");
-            this.rebindingButton.textContent = formatKey(this.getSettings().keybinds[this.rebindingButton.dataset.keybind] || "");
-          }
-          this.rebindingButton = btn;
-          btn.classList.add("listening");
-          btn.textContent = "PRESS KEY...";
-        });
-      });
-      root.querySelectorAll("input[data-setting]").forEach((input) => {
-        input.addEventListener("change", () => {
-          const path = input.dataset.setting;
-          setByPath(this.getSettings(), path, input.checked);
-          this.persistSettings();
-          if (path.startsWith("multibox.")) this.multibox.syncChannel();
-          if (path === "debug.logPackets") {
-            if (input.checked) this.api.debugger.start();
-            else this.api.debugger.stop();
-          }
-          this.syncAllUi();
-        });
-      });
-      root.querySelectorAll("select[data-select]").forEach((sel) => {
-        sel.addEventListener("change", () => {
-          setByPath(this.getSettings(), sel.dataset.select, sel.value);
-          if (sel.dataset.select === "visuals.theme") this.applyTheme();
-          if (sel.dataset.select.startsWith("multibox.")) this.multibox.syncChannel();
-          this.persistSettings();
-        });
-      });
-      root.querySelectorAll("input[data-range]").forEach((input) => {
-        input.addEventListener("input", () => {
-          const val = Number(input.value);
-          const path = input.dataset.range;
-          setByPath(this.getSettings(), path, val);
-          const lbl = root.querySelector(`[data-range-val="${path}"]`);
-          if (lbl) lbl.textContent = String(val);
-          this.persistSettings();
-        });
-      });
-      root.querySelectorAll("input[data-color]").forEach((input) => {
-        input.addEventListener("input", () => {
-          setByPath(this.getSettings(), input.dataset.color, input.value);
-          this.persistSettings();
-        });
-      });
-      root.querySelectorAll("input[data-text]").forEach((input) => {
-        input.addEventListener("input", () => {
-          setByPath(this.getSettings(), input.dataset.text, input.value);
-          if (input.dataset.text === "multibox.channel") this.multibox.syncChannel();
-          this.persistSettings();
-        });
-      });
-      root.querySelectorAll("input[data-autochat]").forEach((input) => {
-        input.addEventListener("input", () => {
-          const idx = Number(input.dataset.autochat);
-          this.getSettings().misc.autoChatMessages[idx] = input.value;
-          this.persistSettings();
-        });
-      });
-      root.querySelectorAll("button[data-prof-save]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const slot = Number(btn.dataset.profSave);
-          saveProfile(this.api.storage, slot, this.getSettings());
-          this.notify("info", "Profile Saved", `Saved current config to Slot ${slot}.`, 2e3);
-        });
-      });
-      root.querySelectorAll("button[data-prof-load]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const slot = Number(btn.dataset.profLoad);
-          const loaded = loadProfile(this.api.storage, slot);
-          if (!loaded) {
-            this.notify("warning", "Profile Empty", `No config saved in Slot ${slot} yet.`, 2e3);
-            return;
-          }
-          this.replaceSettings(loaded);
-          this.notify("info", "Profile Loaded", `Loaded config from Slot ${slot}.`, 2e3);
-        });
-      });
-      root.querySelector("#th-reset-hud-btn")?.addEventListener("click", () => {
-        const s = this.getSettings();
-        s.visuals.hudPos = { x: 14, y: 14 };
-        s.visuals.targetPos = { x: null, y: null };
-        if (this.statusHud) {
-          this.statusHud.style.left = "14px";
-          this.statusHud.style.top = "14px";
-        }
-        if (this.targetHud) {
-          this.targetHud.style.left = "50%";
-          this.targetHud.style.top = "14px";
-          this.targetHud.style.transform = "translateX(-50%)";
-        }
-        this.persistSettings();
-        this.notify("info", "HUD Reset", "Restored default HUD positions.", 2e3);
-      });
-      root.querySelector("#th-mb-ping-btn")?.addEventListener("click", () => this.multibox.sendTestPing());
-      root.querySelector("#th-check-update-btn")?.addEventListener("click", async () => {
-        const txt = this.$("#th-update-status-txt");
-        if (txt) txt.textContent = "Checking GitHub...";
-        const res = await this.onCheckUpdate();
-        this.showUpdateStatus(res);
-      });
-      const filterBtn = root.querySelector("#th-pkt-filter");
-      filterBtn?.addEventListener("click", () => {
-        const order = ["all", "in", "out"];
-        this.packetFilter = order[(order.indexOf(this.packetFilter) + 1) % order.length];
-        filterBtn.textContent = `Filter: ${this.packetFilter.toUpperCase()}`;
-        this.lastPacketKey = "";
-      });
-      const pauseBtn = root.querySelector("#th-pkt-pause");
-      pauseBtn?.addEventListener("click", () => {
-        this.state.packetLogPaused = !this.state.packetLogPaused;
-        pauseBtn.textContent = this.state.packetLogPaused ? "Resume" : "Pause";
-      });
-      root.querySelector("#th-pkt-clear")?.addEventListener("click", () => {
-        this.state.packetLog = [];
-        this.api.debugger.clear();
-        this.lastPacketKey = "";
-        const logEl = this.$("#th-pkt-log");
-        if (logEl) logEl.textContent = "Log cleared.";
-      });
-      root.querySelector("#th-chat-clear")?.addEventListener("click", () => {
-        this.state.chatLog = [];
-        this.lastChatKey = "";
-        const chatEl = this.$("#th-chat-log");
-        if (chatEl) chatEl.textContent = "Chat log cleared.";
-      });
-      root.querySelector("#th-chat-copy")?.addEventListener("click", async () => {
-        if (this.state.chatLog.length === 0) {
-          this.notify("warning", "Chat Log", "No messages to copy yet.", 1800);
-          return;
-        }
-        const lines = this.state.chatLog.map((m) => `[${new Date(m.time).toLocaleTimeString()}] ${m.senderName}: ${m.text}`).join("\n");
-        try {
-          await navigator.clipboard.writeText(lines);
-          this.notify("info", "Chat Log", `Copied ${this.state.chatLog.length} messages.`, 2e3);
-        } catch {
-          this.notify("warning", "Clipboard Blocked", "Could not copy chat log.", 2200);
-        }
-      });
-      root.querySelector("#th-pkt-export")?.addEventListener("click", () => {
-        const json = this.api.debugger.exportJSON();
-        const blob = new Blob([json], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "thalor-packet-dump.json";
-        a.click();
-        URL.revokeObjectURL(url);
-        this.notify("info", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
-      });
-      const readBugInput = () => ({
-        title: root.querySelector("#th-bug-title")?.value || "",
-        category: root.querySelector("#th-bug-category")?.value || "Other",
-        description: root.querySelector("#th-bug-desc")?.value || "",
-        includeDiagnostics: Boolean(root.querySelector("#th-bug-diag")?.checked),
-        state: this.state,
-        settings: this.getSettings()
-      });
-      root.querySelector("#th-bug-github-btn")?.addEventListener("click", () => {
-        const url = buildGitHubIssueUrl(readBugInput());
-        window.open(url, "_blank", "noopener,noreferrer");
-        this.notify("info", "Bug Report", "Opened pre-filled GitHub issue in a new tab.", 2500);
-      });
-      root.querySelector("#th-bug-copy-btn")?.addEventListener("click", async () => {
-        const md = buildBugReportMarkdown(readBugInput());
-        try {
-          await navigator.clipboard.writeText(md);
-          this.notify("info", "Copied", "Bug report Markdown copied to clipboard.", 2200);
-        } catch {
-          this.notify("warning", "Clipboard Blocked", "Copy failed \u2014 use Open GitHub Issue instead.", 2600);
-        }
-      });
-      root.querySelector("#th-selftest-btn")?.addEventListener("click", () => this.runSelfTest());
-      root.querySelector("#th-export-btn")?.addEventListener("click", () => {
-        const blob = new Blob([JSON.stringify(this.getSettings(), null, 2)], { type: "application/json" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = "thalor-settings.json";
-        a.click();
-        URL.revokeObjectURL(url);
-        this.notify("info", "Exported", "Saved thalor-settings.json", 2200);
-      });
-      const fileInput = root.querySelector("#th-import-file");
-      root.querySelector("#th-import-btn")?.addEventListener("click", () => fileInput?.click());
-      fileInput?.addEventListener("change", (e) => {
-        const file = e.target.files?.[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = () => {
-          try {
-            const imported = JSON.parse(String(reader.result));
-            const merged = sanitizeSettings(
-              deepMerge(
-                cloneSettings(DEFAULT_SETTINGS),
-                imported
-              )
-            );
-            this.replaceSettings(merged);
-            this.persistSettings();
-            this.applyTheme();
-            this.multibox.syncChannel();
-            this.syncAllUi();
-            this.notify("info", "Imported", "Settings profile loaded!", 2500);
-          } catch {
-            this.notify("error", "Import Failed", "Invalid JSON settings file.", 3e3);
-          }
-        };
-        reader.readAsText(file);
-        fileInput.value = "";
-      });
-      root.querySelector("#th-reset-btn")?.addEventListener("click", () => {
-        this.replaceSettings(this.resetAllSettings());
-        this.applyTheme();
-        this.multibox.syncChannel();
-        this.syncAllUi();
-        this.notify("warning", "Settings Reset", "Restored all Thalor defaults.", 2500);
-      });
+    /** Feed raw mousedown; returns true when a keybind capture consumed it. */
+    handleCaptureMouse(button2, path) {
+      return this.keys.handleMouse(button2, path);
     }
     syncAllUi() {
-      if (!this.menuRoot) return;
-      const root = this.menuRoot;
-      const settings = this.getSettings();
-      this.host?.classList.toggle("perf-mode", !!settings.visuals.performanceMode);
-      root.querySelector("#thalor-menu")?.classList.toggle("transparent", !!settings.visuals.menuTransparency);
-      root.querySelector("#th-quick-legit")?.classList.toggle("on", !!settings.combat.legitMode);
-      root.querySelector("#th-quick-perf")?.classList.toggle("on", !!settings.visuals.performanceMode);
-      root.querySelectorAll("input[data-setting]").forEach((input) => {
-        input.checked = Boolean(getByPath(settings, input.dataset.setting));
-      });
-      root.querySelectorAll("select[data-select]").forEach((sel) => {
-        sel.value = String(getByPath(settings, sel.dataset.select) ?? "");
-      });
-      root.querySelectorAll("input[data-range]").forEach((input) => {
-        const val = getByPath(settings, input.dataset.range);
-        input.value = String(val ?? "");
-        const lbl = root.querySelector(`[data-range-val="${input.dataset.range}"]`);
-        if (lbl) lbl.textContent = String(val ?? "");
-      });
-      root.querySelectorAll("input[data-color]").forEach((input) => {
-        input.value = String(getByPath(settings, input.dataset.color) ?? "#ffffff");
-      });
-      root.querySelectorAll("input[data-text]").forEach((input) => {
-        input.value = String(getByPath(settings, input.dataset.text) ?? "");
-      });
-      root.querySelectorAll("input[data-autochat]").forEach((input) => {
-        input.value = settings.misc.autoChatMessages[Number(input.dataset.autochat)] || "";
-      });
-      root.querySelectorAll(".th-keybtn").forEach((btn) => {
-        btn.textContent = formatKey(settings.keybinds[btn.dataset.keybind] || "");
-      });
-      this.nightOverlay?.classList.toggle("active", !!settings.visuals.nightMode);
-      if (this.statusHud) {
-        this.statusHud.style.display = settings.visuals.statusHud ? "block" : "none";
-      }
-      if (this.keystrokesHud) {
-        this.keystrokesHud.style.display = settings.visuals.keystrokesHud ? "flex" : "none";
-      }
-      if (this.hudRefs?.coords) {
-        this.hudRefs.coords.style.display = settings.visuals.coordsHud ? "block" : "none";
-      }
-      if (this.hudRefs?.arrList && this.hudRefs?.arrDiv) {
-        const showArr = settings.visuals.arrayList && !settings.combat.legitMode;
-        this.hudRefs.arrList.style.display = showArr ? "flex" : "none";
-        this.hudRefs.arrDiv.style.display = showArr ? "block" : "none";
-      }
-      const chatWrap = document.getElementById("chat-wrapper");
-      if (chatWrap) {
-        chatWrap.style.visibility = settings.misc.hideGameChat ? "hidden" : "";
-      }
+      if (!this.host) return;
+      const s = this.settings;
+      this.host.classList.toggle("perf-mode", s.visuals.performanceMode);
+      this.menu?.syncAll();
+      this.hud?.layout();
+      this.atmosphere.sync();
     }
-    updateDynamicHud() {
-      const refs = this.hudRefs;
-      if (!refs) return;
-      const settings = this.getSettings();
-      const cps = pruneTimestamps(this.state.stats.cpsTimestamps);
-      const pps = pruneTimestamps(this.state.stats.ppsTimestamps);
-      if (refs.fps) {
-        refs.fps.textContent = `FPS: ${this.state.stats.fps}`;
-        refs.fps.style.color = this.state.stats.fps >= 50 ? "#4ade80" : this.state.stats.fps >= 30 ? "#f59e0b" : "#ef4444";
-      }
-      if (refs.ping) {
-        refs.ping.textContent = `Ping: ${this.state.stats.ping}ms`;
-        refs.ping.style.color = this.state.stats.ping < 60 ? "#4ade80" : this.state.stats.ping < 130 ? "#f59e0b" : "#ef4444";
-      }
-      if (refs.cps) refs.cps.textContent = `CPS: ${cps}`;
-      if (refs.pps) refs.pps.textContent = `PPS: ${pps}`;
-      if (refs.kills) refs.kills.textContent = `Kills: ${this.state.player.kills}`;
-      if (refs.hatCur) refs.hatCur.textContent = `Hat: ${HAT_NAMES[this.state.player.currentHat] || "None"}`;
-      if (settings.visuals.coordsHud && refs.coords) {
-        if (!this.state.player.alive) {
-          refs.coords.textContent = "spawn to track coords";
-        } else {
-          const biome = getBiomeName(this.state.player.y);
-          const zoomStr = settings.visuals.smoothZoom ? ` \u2022 ${Math.round(this.state.zoom.current * 100)}%` : "";
-          refs.coords.textContent = settings.misc.streamerMode ? `biome: ${biome}${zoomStr}` : `x: ${Math.round(this.state.player.x)}  y: ${Math.round(this.state.player.y)} \u2022 ${biome}${zoomStr}`;
-        }
-      }
-      if (refs.mode) {
-        if (settings.multibox.enabled) {
-          refs.mode.textContent = `MB:${settings.multibox.role.toUpperCase()}`;
-          refs.mode.style.color = "#fcd34d";
-        } else {
-          refs.mode.textContent = settings.combat.legitMode ? "LEGIT" : "RAGE";
-          refs.mode.style.color = settings.combat.legitMode ? "#4ade80" : "var(--th-accent-hi)";
-        }
-      }
-      if (refs.cdBar && refs.cdTxt) {
-        const prog = this.protocol.hatCooldownProgress();
-        refs.cdBar.style.width = `${Math.round(prog * 100)}%`;
-        refs.cdTxt.textContent = prog >= 1 ? "READY" : `${((1 - prog) * (HAT_COOLDOWN_MS / 1e3)).toFixed(1)}s`;
-        refs.cdTxt.style.color = prog >= 1 ? "#4ade80" : "#f59e0b";
-      }
-      if (settings.visuals.keystrokesHud) {
-        refs.ksW?.classList.toggle("active", this.state.keysDown.w);
-        refs.ksA?.classList.toggle("active", this.state.keysDown.a);
-        refs.ksS?.classList.toggle("active", this.state.keysDown.s);
-        refs.ksD?.classList.toggle("active", this.state.keysDown.d);
-        refs.ksLmb?.classList.toggle("active", this.state.keysDown.lmb);
-        refs.ksRmb?.classList.toggle("active", this.state.keysDown.rmb);
-      }
-      if (refs.arrList && settings.visuals.arrayList && !settings.combat.legitMode) {
-        const active = [];
-        if (settings.combat.autoHeal) active.push("Auto Heal");
-        if (settings.combat.antiSync) active.push("Anti-Sync");
-        if (settings.combat.autoBreakTrap) active.push("Auto Break Trap");
-        if (settings.combat.autoPlacer) active.push("Auto Placer");
-        if (settings.combat.autoReplacer) active.push("Auto Replacer");
-        if (settings.combat.autoTurret) active.push("Auto Turret");
-        if (settings.combat.antiBoost) active.push("Anti-Boost");
-        if (settings.combat.musketSync) active.push("Musket Sync");
-        if (settings.combat.naginataSync) active.push("Naginata Sync");
-        if (settings.combat.autoJungle) active.push("Auto Jungle");
-        if (settings.combat.autoBoostChase) active.push("Auto Boost");
-        if (settings.combat.autoScuba) active.push("Auto Scuba");
-        if (settings.combat.autoImmunity) active.push("Auto Immunity");
-        if (settings.combat.bullspam) active.push("Bullspam");
-        if (settings.combat.aimbot) active.push("Aimbot");
-        if (settings.multibox.enabled) active.push("Multibox (BETA)");
-        if (settings.visuals.nightMode) active.push("Night Mode");
-        const key = active.join("|");
-        if (key !== this.lastArrayKey) {
-          this.lastArrayKey = key;
-          refs.arrList.innerHTML = active.length > 0 ? active.map((name) => `<span class="th-mod-on">&bull; ${name}</span>`).join("") : `<span class="th-mod-off">No active modules</span>`;
-        }
-      }
-      if (this.targetHud) {
-        const enemy = this.state.nearestEnemy;
-        const dist = enemy ? Math.hypot(enemy.x - this.state.player.x, enemy.y - this.state.player.y) : Infinity;
-        if (settings.visuals.targetHud && this.state.player.alive && enemy && dist <= 420) {
-          this.targetHud.classList.add("visible");
-          const hp = Math.max(0, Math.min(100, Math.round(enemy.health || 0)));
-          if (refs.tName) refs.tName.textContent = settings.misc.streamerMode ? "Enemy" : enemy.name || `Enemy #${enemy.id}`;
-          const trappedEnemy = isEnemyInAllyTrap(this.state, enemy);
-          const myHp = Math.round(this.state.player.health || 0);
-          const tied = myHp === hp;
-          const winning = myHp > hp;
-          if (refs.tStatus) {
-            refs.tStatus.textContent = trappedEnemy ? "TRAPPED" : tied ? "Tie" : winning ? "Winning" : "Losing";
-            refs.tStatus.style.color = trappedEnemy || tied ? "#fbbf24" : winning ? "#4ade80" : "#ef4444";
-          }
-          if (refs.tHp) refs.tHp.style.width = `${hp}%`;
-          if (refs.tDist) refs.tDist.textContent = `Dist: ${Math.round(dist)} \u2022 ${WEAPON_NAMES[enemy.weapon] || "Unknown"}`;
-          if (refs.tHat) refs.tHat.textContent = `Hat: ${HAT_NAMES[enemy.hat] || "None"}`;
-          if (refs.tHpVal) refs.tHpVal.textContent = `${hp} HP`;
-        } else {
-          this.targetHud.classList.remove("visible");
-        }
-      }
-      if (this.state.menuOpen) {
-        if (refs.headerWs) {
-          const connected = this.protocol.isConnected();
-          refs.headerWs.textContent = connected ? "WS: CONNECTED" : "WS: WAITING";
-          refs.headerWs.style.color = connected ? "#4ade80" : "#f59e0b";
-        }
-        const snap = this.api.stats.getSnapshot();
-        if (refs.headerKd) {
-          refs.headerKd.textContent = `K/D ${snap.kdRatio} \u2022 Streak ${snap.currentStreak}`;
-        }
-        const setM = (sel, val) => {
-          const el = this.$(sel);
-          if (el) el.textContent = val;
-        };
-        setM("#th-st-kd", `${snap.kills} / ${snap.deaths}`);
-        setM("#th-st-ratio", snap.kdRatio.toFixed(2));
-        setM("#th-st-streak", `${snap.currentStreak} / ${snap.bestStreak}`);
-        setM("#th-st-alltime", String(snap.allTimeKills));
-        setM("#th-mb-role", settings.multibox.enabled ? settings.multibox.role.toUpperCase() : "OFF");
-        setM("#th-mb-peers", String(this.multibox.getPeers().length));
-        setM("#th-dbg-pos", `#${this.state.player.id} (${Math.round(this.state.player.x)}, ${Math.round(this.state.player.y)})`);
-        setM("#th-dbg-wep", `${WEAPON_NAMES[this.state.player.weapon] || this.state.player.weapon} (id=${this.state.player.weapon})`);
-        const pName = WEAPON_NAMES[this.state.itemBar.primary] || String(this.state.itemBar.primary);
-        const sName = this.state.itemBar.secondary === -1 ? "None" : WEAPON_NAMES[this.state.itemBar.secondary] || String(this.state.itemBar.secondary);
-        setM("#th-dbg-bar", `${pName} / ${sName}`);
-        setM("#th-dbg-ents", `${this.state.entities.size} total / ${this.state.enemiesList.length} enemies`);
-        const ne = this.state.nearestEnemy;
-        setM("#th-dbg-vel", ne ? `(${ne.vx.toFixed(1)}, ${ne.vy.toFixed(1)})` : "None");
-        const dbgStats = this.api.debugger.getStats();
-        setM("#th-dbg-pkts", `${dbgStats.totalIn} in / ${dbgStats.totalOut} out`);
-        const logEl = this.$("#th-pkt-log");
-        if (logEl) {
-          const filtered = this.packetFilter === "all" ? this.state.packetLog : this.state.packetLog.filter((p) => p.direction === this.packetFilter);
-          const last = filtered[filtered.length - 1];
-          const pktKey = `${this.packetFilter}:${filtered.length}:${last?.time ?? 0}`;
-          if (filtered.length > 0 && pktKey !== this.lastPacketKey) {
-            this.lastPacketKey = pktKey;
-            logEl.innerHTML = filtered.slice(-30).reverse().map(
-              (p) => `<div><span class="${p.direction === "in" ? "th-pkt-in" : "th-pkt-out"}">[${p.direction.toUpperCase()}]</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span style="color:#64748b">${escapeHtml(formatHexPreview(p.raw))}</span></div>`
-            ).join("");
-          }
-        }
-        const chatEl = this.$("#th-chat-log");
-        if (chatEl && this.state.chatLog.length > 0) {
-          const lastMsg = this.state.chatLog[this.state.chatLog.length - 1];
-          const chatKey = `${this.state.chatLog.length}:${lastMsg.time}`;
-          if (chatKey !== this.lastChatKey) {
-            this.lastChatKey = chatKey;
-            chatEl.innerHTML = this.state.chatLog.slice(-50).reverse().map((m) => {
-              const t = new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-              const nameColor = m.isSelf ? "#4ade80" : "var(--th-accent-hi)";
-              return `<div><span style="color:#64748b">[${escapeHtml(t)}]</span> <b style="color:${nameColor}">${escapeHtml(m.senderName)}:</b> ${escapeHtml(m.text)}</div>`;
-            }).join("");
-          }
-        }
-      }
-    }
-    applyCleanUi() {
-      if (!this.getSettings().visuals.cleanUi) return;
-      setTimeout(() => {
-        const clutterIds = [
-          "da-left",
-          "da-right",
-          "lostworld-io_300x250_2",
-          "lostworld-io_970x250",
-          "game-bottom-content",
-          "alsoTryImg",
-          "cross-promo",
-          "google_play",
-          "policy"
-        ];
-        for (const id of clutterIds) {
-          const el = document.getElementById(id);
-          if (el) el.style.display = "none";
-        }
-      }, 600);
+    tick() {
+      this.hud?.update();
+      this.menu?.update();
     }
   };
 
@@ -8467,8 +10442,8 @@ _(truncated)_` : rawBody;
           error: `HTTP ${res.status}`
         };
       }
-      const text = await res.text();
-      const remoteVersion = parseUserscriptVersion(text.slice(0, 1500));
+      const text2 = await res.text();
+      const remoteVersion = parseUserscriptVersion(text2.slice(0, 1500));
       if (!remoteVersion) {
         return {
           checkedAt,
@@ -8526,6 +10501,7 @@ _(truncated)_` : rawBody;
     if (settings.debug.logPackets) {
       api.debugger.start();
     }
+    const profiles = new ProfileStore(api.storage);
     let ui;
     let combat;
     const notify = (type, title, desc, ms) => {
@@ -8546,7 +10522,7 @@ _(truncated)_` : rawBody;
       onAttack: (angle, active) => multibox.broadcastAttack(angle, active),
       onPlace: (itemType, angle) => multibox.broadcastPlace(itemType, angle),
       onHat: (hatId) => multibox.broadcastHat(hatId),
-      onChat: (text) => multibox.broadcastChat(text)
+      onChat: (text2) => multibox.broadcastChat(text2)
     });
     combat = new CombatEngine({ state, getSettings, protocol, notify });
     const overlay = new ThalorOverlay(state, getSettings);
@@ -8562,6 +10538,7 @@ _(truncated)_` : rawBody;
       resetAllSettings: () => resetSettings(api.storage),
       protocol,
       multibox,
+      profiles,
       onCheckUpdate: runUpdateCheck
     });
     let slaveFollowAccum = 0;
@@ -8648,21 +10625,20 @@ _(truncated)_` : rawBody;
       ui.openTab("bugs");
     };
     const runProfileCmd = (raw) => {
-      const slot = Number(raw);
-      if (slot !== 1 && slot !== 2 && slot !== 3) {
-        notify("warning", "Profile", "Usage: //profile 1 | 2 | 3", 2500);
+      const list = profiles.list();
+      const arg = (raw ?? "").trim();
+      if (!arg) {
+        notify("warning", "Profile", list.length ? `Usage: //profile <name | 1-${list.length}>` : "No profiles yet. Create one in Menu > Profiles.", 3e3);
         return;
       }
-      const loaded = loadProfile(api.storage, slot);
-      if (!loaded) {
-        notify("warning", "Profile Empty", `No config saved in Slot ${slot}.`, 2500);
+      const idx = Number(arg);
+      const target = Number.isInteger(idx) && idx >= 1 && idx <= list.length ? list[idx - 1] : profiles.findByName(arg);
+      if (!target) {
+        notify("warning", "Profile", `No profile "${arg}".`, 2500);
         return;
       }
-      settings = loaded;
-      persist();
-      ui.applyTheme();
-      ui.syncAllUi();
-      notify("info", "Profile Loaded", `Switched to config Slot ${slot}.`, 2200);
+      ui.applySettings(profiles.load(target.id, settings));
+      notify("info", "Profile Loaded", `Switched to "${target.name}".`, 2200);
     };
     const runStatusCmd = () => {
       const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
@@ -8679,7 +10655,7 @@ _(truncated)_` : rawBody;
     api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
     api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
     api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
-    api.commands.register({ name: "profile", permission: "self", description: "Load config profile 1-3", handler: ([a]) => runProfileCmd(a) });
+    api.commands.register({ name: "profile", permission: "self", description: "Load a profile by name or number", handler: ([a]) => runProfileCmd(a) });
     api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
     api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
     const dispatchThalorCommand = (rawText) => {
@@ -8749,9 +10725,9 @@ _(truncated)_` : rawBody;
     };
     const triggerBindDown = (code, isRepeat) => {
       state.flags.lastInputTime = Date.now();
-      const kb = settings.keybinds;
-      if (code === kb.toggleMenu && !isRepeat) {
-        ui.toggleMenu();
+      const kb2 = settings.keybinds;
+      if (code === kb2.toggleMenu && !isRepeat) {
+        ui.handleToggleMenuKey();
         return true;
       }
       if (state.menuOpen || isTyping()) return false;
@@ -8762,52 +10738,52 @@ _(truncated)_` : rawBody;
           return true;
         }
       }
-      if (code === kb.primary) {
+      if (code === kb2.primary) {
         state.mainWeapon = ItemType.PRIMARY;
         protocol.selectSlot(ItemType.PRIMARY, true);
         return false;
       }
-      if (code === kb.secondary && hasSecondaryWeapon(state)) {
+      if (code === kb2.secondary && hasSecondaryWeapon(state)) {
         state.mainWeapon = ItemType.SECONDARY;
         protocol.selectSlot(ItemType.SECONDARY, true);
         return false;
       }
       let handled = false;
-      if (code === kb.spike) {
+      if (code === kb2.spike) {
         combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval());
         handled = true;
       }
-      if (code === kb.trap) {
+      if (code === kb2.trap) {
         combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval());
         handled = true;
       }
-      if (code === kb.windmill) {
+      if (code === kb2.windmill) {
         combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval());
         handled = true;
       }
-      if (code === kb.wall) {
+      if (code === kb2.wall) {
         combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval());
         handled = true;
       }
-      if (code === kb.platform) {
+      if (code === kb2.platform) {
         combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80);
         handled = true;
       }
-      if (code === kb.turret) {
+      if (code === kb2.turret) {
         combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120);
         handled = true;
       }
-      if (code === kb.spawn) {
+      if (code === kb2.spawn) {
         combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150);
         handled = true;
       }
-      if (code === kb.heal) {
+      if (code === kb2.heal) {
         combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 75);
         handled = true;
       }
       if (handled) return true;
       if (isRepeat) return false;
-      if (code === kb.fastBreak && !state.flags.fastBreaking) {
+      if (code === kb2.fastBreak && !state.flags.fastBreaking) {
         state.flags.fastBreaking = true;
         protocol.equipHat(Hats.DEMOLIST, true, false);
         const breakSlot = state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
@@ -8815,33 +10791,33 @@ _(truncated)_` : rawBody;
         protocol.attack(state.mouse.angle);
         return true;
       }
-      if (code === kb.spikeInsta) {
+      if (code === kb2.spikeInsta) {
         combat.executeSpikeInsta();
         return true;
       }
-      if (code === kb.spikeCircle) {
+      if (code === kb2.spikeCircle) {
         combat.executeSpikeCircle();
         return true;
       }
-      if (code === kb.autoAttack) {
+      if (code === kb2.autoAttack) {
         state.flags.autoAttackOn = !state.flags.autoAttackOn;
         protocol.autoAttack(state.flags.autoAttackOn);
         return true;
       }
       const hatMap = [
-        [kb.hatUnequip, Hats.UNEQUIP],
-        [kb.hatBush, Hats.BUSH],
-        [kb.hatBerserker, Hats.BERSERKER],
-        [kb.hatJungle, Hats.JUNGLE],
-        [kb.hatCrystal, Hats.CRYSTAL],
-        [kb.hatSpike, Hats.SPIKE_GEAR],
-        [kb.hatImmunity, Hats.IMMUNITY],
-        [kb.hatBoost, Hats.BOOST],
-        [kb.hatApple, Hats.APPLE],
-        [kb.hatScuba, Hats.SCUBA],
-        [kb.hatHood, Hats.HOOD],
-        [kb.hatDemolist, Hats.DEMOLIST],
-        [kb.hatPumpkin, Hats.PUMPKIN]
+        [kb2.hatUnequip, Hats.UNEQUIP],
+        [kb2.hatBush, Hats.BUSH],
+        [kb2.hatBerserker, Hats.BERSERKER],
+        [kb2.hatJungle, Hats.JUNGLE],
+        [kb2.hatCrystal, Hats.CRYSTAL],
+        [kb2.hatSpike, Hats.SPIKE_GEAR],
+        [kb2.hatImmunity, Hats.IMMUNITY],
+        [kb2.hatBoost, Hats.BOOST],
+        [kb2.hatApple, Hats.APPLE],
+        [kb2.hatScuba, Hats.SCUBA],
+        [kb2.hatHood, Hats.HOOD],
+        [kb2.hatDemolist, Hats.DEMOLIST],
+        [kb2.hatPumpkin, Hats.PUMPKIN]
       ];
       for (const [bind, hatId] of hatMap) {
         if (bind && code === bind) {
@@ -8856,37 +10832,37 @@ _(truncated)_` : rawBody;
       if (code === "Space") {
         bullspamRelease("space");
       }
-      const kb = settings.keybinds;
+      const kb2 = settings.keybinds;
       let placedMacro = false;
-      if (code === kb.spike) {
+      if (code === kb2.spike) {
         combat.stopMacro("spike");
         placedMacro = true;
       }
-      if (code === kb.trap) {
+      if (code === kb2.trap) {
         combat.stopMacro("trap");
         placedMacro = true;
       }
-      if (code === kb.windmill) {
+      if (code === kb2.windmill) {
         combat.stopMacro("windmill");
         placedMacro = true;
       }
-      if (code === kb.wall) {
+      if (code === kb2.wall) {
         combat.stopMacro("wall");
         placedMacro = true;
       }
-      if (code === kb.platform) {
+      if (code === kb2.platform) {
         combat.stopMacro("platform");
         placedMacro = true;
       }
-      if (code === kb.turret) {
+      if (code === kb2.turret) {
         combat.stopMacro("turret");
         placedMacro = true;
       }
-      if (code === kb.spawn) {
+      if (code === kb2.spawn) {
         combat.stopMacro("spawn");
         placedMacro = true;
       }
-      if (code === kb.heal) {
+      if (code === kb2.heal) {
         combat.stopMacro("heal");
         placedMacro = true;
       }
@@ -8894,7 +10870,7 @@ _(truncated)_` : rawBody;
         protocol.restoreWeapon(true);
         protocol.sendAngle(state.mouse.angle);
       }
-      if (code === kb.fastBreak && state.flags.fastBreaking) {
+      if (code === kb2.fastBreak && state.flags.fastBreaking) {
         state.flags.fastBreaking = false;
         protocol.stopAttack();
         protocol.restoreWeapon(true);
@@ -8951,16 +10927,10 @@ _(truncated)_` : rawBody;
         if (e.code === "KeyA") state.keysDown.a = true;
         if (e.code === "KeyS") state.keysDown.s = true;
         if (e.code === "KeyD") state.keysDown.d = true;
-        if (ui.rebindingButton) {
+        if (ui.isCapturingKey) {
           e.preventDefault();
           e.stopPropagation();
-          const keyName = ui.rebindingButton.dataset.keybind;
-          const newCode = e.code === "Backspace" ? "" : e.code;
-          settings.keybinds[keyName] = newCode;
-          persist();
-          ui.rebindingButton.classList.remove("listening");
-          ui.rebindingButton.textContent = formatKey(newCode);
-          ui.rebindingButton = null;
+          ui.handleCaptureKey(e.code);
           return;
         }
         if (triggerBindDown(e.code, e.repeat)) {
@@ -8977,18 +10947,11 @@ _(truncated)_` : rawBody;
       window.addEventListener("mousedown", (e) => {
         if (e.button === 0) state.keysDown.lmb = true;
         if (e.button === 2) state.keysDown.rmb = true;
-        if (ui.rebindingButton) {
-          const path = e.composedPath ? e.composedPath() : [];
-          if (e.button === 0 && path.includes(ui.rebindingButton)) return;
-          e.preventDefault();
-          e.stopPropagation();
-          const keyName = ui.rebindingButton.dataset.keybind;
-          const newCode = `Mouse${e.button}`;
-          settings.keybinds[keyName] = newCode;
-          persist();
-          ui.rebindingButton.classList.remove("listening");
-          ui.rebindingButton.textContent = formatKey(newCode);
-          ui.rebindingButton = null;
+        if (ui.isCapturingKey) {
+          if (ui.handleCaptureMouse(e.button, e.composedPath ? e.composedPath() : [])) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
           return;
         }
         if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {

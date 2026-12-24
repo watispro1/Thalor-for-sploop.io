@@ -1,8 +1,9 @@
 import { OverlayRenderer } from "sploop.io-api";
-import { RawEntityType, THEMES } from "./constants.js";
+import { RawEntityType } from "./constants.js";
 import { predictTargetPosition } from "./combat.js";
-import { isAlly, isEnemyInAllyTrap, type ThalorState } from "./protocol.js";
-import type { ThalorSettings } from "./settings.js";
+import { isAlly, type ThalorState } from "./protocol.js";
+import type { ThalorSettings } from "./settings/index.js";
+import { getTheme } from "./ui/theme.js";
 
 const SPIKE_IMAGE_PATTERNS = ["hard_spike.png", "spike.png", "wood_spike.png"];
 
@@ -146,7 +147,7 @@ export class ThalorOverlay {
     const cy = h / 2;
     this.state.hslHue = (this.state.hslHue + 1.5) % 360;
     const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
-    const theme = THEMES[settings.visuals.theme] || THEMES.violet!;
+    const theme = getTheme(settings.visuals.theme);
 
     // Dynamic Low-HP + Hit Damage Vignette
     if (settings.visuals.damageVignette && this.state.player.alive) {
@@ -212,13 +213,13 @@ export class ThalorOverlay {
     // Subtle TRAPPED status pill while Trap Escape owns control
     if (this.state.flags.breakingTrap && this.state.player.alive) {
       this.ctx.save();
-      this.ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+      this.ctx.font = "800 11px Inter, system-ui, -apple-system, sans-serif";
       const label = "BREAKING TRAP";
       const tw = this.ctx.measureText(label).width;
       const bx = cx - tw / 2 - 12;
       const by = cy - 92;
-      this.ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-      this.ctx.strokeStyle = "rgba(245, 158, 11, 0.9)";
+      this.ctx.fillStyle = "rgba(12, 12, 20, 0.86)";
+      this.ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
       this.ctx.lineWidth = 1.5;
       this.ctx.beginPath();
       this.ctx.roundRect(bx, by, tw + 24, 24, 12);
@@ -346,7 +347,7 @@ export class ThalorOverlay {
     if (settings.visuals.radar) {
       const size = Math.max(96, Math.min(200, Number(settings.visuals.radarSize) || 132));
       const range = Math.max(500, Math.min(2500, Number(settings.visuals.radarRange) || 1100));
-      this.renderRadar(this.ctx, w, h, size, range, theme.accent, theme.hi);
+      this.renderRadar(this.ctx, w, h, size, range, theme.accent, theme.hi, settings.visuals.performanceMode);
     }
   }
 
@@ -358,6 +359,7 @@ export class ThalorOverlay {
     range: number,
     accent: string,
     hi: string,
+    performanceMode = false,
   ): void {
     const pad = 16;
     const rx = screenW - size - pad;
@@ -367,13 +369,22 @@ export class ThalorOverlay {
     const radius = size / 2;
 
     ctx.save();
-    ctx.fillStyle = "rgba(15, 15, 24, 0.82)";
-    ctx.strokeStyle = accent;
-    ctx.lineWidth = 1.5;
+    // Panel: same dark glass + accent border as the DOM HUD panels.
+    const bg = ctx.createRadialGradient(centerX, centerY, radius * 0.1, centerX, centerY, radius);
+    bg.addColorStop(0, "rgba(22, 22, 34, 0.86)");
+    bg.addColorStop(1, "rgba(12, 12, 20, 0.86)");
+    ctx.fillStyle = bg;
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
     ctx.fill();
+    if (!performanceMode) {
+      ctx.shadowColor = accent;
+      ctx.shadowBlur = 10;
+    }
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
+    ctx.shadowBlur = 0;
 
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1;
@@ -424,6 +435,24 @@ export class ThalorOverlay {
     ctx.beginPath();
     ctx.arc(centerX, centerY, 3, 0, Math.PI * 2);
     ctx.fill();
+
+    // Range label pill under the radar
+    ctx.font = "800 9px Inter, system-ui, sans-serif";
+    const label = `${Math.round(range)}u`;
+    const tw = ctx.measureText(label).width;
+    const lx = centerX - tw / 2 - 6;
+    const ly = ry + size - 7;
+    ctx.fillStyle = "rgba(12, 12, 20, 0.9)";
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(lx, ly, tw + 12, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = hi;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, centerX, ly + 7.5);
     ctx.restore();
   }
 }

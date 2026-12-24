@@ -2,7 +2,7 @@ import { GameMath, Vec2 } from "sploop.io-api";
 import { Hats, ItemType, RawEntityType } from "./constants.js";
 import type { SploopProtocolAdapter, ThalorState, TrackedEntity } from "./protocol.js";
 import { hasSecondaryWeapon, isAlly, isEnemyInAllyTrap } from "./protocol.js";
-import type { ThalorSettings } from "./settings.js";
+import type { ThalorSettings } from "./settings/index.js";
 
 export function isInRiver(y: number): boolean {
   // Exact Sploop.io river Y-band (matches Dsync Client)
