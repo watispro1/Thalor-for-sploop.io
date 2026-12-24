@@ -1,4 +1,4 @@
-export const VERSION = "2.9.0";
+export const VERSION = "2.10.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.10.0",
+    date: "2026-12-24",
+    changes: [
+      "Added Lovey v0.4 AutoPlace Style selector: Dsync+ (3-Spike Kill + Lead) or Lovey v0.4 Flank (±1.5 rad Spike on trapped enemy / ±0.45 rad Trap with clearance checks)",
+      "Added Lovey v0.4 Auto Break controls: Auto Break Spike First toggle, Trap After Break toggle (places Trap or Spike on exit), and Auto Break Weapon selector (Auto Hammer/Primary, Primary Only, Secondary)",
+      "Expanded Anti-Trap Defense Ring to up to 3 flanking/behind traps per trap session with full clearance checks",
+      "Upgraded AutoReplacer: when Naginata Sync is enabled and the enemy is trapped in an ally trap, replaces broken buildings with a SPIKE",
+      "Upgraded Anti-Sync: automatically equips Crystal Gear (when hat cooldown is ready) to cut incoming burst damage",
+    ],
+  },
   {
     version: "2.9.0",
     date: "2026-12-24",

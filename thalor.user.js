@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.9.0
+// @version      2.10.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,21 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.9.0";
+  var VERSION = "2.10.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.10.0",
+      date: "2026-12-24",
+      changes: [
+        "Added Lovey v0.4 AutoPlace Style selector: Dsync+ (3-Spike Kill + Lead) or Lovey v0.4 Flank (\xB11.5 rad Spike on trapped enemy / \xB10.45 rad Trap with clearance checks)",
+        "Added Lovey v0.4 Auto Break controls: Auto Break Spike First toggle, Trap After Break toggle (places Trap or Spike on exit), and Auto Break Weapon selector (Auto Hammer/Primary, Primary Only, Secondary)",
+        "Expanded Anti-Trap Defense Ring to up to 3 flanking/behind traps per trap session with full clearance checks",
+        "Upgraded AutoReplacer: when Naginata Sync is enabled and the enemy is trapped in an ally trap, replaces broken buildings with a SPIKE",
+        "Upgraded Anti-Sync: automatically equips Crystal Gear (when hat cooldown is ready) to cut incoming burst damage"
+      ]
+    },
     {
       version: "2.9.0",
       date: "2026-12-24",
@@ -4602,7 +4613,8 @@
             this.state.flags.breakingTrap = false;
           }
           if (settings.combat.autoReplacer && !settings.combat.legitMode && !this.state.flags.breakingTrap && oldEntity && oldEntity.type !== RawEntityType.PLAYER && oldEntity.type !== RawEntityType.FIREBALL && isAlly(this.state, oldEntity) && prevNearest && Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300) {
-            const replaceItem = oldEntity.type === RawEntityType.SPIKE || oldEntity.type === RawEntityType.HARD_SPIKE || oldEntity.type === RawEntityType.WOOD_SPIKE ? ItemType.SPIKE : oldEntity.type === RawEntityType.TRAP ? ItemType.TRAP : null;
+            const enemyTrapped = isEnemyInAllyTrap(this.state, prevNearest);
+            const replaceItem = enemyTrapped && settings.combat.naginataSync ? ItemType.SPIKE : oldEntity.type === RawEntityType.SPIKE || oldEntity.type === RawEntityType.HARD_SPIKE || oldEntity.type === RawEntityType.WOOD_SPIKE ? ItemType.SPIKE : oldEntity.type === RawEntityType.TRAP ? ItemType.TRAP : null;
             if (replaceItem !== null) {
               const replaceDist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
               if (replaceDist <= 155) {
@@ -4773,7 +4785,7 @@
     static TRAP_EXIT_DIST = 95;
     static TRAP_SPIKE_DIST = 100;
     static TRAP_SWING_MS = 200;
-    static TRAP_RING_MAX = 2;
+    static TRAP_RING_MAX = 3;
     /** Distance from player center to where a placed object lands, and min clearance to other entities. */
     static PLACE_OFFSET = 85;
     static PLACE_BLOCK_DIST = 72;
@@ -5048,8 +5060,11 @@
       this.spikeTargetUntil = best ? now + 700 : 0;
       return best;
     }
-    /** Best weapon slot for breaking structures: Hammer (15) only — never Bow/Musket/Crossbow/Pearl. */
+    /** Best weapon slot for breaking structures (respects autoBreakWeapon; 'auto' uses Hammer 15 only, never Bow/Musket). */
     getBreakSlot() {
+      const pref = this.getSettings().combat.autoBreakWeapon || "auto";
+      if (pref === "primary") return ItemType.PRIMARY;
+      if (pref === "secondary" && hasSecondaryWeapon(this.state)) return ItemType.SECONDARY;
       const sec = this.state.itemBar.secondary;
       return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
     }
@@ -5065,14 +5080,15 @@
       }
       const settings = this.getSettings();
       const enemy = this.state.nearestEnemy;
-      if (!settings.combat.legitMode && settings.combat.antiTrapRing && enemy && !this.state.flags.antiTrapRingCooldown) {
+      if (!settings.combat.legitMode && settings.combat.trapAfterBreak && enemy && !this.state.flags.antiTrapRingCooldown) {
         const origin = new Vec2(this.state.player.x, this.state.player.y);
         const dist = origin.distanceTo(enemy);
         if (dist <= 220) {
           const angle = this.findFreePlacementAngle(origin, origin.angleTo(enemy), 0.9);
           if (angle !== null) {
             this.state.flags.antiTrapRingCooldown = true;
-            this.protocol.place(ItemType.TRAP, angle);
+            const placeItem = isEnemyInAllyTrap(this.state, enemy) ? ItemType.SPIKE : ItemType.TRAP;
+            this.protocol.place(placeItem, angle);
             setTimeout(() => {
               this.state.flags.antiTrapRingCooldown = false;
             }, 480);
@@ -5187,7 +5203,7 @@
         this.holdingAttack = false;
         return;
       }
-      const target = lethalSpike || trap;
+      const target = settings.combat.autoBreakSpike && lethalSpike ? lethalSpike : trap;
       const breakAngle = origin.angleTo(target);
       const needsWeapon = this.state.player.weapon !== breakId;
       if (now - this.lastTrapSwingAt >= _CombatEngine.TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
@@ -5241,6 +5257,10 @@
       if (!isLegit && settings.combat.antiSync && enemy && nearDist <= 185 && (hp <= 65 || hp <= 50 && isCrystal) && !this.state.flags.antiSyncCooldown) {
         antiSyncFired = true;
         this.state.flags.antiSyncCooldown = true;
+        if (!isCrystal && this.protocol.hatReady() && !this.isTrapped()) {
+          this.protocol.equipHat(Hats.CRYSTAL, true, false);
+          this.activeAutoHatSource = "sync";
+        }
         const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
         if (isLoveyRaw && hp <= 50) {
           this.protocol.place(ItemType.FOOD, this.state.mouse.angle);
@@ -5358,7 +5378,24 @@
       }
       if (settings.combat.autoPlacer && enemy && hp >= 60 && nearDist <= 210 && !this.state.flags.autoPlacerCooldown) {
         const enemyInMyTrap = isEnemyInAllyTrap(this.state, enemy);
-        if (enemyInMyTrap) {
+        const style = settings.combat.autoPlaceStyle || "dsync_plus";
+        if (style === "lovey_flank") {
+          const offsets = enemyInMyTrap ? [1.5, -1.5, 0] : [0.45, -0.45, 0];
+          const freeOff = offsets.find((o) => this.isPlacementFree(origin, nearAngle + o));
+          if (freeOff !== void 0) {
+            this.state.flags.autoPlacerCooldown = true;
+            this.lockAction(120);
+            if (enemyInMyTrap && this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+              this.protocol.equipHat(Hats.BERSERKER, true, false);
+              this.activeAutoHatSource = "sync";
+            }
+            this.protocol.place(enemyInMyTrap ? ItemType.SPIKE : ItemType.TRAP, nearAngle + freeOff);
+            setTimeout(() => {
+              this.state.flags.autoPlacerCooldown = false;
+            }, Math.max(90, 1e3 / settings.combat.placementCps));
+            return;
+          }
+        } else if (enemyInMyTrap) {
           const angles = this.findFreePlacementAngles(origin, nearAngle, 3, 1.4, 0.45);
           if (angles.length > 0) {
             this.state.flags.autoPlacerCooldown = true;
@@ -6141,8 +6178,12 @@
       autoHealDelay: 145,
       antiSync: true,
       autoBreakTrap: false,
+      autoBreakSpike: true,
+      trapAfterBreak: true,
+      autoBreakWeapon: "auto",
       antiTrapRing: true,
       autoPlacer: false,
+      autoPlaceStyle: "dsync_plus",
       autoReplacer: false,
       autoBreakMyObj: false,
       autoTurret: false,
@@ -7182,8 +7223,25 @@ _(truncated)_` : rawBody;
             ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}
+            ${sw("Auto Break Spike First", "combat.autoBreakSpike")}
+            ${sw("Trap After Break", "combat.trapAfterBreak")}
+            <div class="th-row" data-search="auto break weapon primary secondary hammer">
+              <span class="th-label">Auto Break Weapon</span>
+              <select class="th-select" data-select="combat.autoBreakWeapon">
+                <option value="auto">Auto (Hammer or Primary)</option>
+                <option value="primary">Primary Only</option>
+                <option value="secondary">Secondary</option>
+              </select>
+            </div>
             ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
             ${sw("Auto Placer", "combat.autoPlacer")}
+            <div class="th-row" data-search="auto place style dsync lovey flank">
+              <span class="th-label">Auto Place Style</span>
+              <select class="th-select" data-select="combat.autoPlaceStyle">
+                <option value="dsync_plus">Dsync+ (3-Spike Kill + Lead)</option>
+                <option value="lovey_flank">Lovey v0.4 (\xB11.5 Spike / \xB10.45 Trap)</option>
+              </select>
+            </div>
             ${sw("Auto Replacer", "combat.autoReplacer")}
             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
             ${sw("Auto Turret", "combat.autoTurret")}

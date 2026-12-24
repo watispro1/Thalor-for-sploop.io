@@ -1243,4 +1243,75 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.handleIncomingRaw(JSON.stringify([ServerPacket.KILLED, "Killed Bot"]));
     expect(state.flags.killFlashUntil).toBeGreaterThan(performance.now());
   });
+
+  it("v2.10.0: Lovey v0.4 flank AutoPlacer, AutoBreakWeapon selector, and Naginata-Sync Spike Replacer", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.naginataSync = true;
+    settings.combat.musketSync = false;
+    settings.combat.autoPlacer = true;
+    settings.combat.autoPlaceStyle = "lovey_flank";
+    settings.combat.autoReplacer = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.itemBar.primary = 17; // Katana
+    state.itemBar.secondary = 15; // Hammer
+
+    // 1) Lovey flank AutoPlacer: places flanking TRAP when enemy is free
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1170, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+
+    // 2) AutoBreakWeapon = "primary" forces PRIMARY (17) even when Hammer (15) is owned
+    sent.length = 0;
+    settings.combat.autoBreakWeapon = "primary";
+    state.entities.set(1800, {
+      id: 1800, sid: 99, type: RawEntityType.TRAP, x: 1008, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 17)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 15)).toBe(false);
+    state.entities.delete(1800);
+    state.flags.breakingTrap = false;
+
+    // 3) AutoReplacer with Naginata Sync replaces broken trap with SPIKE when enemy is in an ally trap
+    sent.length = 0;
+    state.entities.set(1801, {
+      id: 1801, sid: 7, type: RawEntityType.TRAP, x: 1165, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(1802, {
+      id: 1802, sid: 7, type: RawEntityType.TRAP, x: 1090, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    adapter.handleIncomingRaw(buildMoveUpdatePacket([
+      { type: RawEntityType.TRAP, sid: 7, id: 1802, x: 1090, y: 5000, flags: 2 },
+    ]));
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
+  });
 });

@@ -1016,14 +1016,17 @@ export class SploopProtocolAdapter {
           prevNearest &&
           Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300
         ) {
+          const enemyTrapped = isEnemyInAllyTrap(this.state, prevNearest);
           const replaceItem =
-            oldEntity.type === RawEntityType.SPIKE ||
-            oldEntity.type === RawEntityType.HARD_SPIKE ||
-            oldEntity.type === RawEntityType.WOOD_SPIKE
+            enemyTrapped && settings.combat.naginataSync
               ? ItemType.SPIKE
-              : oldEntity.type === RawEntityType.TRAP
-                ? ItemType.TRAP
-                : null;
+              : oldEntity.type === RawEntityType.SPIKE ||
+                  oldEntity.type === RawEntityType.HARD_SPIKE ||
+                  oldEntity.type === RawEntityType.WOOD_SPIKE
+                ? ItemType.SPIKE
+                : oldEntity.type === RawEntityType.TRAP
+                  ? ItemType.TRAP
+                  : null;
           if (replaceItem !== null) {
             const replaceDist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
             if (replaceDist <= 155) {

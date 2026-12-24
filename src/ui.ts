@@ -944,8 +944,25 @@ export class ThalorUI {
             ${sw("Anti-Clown Heal Guard", "combat.antiClownHeal")}
             ${sw("Anti-Sync / Anti-Insta", "combat.antiSync")}
             ${sw("Auto Break Trap", "combat.autoBreakTrap")}
+            ${sw("Auto Break Spike First", "combat.autoBreakSpike")}
+            ${sw("Trap After Break", "combat.trapAfterBreak")}
+            <div class="th-row" data-search="auto break weapon primary secondary hammer">
+              <span class="th-label">Auto Break Weapon</span>
+              <select class="th-select" data-select="combat.autoBreakWeapon">
+                <option value="auto">Auto (Hammer or Primary)</option>
+                <option value="primary">Primary Only</option>
+                <option value="secondary">Secondary</option>
+              </select>
+            </div>
             ${sw("Anti-Trap Defense Ring", "combat.antiTrapRing")}
             ${sw("Auto Placer", "combat.autoPlacer")}
+            <div class="th-row" data-search="auto place style dsync lovey flank">
+              <span class="th-label">Auto Place Style</span>
+              <select class="th-select" data-select="combat.autoPlaceStyle">
+                <option value="dsync_plus">Dsync+ (3-Spike Kill + Lead)</option>
+                <option value="lovey_flank">Lovey v0.4 (±1.5 Spike / ±0.45 Trap)</option>
+              </select>
+            </div>
             ${sw("Auto Replacer", "combat.autoReplacer")}
             ${sw("Auto Break My Obj", "combat.autoBreakMyObj")}
             ${sw("Auto Turret", "combat.autoTurret")}

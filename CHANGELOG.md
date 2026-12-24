@@ -4,6 +4,22 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.10.0] - 2026-12-24
+
+### Added
+- **Auto Place Style Selector (Combat tab)**: Choose between **Dsync+** (staggered 3-spike trap kill + velocity-predicted trap intercept) and **Lovey v0.4 Flank** (`±1.5 rad` flanking spikes on trapped enemies, `±0.45 rad` flanking traps otherwise, with clearance checks).
+- **Granular Auto Break Controls (Combat tab)**:
+  - **Auto Break Spike First** (`combat.autoBreakSpike`): Toggle whether lethal spikes are broken before the trap.
+  - **Trap After Break** (`combat.trapAfterBreak`): Drops a Trap (or Spike if the enemy is trapped) when breaking free.
+  - **Auto Break Weapon** (`combat.autoBreakWeapon`): `Auto (Hammer or Primary)`, `Primary Only`, or `Secondary`.
+
+### Improved
+- **Anti-Trap Defense Ring**: Increased max defensive traps per session to `3` (supporting Lovey v0.4's `-90°`, `+90°`, `+180°` flanking ring with clearance checks).
+- **Lovey v0.4 AutoReplacer**: Replaces broken ally buildings with a **SPIKE** when an enemy is trapped in your trap and **Naginata Sync** is enabled.
+- **Lovey v0.4 Anti-Sync Crystal Swap**: Equips **Crystal Gear** (if cooldown is ready and not trapped) to mitigate insta-kill bursts.
+
+---
+
 ## [2.9.0] - 2026-12-24
 
 ### Added

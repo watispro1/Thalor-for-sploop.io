@@ -4,6 +4,8 @@ import type { MultiboxRole } from "./multibox.js";
 export type PlacementMode = "standard" | "double" | "enemy";
 export type HealMode = "hybrid" | "lovey" | "safe" | "high_ping";
 export type BullspamTrigger = "space" | "lmb" | "both";
+export type AutoPlaceStyle = "dsync_plus" | "lovey_flank";
+export type AutoBreakWeapon = "auto" | "primary" | "secondary";
 export type TargetPriority = "nearest" | "lowest-hp" | "threat";
 export type PresetName = "balanced" | "rage" | "legit";
 export type UpgradePathName = "none" | "katana_musket" | "katana_hammer" | "naginata_musket" | "stick_shield";
@@ -17,8 +19,12 @@ export interface ThalorSettings {
     autoHealDelay: number;
     antiSync: boolean;
     autoBreakTrap: boolean;
+    autoBreakSpike: boolean;
+    trapAfterBreak: boolean;
+    autoBreakWeapon: AutoBreakWeapon;
     antiTrapRing: boolean;
     autoPlacer: boolean;
+    autoPlaceStyle: AutoPlaceStyle;
     autoReplacer: boolean;
     autoBreakMyObj: boolean;
     autoTurret: boolean;
@@ -154,8 +160,12 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     autoHealDelay: 145,
     antiSync: true,
     autoBreakTrap: false,
+    autoBreakSpike: true,
+    trapAfterBreak: true,
+    autoBreakWeapon: "auto",
     antiTrapRing: true,
     autoPlacer: false,
+    autoPlaceStyle: "dsync_plus",
     autoReplacer: false,
     autoBreakMyObj: false,
     autoTurret: false,

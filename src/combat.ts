@@ -74,7 +74,7 @@ export class CombatEngine {
   static readonly TRAP_EXIT_DIST = 95;
   static readonly TRAP_SPIKE_DIST = 100;
   static readonly TRAP_SWING_MS = 200;
-  static readonly TRAP_RING_MAX = 2;
+  static readonly TRAP_RING_MAX = 3;
   /** Distance from player center to where a placed object lands, and min clearance to other entities. */
   static readonly PLACE_OFFSET = 85;
   static readonly PLACE_BLOCK_DIST = 72;
@@ -442,8 +442,11 @@ export class CombatEngine {
     return best;
   }
 
-  /** Best weapon slot for breaking structures: Hammer (15) only — never Bow/Musket/Crossbow/Pearl. */
+  /** Best weapon slot for breaking structures (respects autoBreakWeapon; 'auto' uses Hammer 15 only, never Bow/Musket). */
   private getBreakSlot(): number {
+    const pref = this.getSettings().combat.autoBreakWeapon || "auto";
+    if (pref === "primary") return ItemType.PRIMARY;
+    if (pref === "secondary" && hasSecondaryWeapon(this.state)) return ItemType.SECONDARY;
     const sec = this.state.itemBar.secondary;
     return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
   }
@@ -458,12 +461,12 @@ export class CombatEngine {
       this.holdingAttack = false;
       if (!this.state.keysDown.lmb) this.protocol.stopAttack();
     }
-    // Dsync-style escape trap: drop 1 protective trap toward a close chasing enemy when breaking free
+    // Lovey v0.4 Trap After Break (T_A_B): drop a protective trap (or spike if enemy is trapped) when breaking free
     const settings = this.getSettings();
     const enemy = this.state.nearestEnemy;
     if (
       !settings.combat.legitMode &&
-      settings.combat.antiTrapRing &&
+      settings.combat.trapAfterBreak &&
       enemy &&
       !this.state.flags.antiTrapRingCooldown
     ) {
@@ -473,7 +476,8 @@ export class CombatEngine {
         const angle = this.findFreePlacementAngle(origin, origin.angleTo(enemy), 0.9);
         if (angle !== null) {
           this.state.flags.antiTrapRingCooldown = true;
-          this.protocol.place(ItemType.TRAP, angle);
+          const placeItem = isEnemyInAllyTrap(this.state, enemy) ? ItemType.SPIKE : ItemType.TRAP;
+          this.protocol.place(placeItem, angle);
           setTimeout(() => {
             this.state.flags.antiTrapRingCooldown = false;
           }, 480);
@@ -626,8 +630,8 @@ export class CombatEngine {
     }
 
     // Force-select break weapon whenever not confirmed held or when (re-)starting a swing.
-    // Re-sent every tick so the angle tracks the target and heals (which release attack) don't stop it.
-    const target = lethalSpike || trap;
+    // Respects autoBreakSpike (Lovey A_B_S): breaks lethal spike first only when enabled.
+    const target = settings.combat.autoBreakSpike && lethalSpike ? lethalSpike : trap;
     const breakAngle = origin.angleTo(target);
     const needsWeapon = this.state.player.weapon !== breakId;
     if (now - this.lastTrapSwingAt >= CombatEngine.TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
@@ -701,6 +705,11 @@ export class CombatEngine {
     ) {
       antiSyncFired = true;
       this.state.flags.antiSyncCooldown = true;
+      // Lovey v0.4 Anti-Sync: equip Crystal Gear if cooldown is ready to cut incoming burst damage
+      if (!isCrystal && this.protocol.hatReady() && !this.isTrapped()) {
+        this.protocol.equipHat(Hats.CRYSTAL, true, false);
+        this.activeAutoHatSource = "sync";
+      }
       const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
       // Tier 2 (HP <= 50): emergency burst; Tier 1 (HP 51–65): single fast heal
       if (isLoveyRaw && hp <= 50) {
@@ -881,7 +890,25 @@ export class CombatEngine {
       !this.state.flags.autoPlacerCooldown
     ) {
       const enemyInMyTrap = isEnemyInAllyTrap(this.state, enemy);
-      if (enemyInMyTrap) {
+      const style = settings.combat.autoPlaceStyle || "dsync_plus";
+      if (style === "lovey_flank") {
+        // Lovey v0.4 flanking AutoPlacer: ±1.5 rad spikes on trapped enemy, ±0.45 rad traps otherwise (clearance-checked)
+        const offsets = enemyInMyTrap ? [1.5, -1.5, 0] : [0.45, -0.45, 0];
+        const freeOff = offsets.find((o) => this.isPlacementFree(origin, nearAngle + o));
+        if (freeOff !== undefined) {
+          this.state.flags.autoPlacerCooldown = true;
+          this.lockAction(120);
+          if (enemyInMyTrap && this.protocol.hatReady() && this.state.player.hat !== Hats.BERSERKER) {
+            this.protocol.equipHat(Hats.BERSERKER, true, false);
+            this.activeAutoHatSource = "sync";
+          }
+          this.protocol.place(enemyInMyTrap ? ItemType.SPIKE : ItemType.TRAP, nearAngle + freeOff);
+          setTimeout(() => {
+            this.state.flags.autoPlacerCooldown = false;
+          }, Math.max(90, 1000 / settings.combat.placementCps));
+          return;
+        }
+      } else if (enemyInMyTrap) {
         // Dsync+ Smart Trap Kill: swap to Berserker if ready, then stagger up to 3 clean NON-overlapping spikes
         const angles = this.findFreePlacementAngles(origin, nearAngle, 3, 1.4, 0.45);
         if (angles.length > 0) {
