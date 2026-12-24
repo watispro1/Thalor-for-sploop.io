@@ -428,26 +428,46 @@ export class CombatEngine {
     if (!canAutoBreak) return; // still suppress all auto-placing while trapped
     const session = this.trapSession;
 
-    // Defensive trap toward a close enemy: max 2 per trap, ONLY if no lethal spike,
-    // HP >= 45, we've already started breaking (260ms), and there is actually room.
+    // Anti-Trap Defense Ring: max 2 traps per trap session, ONLY if no lethal spike,
+    // HP >= 45, we've already started breaking (260ms), not already covered by an ally trap,
+    // and there is actually a free spot. Returns after placing so we never double-swap in one tick.
     if (
       settings.combat.antiTrapRing &&
       !lethalSpike &&
       enemy &&
-      nearDist < 200 &&
+      nearDist < 220 &&
+      !this.state.flags.antiTrapRingCooldown &&
       session.ringPlaced < CombatEngine.TRAP_RING_MAX &&
       now - session.startedAt >= 260 &&
-      now - session.lastRingAt >= 480 &&
+      (session.lastRingAt === 0 || now - session.lastRingAt >= 500) &&
       this.state.player.health >= 45
     ) {
+      let alreadyCovered = false;
+      for (const ent of this.state.entities.values()) {
+        if (ent.type !== RawEntityType.TRAP || !isAlly(this.state, ent)) continue;
+        if (origin.distanceTo(ent) > 135) continue;
+        const diff = Math.abs(Math.atan2(Math.sin(origin.angleTo(ent) - nearAngle), Math.cos(origin.angleTo(ent) - nearAngle)));
+        if (diff < 0.7) {
+          alreadyCovered = true;
+          break;
+        }
+      }
       session.lastRingAt = now;
-      const angle = this.findFreePlacementAngle(origin, nearAngle, 0.75);
-      if (angle === null) {
-        session.ringPlaced = CombatEngine.TRAP_RING_MAX; // no room — stop trying for this trap
-      } else {
-        session.ringPlaced++;
-        this.protocol.place(ItemType.TRAP, angle);
-        this.holdingAttack = false; // place() released the attack
+      if (!alreadyCovered) {
+        const angle = this.findFreePlacementAngle(origin, nearAngle, 1.15);
+        if (angle === null) {
+          session.ringPlaced = CombatEngine.TRAP_RING_MAX; // no room — stop trying for this trap
+        } else {
+          session.ringPlaced++;
+          this.state.flags.antiTrapRingCooldown = true;
+          this.lockAction(90);
+          this.protocol.place(ItemType.TRAP, angle);
+          this.holdingAttack = false; // place() released the attack; next tick resumes breaking cleanly
+          setTimeout(() => {
+            this.state.flags.antiTrapRingCooldown = false;
+          }, 500);
+          return;
+        }
       }
     }
 

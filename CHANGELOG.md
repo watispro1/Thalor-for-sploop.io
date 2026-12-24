@@ -4,6 +4,15 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.4] - 2026-12-24
+
+### Fixed
+- **Anti-Trap Defense Ring double-swap**: Returns cleanly after placing a defensive trap instead of firing trap-break packets in the same tick, preventing weapon desyncs and dropped packets.
+- **Duplicate coverage check**: Skips placing when an ally trap already covers the enemy direction (within `135px` and `±0.7 rad`).
+- **Wider clearance search & global cooldown**: Widened placement search arc to `±1.15 rad` and wired up the `500ms` `antiTrapRingCooldown` so switching between traps never bursts.
+
+---
+
 ## [2.4.3] - 2026-12-24
 
 ### Fixed

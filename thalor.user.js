@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.3
+// @version      2.4.4
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.3";
+  var VERSION = "2.4.4";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.4",
+      date: "2026-12-24",
+      changes: [
+        "Fixed Anti-Trap Defense Ring double-swapping weapons in a single tick: it now returns cleanly after placing a defensive trap so the next tick resumes breaking without packet clashes",
+        "Anti-Trap Ring now skips placing if an ally trap already covers the enemy direction (within 135px / \xB10.7 rad), widens free-spot search to \xB11.15 rad, and enforces a 500ms global antiTrapRingCooldown"
+      ]
+    },
     {
       version: "2.4.3",
       date: "2026-12-24",
@@ -4908,15 +4916,33 @@
       }
       if (!canAutoBreak) return;
       const session = this.trapSession;
-      if (settings.combat.antiTrapRing && !lethalSpike && enemy && nearDist < 200 && session.ringPlaced < _CombatEngine.TRAP_RING_MAX && now - session.startedAt >= 260 && now - session.lastRingAt >= 480 && this.state.player.health >= 45) {
+      if (settings.combat.antiTrapRing && !lethalSpike && enemy && nearDist < 220 && !this.state.flags.antiTrapRingCooldown && session.ringPlaced < _CombatEngine.TRAP_RING_MAX && now - session.startedAt >= 260 && (session.lastRingAt === 0 || now - session.lastRingAt >= 500) && this.state.player.health >= 45) {
+        let alreadyCovered = false;
+        for (const ent of this.state.entities.values()) {
+          if (ent.type !== RawEntityType.TRAP || !isAlly(this.state, ent)) continue;
+          if (origin.distanceTo(ent) > 135) continue;
+          const diff = Math.abs(Math.atan2(Math.sin(origin.angleTo(ent) - nearAngle), Math.cos(origin.angleTo(ent) - nearAngle)));
+          if (diff < 0.7) {
+            alreadyCovered = true;
+            break;
+          }
+        }
         session.lastRingAt = now;
-        const angle = this.findFreePlacementAngle(origin, nearAngle, 0.75);
-        if (angle === null) {
-          session.ringPlaced = _CombatEngine.TRAP_RING_MAX;
-        } else {
-          session.ringPlaced++;
-          this.protocol.place(ItemType.TRAP, angle);
-          this.holdingAttack = false;
+        if (!alreadyCovered) {
+          const angle = this.findFreePlacementAngle(origin, nearAngle, 1.15);
+          if (angle === null) {
+            session.ringPlaced = _CombatEngine.TRAP_RING_MAX;
+          } else {
+            session.ringPlaced++;
+            this.state.flags.antiTrapRingCooldown = true;
+            this.lockAction(90);
+            this.protocol.place(ItemType.TRAP, angle);
+            this.holdingAttack = false;
+            setTimeout(() => {
+              this.state.flags.antiTrapRingCooldown = false;
+            }, 500);
+            return;
+          }
         }
       }
       const breakSlot = this.getBreakSlot();

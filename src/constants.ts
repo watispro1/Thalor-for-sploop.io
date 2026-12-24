@@ -1,4 +1,4 @@
-export const VERSION = "2.4.3";
+export const VERSION = "2.4.4";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.4",
+    date: "2026-12-24",
+    changes: [
+      "Fixed Anti-Trap Defense Ring double-swapping weapons in a single tick: it now returns cleanly after placing a defensive trap so the next tick resumes breaking without packet clashes",
+      "Anti-Trap Ring now skips placing if an ally trap already covers the enemy direction (within 135px / ±0.7 rad), widens free-spot search to ±1.15 rad, and enforces a 500ms global antiTrapRingCooldown",
+    ],
+  },
   {
     version: "2.4.3",
     date: "2026-12-24",

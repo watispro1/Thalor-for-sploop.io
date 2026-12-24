@@ -766,4 +766,73 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
 
     vi.useRealTimers();
   });
+
+  it("v2.4.4: Anti-Trap Ring waits 260ms, avoids double-swap, and skips when ally trap covers enemy", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.autoBreakTrap = true;
+    settings.combat.antiTrapRing = true;
+    settings.combat.antiSync = false;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.itemBar.primary = 17;
+    state.player.weapon = 17;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1170, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: Hats.CRYSTAL, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(950, {
+      id: 950, sid: 99, type: RawEntityType.TRAP, x: 995, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+
+    // t=0: starts breaking immediately, does NOT place defensive trap yet
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP).length).toBe(0);
+
+    // t=300ms: places 1 defensive trap and returns (no extra break ATTACK after STOP_ATTACK in same tick)
+    sent.length = 0;
+    vi.advanceTimersByTime(300);
+    combat.tick();
+    const trapIdx = sent.findIndex((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP);
+    expect(trapIdx).toBeGreaterThanOrEqual(0);
+    expect(state.flags.antiTrapRingCooldown).toBe(true);
+    // After the trap placement sequence ends with SELECT_BY_ID(17), there should be NO extra ATTACK packet
+    const afterTrap = sent.slice(trapIdx + 1);
+    const stopIdx = afterTrap.findIndex((p) => p[0] === ClientPacket.STOP_ATTACK);
+    expect(afterTrap.slice(stopIdx + 1).some((p) => p[0] === ClientPacket.ATTACK)).toBe(false);
+
+    // If an ally trap already covers the enemy side, Anti-Trap Ring skips placing
+    vi.advanceTimersByTime(600);
+    state.entities.set(951, {
+      id: 951, sid: 7, type: RawEntityType.TRAP, x: 1085, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    sent.length = 0;
+    combat.tick();
+    expect(sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP).length).toBe(0);
+
+    vi.useRealTimers();
+  });
 });
