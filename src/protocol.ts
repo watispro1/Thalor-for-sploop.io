@@ -41,6 +41,14 @@ export interface PacketLogEntry {
   raw: Uint8Array | string;
 }
 
+export interface ChatLogEntry {
+  time: number;
+  senderId: number;
+  senderName: string;
+  text: string;
+  isSelf: boolean;
+}
+
 export interface ThalorState {
   entities: Map<number, TrackedEntity>;
   nearestEnemy: TrackedEntity | null;
@@ -131,6 +139,7 @@ export interface ThalorState {
   };
   packetLog: PacketLogEntry[];
   packetLogPaused: boolean;
+  chatLog: ChatLogEntry[];
   updateStatus: UpdateCheckResult | null;
   menuOpen: boolean;
   hslHue: number;
@@ -214,6 +223,7 @@ export function createInitialState(): ThalorState {
     },
     packetLog: [],
     packetLogPaused: false,
+    chatLog: [],
     updateStatus: null,
     menuOpen: false,
     hslHue: 0,
@@ -914,11 +924,21 @@ export class SploopProtocolAdapter {
         if (isString && jsonArr && typeof jsonArr[2] === "string") {
           const senderId = Number(jsonArr[1]) || -1;
           const text = jsonArr[2];
+          const isSelf = senderId === this.state.player.id;
+          const tracked = this.state.entities.get(senderId);
+          const senderName = isSelf
+            ? this.state.player.name || "You"
+            : tracked?.name || `Player #${senderId}`;
+          const ts = Date.now();
+          this.state.chatLog.push({ time: ts, senderId, senderName, text, isSelf });
+          if (this.state.chatLog.length > 100) {
+            this.state.chatLog.shift();
+          }
           this.api.events.emit("chat:message", {
             senderId,
-            senderName: senderId === this.state.player.id ? this.state.player.name : `Player #${senderId}`,
+            senderName,
             text,
-            timestamp: Date.now(),
+            timestamp: ts,
           });
         }
         break;

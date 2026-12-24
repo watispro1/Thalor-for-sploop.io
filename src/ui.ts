@@ -160,6 +160,7 @@ export class ThalorUI {
   private packetFilter: "all" | "in" | "out" = "all";
   private lastArrayKey = "";
   private lastPacketKey = "";
+  private lastChatKey = "";
   private activeStars = 0;
   public rebindingButton: HTMLButtonElement | null = null;
 
@@ -1173,6 +1174,7 @@ export class ThalorUI {
               <select class="th-select" data-select="misc.autoUpgradePath">
                 <option value="none">Disabled</option>
                 <option value="katana_musket">Katana + Musket</option>
+                <option value="katana_hammer">Katana + Hammer</option>
                 <option value="naginata_musket">Naginata + Musket</option>
                 <option value="stick_shield">Stick + Shield</option>
               </select>
@@ -1211,6 +1213,14 @@ export class ThalorUI {
               <input type="text" class="th-input" maxlength="35" data-autochat="1">
             </div>
           </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;">
+            <span class="th-label" style="font-weight:700;">Live Chat Log</span>
+            <div style="display:flex;gap:6px;">
+              <button class="th-btn secondary" id="th-chat-copy" style="height:24px;font-size:11px;">Copy Log</button>
+              <button class="th-btn secondary" id="th-chat-clear" style="height:24px;font-size:11px;">Clear</button>
+            </div>
+          </div>
+          <div class="th-pkt-log" id="th-chat-log" style="max-height:140px;">No chat messages yet...</div>
         </div>
         <div class="th-section">
           <div class="th-section-title">Settings Profile</div>
@@ -1588,6 +1598,29 @@ export class ThalorUI {
       if (logEl) logEl.textContent = "Log cleared.";
     });
 
+    root.querySelector("#th-chat-clear")?.addEventListener("click", () => {
+      this.state.chatLog = [];
+      this.lastChatKey = "";
+      const chatEl = this.$("#th-chat-log");
+      if (chatEl) chatEl.textContent = "Chat log cleared.";
+    });
+
+    root.querySelector("#th-chat-copy")?.addEventListener("click", async () => {
+      if (this.state.chatLog.length === 0) {
+        this.notify("warning", "Chat Log", "No messages to copy yet.", 1800);
+        return;
+      }
+      const lines = this.state.chatLog
+        .map((m) => `[${new Date(m.time).toLocaleTimeString()}] ${m.senderName}: ${m.text}`)
+        .join("\n");
+      try {
+        await navigator.clipboard.writeText(lines);
+        this.notify("info", "Chat Log", `Copied ${this.state.chatLog.length} messages.`, 2000);
+      } catch {
+        this.notify("warning", "Clipboard Blocked", "Could not copy chat log.", 2200);
+      }
+    });
+
     root.querySelector("#th-pkt-export")?.addEventListener("click", () => {
       const json = this.api.debugger.exportJSON();
       const blob = new Blob([json], { type: "application/json" });
@@ -1892,6 +1925,24 @@ export class ThalorUI {
               (p) =>
                 `<div><span class="${p.direction === "in" ? "th-pkt-in" : "th-pkt-out"}">[${p.direction.toUpperCase()}]</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span style="color:#64748b">${escapeHtml(formatHexPreview(p.raw))}</span></div>`,
             )
+            .join("");
+        }
+      }
+
+      const chatEl = this.$("#th-chat-log");
+      if (chatEl && this.state.chatLog.length > 0) {
+        const lastMsg = this.state.chatLog[this.state.chatLog.length - 1]!;
+        const chatKey = `${this.state.chatLog.length}:${lastMsg.time}`;
+        if (chatKey !== this.lastChatKey) {
+          this.lastChatKey = chatKey;
+          chatEl.innerHTML = this.state.chatLog
+            .slice(-50)
+            .reverse()
+            .map((m) => {
+              const t = new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+              const nameColor = m.isSelf ? "#4ade80" : "var(--th-accent-hi)";
+              return `<div><span style="color:#64748b">[${escapeHtml(t)}]</span> <b style="color:${nameColor}">${escapeHtml(m.senderName)}:</b> ${escapeHtml(m.text)}</div>`;
+            })
             .join("");
         }
       }

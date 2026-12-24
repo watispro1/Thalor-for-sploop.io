@@ -1,4 +1,4 @@
-export const VERSION = "2.6.0";
+export const VERSION = "2.6.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.6.1",
+    date: "2026-12-24",
+    changes: [
+      "Added live in-game Chat Log in Misc -> Chat (records up to 100 messages with timestamps, sender names, Copy Log, and Clear buttons)",
+      "Added Katana + Hammer Auto Upgrade Path (selects Katana 17 + Hammer 15)",
+    ],
+  },
   {
     version: "2.6.0",
     date: "2026-12-24",
@@ -369,6 +377,7 @@ export const WEAPON_NAMES: Record<number, string> = {
 export const UPGRADE_PATHS: Record<string, number[]> = {
   none: [],
   katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
+  katana_hammer: [1, 17, 15, 9, 19, 8, 16],
   naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
   stick_shield: [3, 13, 11, 6, 19, 8, 16],
 };

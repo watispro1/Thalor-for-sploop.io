@@ -1030,4 +1030,46 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(spikesPlaced).toBeGreaterThanOrEqual(2);
     vi.useRealTimers();
   });
+
+  it("v2.6.1: records in-game chat log (capped at 100) and supports Katana + Hammer upgrade path", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.misc.autoUpgradePath = "katana_hammer";
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+
+    state.player.id = 42;
+    state.player.name = "Tester";
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 42, "gg"]));
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 99, "nice"]));
+    expect(state.chatLog.length).toBe(2);
+    expect(state.chatLog[0]?.isSelf).toBe(true);
+    expect(state.chatLog[0]?.senderName).toBe("Tester");
+    expect(state.chatLog[1]?.text).toBe("nice");
+
+    for (let i = 0; i < 110; i++) {
+      adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 99, `msg ${i}`]));
+    }
+    expect(state.chatLog.length).toBe(100);
+
+    // Katana + Hammer upgrade path picks Katana (17) and Hammer (15)
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.UPGRADE, [18, 17, 28]]));
+    vi.advanceTimersByTime(120);
+    expect(sent.some((p) => p[0] === ClientPacket.UPGRADE && p[1] === 17)).toBe(true);
+
+    sent.length = 0;
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.UPGRADE, [4, 11, 15]]));
+    vi.advanceTimersByTime(120);
+    expect(sent.some((p) => p[0] === ClientPacket.UPGRADE && p[1] === 15)).toBe(true);
+    vi.useRealTimers();
+  });
 });

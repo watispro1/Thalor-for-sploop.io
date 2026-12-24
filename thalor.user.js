@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.6.0
+// @version      2.6.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.6.0";
+  var VERSION = "2.6.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.6.1",
+      date: "2026-12-24",
+      changes: [
+        "Added live in-game Chat Log in Misc -> Chat (records up to 100 messages with timestamps, sender names, Copy Log, and Clear buttons)",
+        "Added Katana + Hammer Auto Upgrade Path (selects Katana 17 + Hammer 15)"
+      ]
+    },
     {
       version: "2.6.0",
       date: "2026-12-24",
@@ -3815,6 +3823,7 @@
   var UPGRADE_PATHS = {
     none: [],
     katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
+    katana_hammer: [1, 17, 15, 9, 19, 8, 16],
     naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
     stick_shield: [3, 13, 11, 6, 19, 8, 16]
   };
@@ -3906,6 +3915,7 @@
       },
       packetLog: [],
       packetLogPaused: false,
+      chatLog: [],
       updateStatus: null,
       menuOpen: false,
       hslHue: 0
@@ -4479,11 +4489,19 @@
           if (isString && jsonArr && typeof jsonArr[2] === "string") {
             const senderId = Number(jsonArr[1]) || -1;
             const text = jsonArr[2];
+            const isSelf = senderId === this.state.player.id;
+            const tracked = this.state.entities.get(senderId);
+            const senderName = isSelf ? this.state.player.name || "You" : tracked?.name || `Player #${senderId}`;
+            const ts = Date.now();
+            this.state.chatLog.push({ time: ts, senderId, senderName, text, isSelf });
+            if (this.state.chatLog.length > 100) {
+              this.state.chatLog.shift();
+            }
             this.api.events.emit("chat:message", {
               senderId,
-              senderName: senderId === this.state.player.id ? this.state.player.name : `Player #${senderId}`,
+              senderName,
               text,
-              timestamp: Date.now()
+              timestamp: ts
             });
           }
           break;
@@ -6213,6 +6231,7 @@ _(truncated)_` : rawBody;
     packetFilter = "all";
     lastArrayKey = "";
     lastPacketKey = "";
+    lastChatKey = "";
     activeStars = 0;
     rebindingButton = null;
     api;
@@ -7174,6 +7193,7 @@ _(truncated)_` : rawBody;
               <select class="th-select" data-select="misc.autoUpgradePath">
                 <option value="none">Disabled</option>
                 <option value="katana_musket">Katana + Musket</option>
+                <option value="katana_hammer">Katana + Hammer</option>
                 <option value="naginata_musket">Naginata + Musket</option>
                 <option value="stick_shield">Stick + Shield</option>
               </select>
@@ -7212,6 +7232,14 @@ _(truncated)_` : rawBody;
               <input type="text" class="th-input" maxlength="35" data-autochat="1">
             </div>
           </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin:12px 0 6px;">
+            <span class="th-label" style="font-weight:700;">Live Chat Log</span>
+            <div style="display:flex;gap:6px;">
+              <button class="th-btn secondary" id="th-chat-copy" style="height:24px;font-size:11px;">Copy Log</button>
+              <button class="th-btn secondary" id="th-chat-clear" style="height:24px;font-size:11px;">Clear</button>
+            </div>
+          </div>
+          <div class="th-pkt-log" id="th-chat-log" style="max-height:140px;">No chat messages yet...</div>
         </div>
         <div class="th-section">
           <div class="th-section-title">Settings Profile</div>
@@ -7557,6 +7585,25 @@ _(truncated)_` : rawBody;
         const logEl = this.$("#th-pkt-log");
         if (logEl) logEl.textContent = "Log cleared.";
       });
+      root.querySelector("#th-chat-clear")?.addEventListener("click", () => {
+        this.state.chatLog = [];
+        this.lastChatKey = "";
+        const chatEl = this.$("#th-chat-log");
+        if (chatEl) chatEl.textContent = "Chat log cleared.";
+      });
+      root.querySelector("#th-chat-copy")?.addEventListener("click", async () => {
+        if (this.state.chatLog.length === 0) {
+          this.notify("warning", "Chat Log", "No messages to copy yet.", 1800);
+          return;
+        }
+        const lines = this.state.chatLog.map((m) => `[${new Date(m.time).toLocaleTimeString()}] ${m.senderName}: ${m.text}`).join("\n");
+        try {
+          await navigator.clipboard.writeText(lines);
+          this.notify("info", "Chat Log", `Copied ${this.state.chatLog.length} messages.`, 2e3);
+        } catch {
+          this.notify("warning", "Clipboard Blocked", "Could not copy chat log.", 2200);
+        }
+      });
       root.querySelector("#th-pkt-export")?.addEventListener("click", () => {
         const json = this.api.debugger.exportJSON();
         const blob = new Blob([json], { type: "application/json" });
@@ -7820,6 +7867,19 @@ _(truncated)_` : rawBody;
             logEl.innerHTML = filtered.slice(-30).reverse().map(
               (p) => `<div><span class="${p.direction === "in" ? "th-pkt-in" : "th-pkt-out"}">[${p.direction.toUpperCase()}]</span> op=${p.opcode} <b>${escapeHtml(p.name)}</b> (${p.size}B) <span style="color:#64748b">${escapeHtml(formatHexPreview(p.raw))}</span></div>`
             ).join("");
+          }
+        }
+        const chatEl = this.$("#th-chat-log");
+        if (chatEl && this.state.chatLog.length > 0) {
+          const lastMsg = this.state.chatLog[this.state.chatLog.length - 1];
+          const chatKey = `${this.state.chatLog.length}:${lastMsg.time}`;
+          if (chatKey !== this.lastChatKey) {
+            this.lastChatKey = chatKey;
+            chatEl.innerHTML = this.state.chatLog.slice(-50).reverse().map((m) => {
+              const t = new Date(m.time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+              const nameColor = m.isSelf ? "#4ade80" : "var(--th-accent-hi)";
+              return `<div><span style="color:#64748b">[${escapeHtml(t)}]</span> <b style="color:${nameColor}">${escapeHtml(m.senderName)}:</b> ${escapeHtml(m.text)}</div>`;
+            }).join("");
           }
         }
       }
