@@ -1,4 +1,4 @@
-export const VERSION = "2.5.0";
+export const VERSION = "2.5.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.5.1",
+    date: "2026-12-24",
+    changes: [
+      "Fixed dying to hit-spamming: tracks recent hits (rolling 900ms window) and waives the 140ms shame gap when HP <= 52 or under sustained hit-spam (2+ hits in 900ms at HP <= 68) while shame budget allows, so rapid hits can never starve AutoHeal",
+      "Added urgent initial heal response (25-50ms) when HP <= 42 during hit-spam while keeping the max 4 eats per ~1.05s cap intact",
+    ],
+  },
   {
     version: "2.5.0",
     date: "2026-12-24",

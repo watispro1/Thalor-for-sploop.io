@@ -116,10 +116,30 @@ export class CombatEngine {
   static readonly SHAME_GAP_MS = 140;
   private shameEstimate = 0;
   private lastShameDecayAt = 0;
+  private lastRecordedDmgAt = 0;
+  private readonly recentDamageTimes: number[] = [];
+
+  private recordDamageIfNew(now: number): void {
+    const dmgAt = this.state.flags.lastDamageAt;
+    if (dmgAt > this.lastRecordedDmgAt) {
+      this.lastRecordedDmgAt = dmgAt;
+      this.recentDamageTimes.push(dmgAt);
+    }
+    const cutoff = now - 900;
+    while (this.recentDamageTimes.length && this.recentDamageTimes[0]! < cutoff) {
+      this.recentDamageTimes.shift();
+    }
+  }
+
+  private isUnderHitSpam(now: number): boolean {
+    this.recordDamageIfNew(now);
+    return this.recentDamageTimes.length >= 2;
+  }
 
   /** ms until eating is safe (0 = safe now). */
   private msUntilSafeEat(now: number, settings: ThalorSettings): number {
     if (!settings.combat.antiClownHeal) return 0;
+    this.recordDamageIfNew(now);
     const cutoff = now - 1050;
     while (this.recentHealTimes.length && this.recentHealTimes[0]! < cutoff) {
       this.recentHealTimes.shift();
@@ -135,9 +155,13 @@ export class CombatEngine {
     if (this.recentHealTimes.length >= 4) {
       wait = Math.max(wait, this.recentHealTimes[0]! + 1050 - now);
     }
-    // Shame gap after the most recent damage. Only skipped in a real emergency while shame budget remains.
+    // Shame gap after the most recent damage. Waived when dying to sustained hit-spam
+    // (HP <= 52, or HP <= 68 with 2+ hits in 900ms) while shame budget remains so hits can't starve healing.
     const sinceDmg = now - this.state.flags.lastDamageAt;
-    const emergency = this.state.player.health <= 22 && this.shameEstimate < 4;
+    const hitSpam = this.recentDamageTimes.length >= 2;
+    const emergency =
+      this.shameEstimate < 4 &&
+      (this.state.player.health <= 52 || (hitSpam && this.state.player.health <= 68));
     if (sinceDmg < CombatEngine.SHAME_GAP_MS && !emergency) {
       wait = Math.max(wait, CombatEngine.SHAME_GAP_MS - sinceDmg);
     }
@@ -173,13 +197,17 @@ export class CombatEngine {
 
     const settings0 = this.getSettings();
     const hp0 = this.state.player.health;
+    const now0 = performance.now();
     const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
+    const urgentHitSpam = hp0 <= 42 && this.isUnderHitSpam(now0) && !settings0.combat.legitMode;
     // Humanized initial reaction delay (never 0ms — instant 0ms eats trigger Clown Hat!)
-    const initialDelay = settings0.combat.legitMode
-      ? Math.floor(130 + Math.random() * 80)
-      : settings0.combat.antiClownHeal
-        ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32)
-        : Math.floor(70 + Math.random() * 25);
+    const initialDelay = urgentHitSpam
+      ? Math.floor(25 + Math.random() * 25)
+      : settings0.combat.legitMode
+        ? Math.floor(130 + Math.random() * 80)
+        : settings0.combat.antiClownHeal
+          ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32)
+          : Math.floor(70 + Math.random() * 25);
 
     const step = () => {
       const settings = this.getSettings();
@@ -521,6 +549,8 @@ export class CombatEngine {
       this.spikeTargetId = null;
       this.holdingAttack = false;
       this.shameEstimate = 0;
+      this.lastRecordedDmgAt = 0;
+      this.recentDamageTimes.length = 0;
       this.activeAutoHatSource = "none";
       return;
     }

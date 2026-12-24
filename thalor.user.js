@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.5.0
+// @version      2.5.1
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.5.0";
+  var VERSION = "2.5.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.5.1",
+      date: "2026-12-24",
+      changes: [
+        "Fixed dying to hit-spamming: tracks recent hits (rolling 900ms window) and waives the 140ms shame gap when HP <= 52 or under sustained hit-spam (2+ hits in 900ms at HP <= 68) while shame budget allows, so rapid hits can never starve AutoHeal",
+        "Added urgent initial heal response (25-50ms) when HP <= 42 during hit-spam while keeping the max 4 eats per ~1.05s cap intact"
+      ]
+    },
     {
       version: "2.5.0",
       date: "2026-12-24",
@@ -4720,9 +4728,27 @@
     static SHAME_GAP_MS = 140;
     shameEstimate = 0;
     lastShameDecayAt = 0;
+    lastRecordedDmgAt = 0;
+    recentDamageTimes = [];
+    recordDamageIfNew(now) {
+      const dmgAt = this.state.flags.lastDamageAt;
+      if (dmgAt > this.lastRecordedDmgAt) {
+        this.lastRecordedDmgAt = dmgAt;
+        this.recentDamageTimes.push(dmgAt);
+      }
+      const cutoff = now - 900;
+      while (this.recentDamageTimes.length && this.recentDamageTimes[0] < cutoff) {
+        this.recentDamageTimes.shift();
+      }
+    }
+    isUnderHitSpam(now) {
+      this.recordDamageIfNew(now);
+      return this.recentDamageTimes.length >= 2;
+    }
     /** ms until eating is safe (0 = safe now). */
     msUntilSafeEat(now, settings) {
       if (!settings.combat.antiClownHeal) return 0;
+      this.recordDamageIfNew(now);
       const cutoff = now - 1050;
       while (this.recentHealTimes.length && this.recentHealTimes[0] < cutoff) {
         this.recentHealTimes.shift();
@@ -4737,7 +4763,8 @@
         wait = Math.max(wait, this.recentHealTimes[0] + 1050 - now);
       }
       const sinceDmg = now - this.state.flags.lastDamageAt;
-      const emergency = this.state.player.health <= 22 && this.shameEstimate < 4;
+      const hitSpam = this.recentDamageTimes.length >= 2;
+      const emergency = this.shameEstimate < 4 && (this.state.player.health <= 52 || hitSpam && this.state.player.health <= 68);
       if (sinceDmg < _CombatEngine.SHAME_GAP_MS && !emergency) {
         wait = Math.max(wait, _CombatEngine.SHAME_GAP_MS - sinceDmg);
       }
@@ -4769,8 +4796,10 @@
       this.healLoopActive = true;
       const settings0 = this.getSettings();
       const hp0 = this.state.player.health;
+      const now0 = performance.now();
       const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
-      const initialDelay = settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
+      const urgentHitSpam = hp0 <= 42 && this.isUnderHitSpam(now0) && !settings0.combat.legitMode;
+      const initialDelay = urgentHitSpam ? Math.floor(25 + Math.random() * 25) : settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : settings0.combat.antiClownHeal ? Math.floor((hp0 < 40 ? Math.max(95, baseDelay - 35) : baseDelay - 15) + Math.random() * 32) : Math.floor(70 + Math.random() * 25);
       const step = () => {
         const settings = this.getSettings();
         const hp = this.state.player.health;
@@ -5028,6 +5057,8 @@
         this.spikeTargetId = null;
         this.holdingAttack = false;
         this.shameEstimate = 0;
+        this.lastRecordedDmgAt = 0;
+        this.recentDamageTimes.length = 0;
         this.activeAutoHatSource = "none";
         return;
       }

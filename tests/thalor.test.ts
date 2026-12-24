@@ -939,4 +939,45 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(state.entities.size).toBeLessThan(400);
     expect(state.entities.has(1001)).toBe(true);
   });
+
+  it("v2.5.1: survives sustained hit-spam instead of starving behind the shame gap", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = true;
+    settings.combat.antiClownHeal = true;
+    settings.combat.antiSync = false;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.health = 50;
+    // Hit 1
+    state.flags.lastDamageAt = performance.now();
+    combat.tick();
+    // Hit 2 lands 80ms later (inside 140ms shame gap) and again every 80ms
+    vi.advanceTimersByTime(80);
+    state.flags.lastDamageAt = performance.now();
+    combat.tick();
+    vi.advanceTimersByTime(80);
+    state.flags.lastDamageAt = performance.now();
+    combat.tick();
+
+    const heals = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD).length;
+    expect(heals).toBeGreaterThanOrEqual(1);
+    state.player.health = 100;
+    vi.useRealTimers();
+  });
 });
