@@ -56,7 +56,7 @@ export class CombatEngine {
   private actionBusyUntil = 0;
   private manualHatLockUntil = 0;
   private lastTrapSwingAt = 0;
-  private activeAutoHatSource: "none" | "trap" | "scuba" | "jungle" | "boost" | "sync" = "none";
+  private activeAutoHatSource: "none" | "trap" | "scuba" | "immunity" | "jungle" | "boost" | "sync" = "none";
   private autoHatRestoreSince = 0;
 
   // Trap escape state machine (sticky + hysteresis so it never flickers in/out of "trapped")
@@ -320,7 +320,7 @@ export class CombatEngine {
     // Only trap DEMOLIST overrides a manual hat lock so you don't die in a trap after tapping a hat key
     if (!trapNeedsDemolist && now < this.manualHatLockUntil) return;
 
-    let desiredSource: "none" | "trap" | "scuba" | "jungle" | "boost" = "none";
+    let desiredSource: "none" | "trap" | "scuba" | "immunity" | "jungle" | "boost" = "none";
     let desiredHat: number | null = null;
 
     if (trapNeedsDemolist) {
@@ -329,6 +329,15 @@ export class CombatEngine {
     } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
       desiredSource = "scuba";
       desiredHat = Hats.SCUBA;
+    } else if (
+      !settings.combat.legitMode &&
+      settings.combat.autoImmunity &&
+      enemy &&
+      nearDist <= 260 &&
+      (enemy.hat === Hats.BERSERKER || enemy.hat === Hats.SPIKE_GEAR || hp <= 70 || this.isUnderHitSpam(now))
+    ) {
+      desiredSource = "immunity";
+      desiredHat = Hats.IMMUNITY;
     } else if (settings.combat.autoJungle && hp <= 60 && nearDist > 165) {
       // Don't burn the 1.5s hat cooldown on Jungle while in melee range against another player
       desiredSource = "jungle";
@@ -1025,6 +1034,51 @@ export class CombatEngine {
         this.protocol.place(ItemType.SPIKE, base + off);
       }, idx * 32);
     });
+  }
+
+  /**
+   * Bullspam / Hitspam (Space or LMB hold): fast weapon hit-spam with ZERO Berserker/hat swapping
+   * so your 1.5s hat cooldown is never wasted. Yields automatically while trapped or fast-breaking.
+   */
+  startBullspam(): void {
+    const settings = this.getSettings();
+    if (!settings.combat.bullspam || settings.combat.legitMode || !this.state.player.alive) return;
+    if (this.activeMacros.has("bullspam")) return;
+
+    const swing = () => {
+      const s = this.getSettings();
+      if (!s.combat.bullspam || s.combat.legitMode || !this.state.player.alive) {
+        this.stopBullspam();
+        return;
+      }
+      if (this.isTrapped() || this.state.flags.fastBreaking) return;
+
+      const enemy = this.state.nearestEnemy;
+      const dist = enemy
+        ? Math.hypot(enemy.x - this.state.player.x, enemy.y - this.state.player.y)
+        : Infinity;
+      const dir =
+        enemy && dist <= 220
+          ? computeAimAngle(this.state, s, enemy, 35)
+          : this.state.mouse.angle;
+
+      // Ensure primary weapon is held (never swaps hats / never equips Berserker)
+      this.protocol.selectSlot(ItemType.PRIMARY, false);
+      this.protocol.hit(dir);
+    };
+
+    swing();
+    const timer = setInterval(() => {
+      if (!this.activeMacros.has("bullspam")) return;
+      swing();
+    }, 80);
+    this.activeMacros.set("bullspam", timer);
+  }
+
+  stopBullspam(): void {
+    if (!this.activeMacros.has("bullspam")) return;
+    this.stopMacro("bullspam");
+    this.protocol.stopAttack();
   }
 
   startMacro(id: string, action: () => void, getIntervalMs: () => number): void {

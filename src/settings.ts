@@ -3,6 +3,7 @@ import type { MultiboxRole } from "./multibox.js";
 
 export type PlacementMode = "standard" | "double" | "enemy";
 export type HealMode = "hybrid" | "lovey" | "safe";
+export type BullspamTrigger = "space" | "lmb" | "both";
 export type TargetPriority = "nearest" | "lowest-hp" | "threat";
 export type PresetName = "balanced" | "rage" | "legit";
 export type UpgradePathName = "none" | "katana_musket" | "katana_hammer" | "naginata_musket" | "stick_shield";
@@ -30,8 +31,11 @@ export interface ThalorSettings {
     autoMill: boolean;
     autoBed: boolean;
     autoScuba: boolean;
+    autoImmunity: boolean;
     autoJungle: boolean;
     autoBoostChase: boolean;
+    bullspam: boolean;
+    bullspamTrigger: BullspamTrigger;
     equipLastHat: boolean;
     placementCps: number;
     placementMode: PlacementMode;
@@ -159,8 +163,11 @@ export const DEFAULT_SETTINGS: ThalorSettings = {
     autoMill: false,
     autoBed: false,
     autoScuba: false,
+    autoImmunity: false,
     autoJungle: false,
     autoBoostChase: false,
+    bullspam: false,
+    bullspamTrigger: "space",
     equipLastHat: true,
     placementCps: 25,
     placementMode: "standard",
@@ -325,8 +332,10 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       naginataSync: true,
       predictiveAim: true,
       autoScuba: true,
+      autoImmunity: true,
       autoJungle: true,
       autoBoostChase: true,
+      bullspam: true,
       equipLastHat: true,
       placementCps: 45,
       placementMode: "enemy" as PlacementMode,
@@ -347,7 +356,9 @@ export function applyPreset(settings: ThalorSettings, preset: PresetName): void 
       antiBoost: false,
       musketSync: false,
       naginataSync: false,
+      autoImmunity: false,
       autoBoostChase: false,
+      bullspam: false,
     });
   }
 }

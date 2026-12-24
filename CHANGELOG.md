@@ -4,6 +4,14 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.8.0] - 2026-12-24
+
+### Added
+- **Bullspam / Hitspam (No Hat Swap)**: Hold **Space** (default), **Left Click**, or **Both** (configurable via **Bullspam Trigger** in the Combat tab) for rapid `80ms` melee hit-spam aimed at your cursor (or predicted enemy within `220px`). Never swaps hats or equips Berserker so your `1.5s` hat cooldown stays free, and yields automatically while trapped or fast-breaking.
+- **Auto Immunity (PvP)**: Integrated into the Hat Priority Arbiter (`Demolist > Scuba > Immunity > Jungle > Boost > Restore`). Equips **Immunity** when an enemy within `260px` is wearing Berserker/Spike Gear, when `HP <= 70` in melee, or during sustained hit-spam, without overwriting your saved main hat.
+
+---
+
 ## [2.7.2] - 2026-12-24
 
 ### Fixed

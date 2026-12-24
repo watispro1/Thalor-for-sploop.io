@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.7.2
+// @version      2.8.0
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,18 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.7.2";
+  var VERSION = "2.8.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.8.0",
+      date: "2026-12-24",
+      changes: [
+        "Added Bullspam / Hitspam (No Hat Swap): hold Space, Left Click, or Both (configurable trigger in Combat tab) for fast 80ms melee hit-spam with predictive aim \u2014 never equips Berserker or burns your 1.5s hat cooldown, and yields automatically while trapped",
+        "Added Auto Immunity (PvP) to the unified Hat Priority Arbiter: automatically equips Immunity when a close enemy (<= 260px) wears Berserker/Spike Gear, when HP <= 70 in melee, or under hit-spam (without overwriting your saved hat)"
+      ]
+    },
     {
       version: "2.7.2",
       date: "2026-12-24",
@@ -4945,6 +4953,9 @@
       } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
         desiredSource = "scuba";
         desiredHat = Hats.SCUBA;
+      } else if (!settings.combat.legitMode && settings.combat.autoImmunity && enemy && nearDist <= 260 && (enemy.hat === Hats.BERSERKER || enemy.hat === Hats.SPIKE_GEAR || hp <= 70 || this.isUnderHitSpam(now))) {
+        desiredSource = "immunity";
+        desiredHat = Hats.IMMUNITY;
       } else if (settings.combat.autoJungle && hp <= 60 && nearDist > 165) {
         desiredSource = "jungle";
         desiredHat = Hats.JUNGLE;
@@ -5468,6 +5479,39 @@
           this.protocol.place(ItemType.SPIKE, base + off);
         }, idx * 32);
       });
+    }
+    /**
+     * Bullspam / Hitspam (Space or LMB hold): fast weapon hit-spam with ZERO Berserker/hat swapping
+     * so your 1.5s hat cooldown is never wasted. Yields automatically while trapped or fast-breaking.
+     */
+    startBullspam() {
+      const settings = this.getSettings();
+      if (!settings.combat.bullspam || settings.combat.legitMode || !this.state.player.alive) return;
+      if (this.activeMacros.has("bullspam")) return;
+      const swing = () => {
+        const s = this.getSettings();
+        if (!s.combat.bullspam || s.combat.legitMode || !this.state.player.alive) {
+          this.stopBullspam();
+          return;
+        }
+        if (this.isTrapped() || this.state.flags.fastBreaking) return;
+        const enemy = this.state.nearestEnemy;
+        const dist = enemy ? Math.hypot(enemy.x - this.state.player.x, enemy.y - this.state.player.y) : Infinity;
+        const dir = enemy && dist <= 220 ? computeAimAngle(this.state, s, enemy, 35) : this.state.mouse.angle;
+        this.protocol.selectSlot(ItemType.PRIMARY, false);
+        this.protocol.hit(dir);
+      };
+      swing();
+      const timer = setInterval(() => {
+        if (!this.activeMacros.has("bullspam")) return;
+        swing();
+      }, 80);
+      this.activeMacros.set("bullspam", timer);
+    }
+    stopBullspam() {
+      if (!this.activeMacros.has("bullspam")) return;
+      this.stopMacro("bullspam");
+      this.protocol.stopAttack();
     }
     startMacro(id, action, getIntervalMs) {
       if (this.activeMacros.has(id)) return;
@@ -6043,8 +6087,11 @@
       autoMill: false,
       autoBed: false,
       autoScuba: false,
+      autoImmunity: false,
       autoJungle: false,
       autoBoostChase: false,
+      bullspam: false,
+      bullspamTrigger: "space",
       equipLastHat: true,
       placementCps: 25,
       placementMode: "standard",
@@ -6194,8 +6241,10 @@
         naginataSync: true,
         predictiveAim: true,
         autoScuba: true,
+        autoImmunity: true,
         autoJungle: true,
         autoBoostChase: true,
+        bullspam: true,
         equipLastHat: true,
         placementCps: 45,
         placementMode: "enemy"
@@ -6216,7 +6265,9 @@
         antiBoost: false,
         musketSync: false,
         naginataSync: false,
-        autoBoostChase: false
+        autoImmunity: false,
+        autoBoostChase: false,
+        bullspam: false
       });
     }
   }
@@ -7064,8 +7115,18 @@ _(truncated)_` : rawBody;
             ${sw("Auto Mill", "combat.autoMill")}
             ${sw("Auto Bed on Spawn", "combat.autoBed")}
             ${sw("Auto Scuba (River)", "combat.autoScuba")}
+            ${sw("Auto Immunity (PvP)", "combat.autoImmunity")}
             ${sw("Auto Jungle (Low HP)", "combat.autoJungle")}
             ${sw("Auto Boost Chase", "combat.autoBoostChase")}
+            ${sw("Bullspam / Hitspam (No Hat Swap)", "combat.bullspam")}
+            <div class="th-row" data-search="bullspam hitspam trigger space left click">
+              <span class="th-label">Bullspam Trigger</span>
+              <select class="th-select" data-select="combat.bullspamTrigger">
+                <option value="space">Hold Space</option>
+                <option value="lmb">Hold Left Click</option>
+                <option value="both">Both (Space + LMB)</option>
+              </select>
+            </div>
             ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
           </div>
           <div class="th-row" style="margin-top:12px;" data-search="auto heal delay clown speed">
@@ -7876,6 +7937,8 @@ _(truncated)_` : rawBody;
         if (settings.combat.autoJungle) active.push("Auto Jungle");
         if (settings.combat.autoBoostChase) active.push("Auto Boost");
         if (settings.combat.autoScuba) active.push("Auto Scuba");
+        if (settings.combat.autoImmunity) active.push("Auto Immunity");
+        if (settings.combat.bullspam) active.push("Bullspam");
         if (settings.multibox.enabled) active.push("Multibox (BETA)");
         if (settings.visuals.nightMode) active.push("Night Mode");
         const key = active.join("|");
@@ -8263,6 +8326,13 @@ _(truncated)_` : rawBody;
         return true;
       }
       if (state.menuOpen || isTyping()) return false;
+      if (code === "Space" && settings.combat.bullspam && !settings.combat.legitMode) {
+        const trig = settings.combat.bullspamTrigger || "space";
+        if (trig === "space" || trig === "both") {
+          combat.startBullspam();
+          return true;
+        }
+      }
       if (code === kb.primary) {
         state.mainWeapon = ItemType.PRIMARY;
         protocol.selectSlot(ItemType.PRIMARY, true);
@@ -8353,6 +8423,9 @@ _(truncated)_` : rawBody;
       return false;
     };
     const triggerBindUp = (code) => {
+      if (code === "Space") {
+        combat.stopBullspam();
+      }
       const kb = settings.keybinds;
       let placedMacro = false;
       if (code === kb.spike) {
@@ -8496,12 +8569,23 @@ _(truncated)_` : rawBody;
           ui.rebindingButton = null;
           return;
         }
+        if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {
+          const path = e.composedPath ? e.composedPath() : [];
+          const overUi = path.some((n) => n instanceof HTMLElement && n.id === "thalor-ui-host");
+          const trig = settings.combat.bullspamTrigger || "space";
+          if (!overUi && (trig === "lmb" || trig === "both")) {
+            combat.startBullspam();
+          }
+        }
         if (e.button !== 0) {
           triggerBindDown(`Mouse${e.button}`, false);
         }
       });
       window.addEventListener("mouseup", (e) => {
-        if (e.button === 0) state.keysDown.lmb = false;
+        if (e.button === 0) {
+          state.keysDown.lmb = false;
+          combat.stopBullspam();
+        }
         if (e.button === 2) state.keysDown.rmb = false;
         if (e.button !== 0) {
           triggerBindUp(`Mouse${e.button}`);

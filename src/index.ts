@@ -268,6 +268,14 @@ function bootstrap(): void {
     }
     if (state.menuOpen || isTyping()) return false;
 
+    if (code === "Space" && settings.combat.bullspam && !settings.combat.legitMode) {
+      const trig = settings.combat.bullspamTrigger || "space";
+      if (trig === "space" || trig === "both") {
+        combat.startBullspam();
+        return true;
+      }
+    }
+
     if (code === kb.primary) {
       state.mainWeapon = ItemType.PRIMARY;
       protocol.selectSlot(ItemType.PRIMARY, true);
@@ -344,6 +352,9 @@ function bootstrap(): void {
   };
 
   const triggerBindUp = (code: string) => {
+    if (code === "Space") {
+      combat.stopBullspam();
+    }
     const kb = settings.keybinds;
     let placedMacro = false;
     if (code === kb.spike) { combat.stopMacro("spike"); placedMacro = true; }
@@ -474,13 +485,24 @@ function bootstrap(): void {
         ui.rebindingButton = null;
         return;
       }
+      if (e.button === 0 && !state.menuOpen && !isTyping() && settings.combat.bullspam && !settings.combat.legitMode) {
+        const path = e.composedPath ? e.composedPath() : [];
+        const overUi = path.some((n) => n instanceof HTMLElement && n.id === "thalor-ui-host");
+        const trig = settings.combat.bullspamTrigger || "space";
+        if (!overUi && (trig === "lmb" || trig === "both")) {
+          combat.startBullspam();
+        }
+      }
       if (e.button !== 0) {
         triggerBindDown(`Mouse${e.button}`, false);
       }
     });
 
     window.addEventListener("mouseup", (e) => {
-      if (e.button === 0) state.keysDown.lmb = false;
+      if (e.button === 0) {
+        state.keysDown.lmb = false;
+        combat.stopBullspam();
+      }
       if (e.button === 2) state.keysDown.rmb = false;
       if (e.button !== 0) {
         triggerBindUp(`Mouse${e.button}`);

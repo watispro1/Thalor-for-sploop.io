@@ -1131,4 +1131,62 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
     vi.useRealTimers();
   });
+
+  it("v2.8.0: Auto Immunity counters close Berserker enemies and Bullspam hit-spams with zero hat swaps", () => {
+    vi.useFakeTimers();
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(settings, "rage");
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = false;
+    settings.combat.autoPlacer = false;
+    settings.combat.autoTurret = false;
+    settings.combat.autoImmunity = true;
+    settings.combat.bullspam = true;
+    settings.misc.autoChat = false;
+
+    const sent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) sent.push(d);
+      return true;
+    });
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol: adapter, notify: () => {} });
+
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.player.health = 100;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.savedHat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = -10000;
+    state.itemBar.primary = 17;
+    state.player.weapon = 17;
+
+    // 1) Auto Immunity equips IMMUNITY (6) when a close Berserker enemy approaches
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1180, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: Hats.BERSERKER, team: 0, health: 100, alive: true,
+    };
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.IMMUNITY)).toBe(true);
+    expect(state.player.savedHat).toBe(Hats.CRYSTAL);
+
+    // 2) Bullspam / Hitspam spams ATTACK + STOP_ATTACK and NEVER sends any HAT packet (no Berserker)
+    sent.length = 0;
+    combat.startBullspam();
+    vi.advanceTimersByTime(250);
+    combat.stopBullspam();
+    const attacks = sent.filter((p) => p[0] === ClientPacket.ATTACK).length;
+    const hats = sent.filter((p) => p[0] === ClientPacket.HAT).length;
+    expect(attacks).toBeGreaterThanOrEqual(3);
+    expect(hats).toBe(0);
+    vi.useRealTimers();
+  });
 });

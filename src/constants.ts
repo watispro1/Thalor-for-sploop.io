@@ -1,4 +1,4 @@
-export const VERSION = "2.7.2";
+export const VERSION = "2.8.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,14 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.8.0",
+    date: "2026-12-24",
+    changes: [
+      "Added Bullspam / Hitspam (No Hat Swap): hold Space, Left Click, or Both (configurable trigger in Combat tab) for fast 80ms melee hit-spam with predictive aim — never equips Berserker or burns your 1.5s hat cooldown, and yields automatically while trapped",
+      "Added Auto Immunity (PvP) to the unified Hat Priority Arbiter: automatically equips Immunity when a close enemy (<= 260px) wears Berserker/Spike Gear, when HP <= 70 in melee, or under hit-spam (without overwriting your saved hat)",
+    ],
+  },
   {
     version: "2.7.2",
     date: "2026-12-24",

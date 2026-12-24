@@ -955,8 +955,18 @@ export class ThalorUI {
             ${sw("Auto Mill", "combat.autoMill")}
             ${sw("Auto Bed on Spawn", "combat.autoBed")}
             ${sw("Auto Scuba (River)", "combat.autoScuba")}
+            ${sw("Auto Immunity (PvP)", "combat.autoImmunity")}
             ${sw("Auto Jungle (Low HP)", "combat.autoJungle")}
             ${sw("Auto Boost Chase", "combat.autoBoostChase")}
+            ${sw("Bullspam / Hitspam (No Hat Swap)", "combat.bullspam")}
+            <div class="th-row" data-search="bullspam hitspam trigger space left click">
+              <span class="th-label">Bullspam Trigger</span>
+              <select class="th-select" data-select="combat.bullspamTrigger">
+                <option value="space">Hold Space</option>
+                <option value="lmb">Hold Left Click</option>
+                <option value="both">Both (Space + LMB)</option>
+              </select>
+            </div>
             ${sw("Equip Last Hat on Spawn", "combat.equipLastHat")}
           </div>
           <div class="th-row" style="margin-top:12px;" data-search="auto heal delay clown speed">
@@ -1838,6 +1848,8 @@ export class ThalorUI {
       if (settings.combat.autoJungle) active.push("Auto Jungle");
       if (settings.combat.autoBoostChase) active.push("Auto Boost");
       if (settings.combat.autoScuba) active.push("Auto Scuba");
+      if (settings.combat.autoImmunity) active.push("Auto Immunity");
+      if (settings.combat.bullspam) active.push("Bullspam");
       if (settings.multibox.enabled) active.push("Multibox (BETA)");
       if (settings.visuals.nightMode) active.push("Night Mode");
       const key = active.join("|");
