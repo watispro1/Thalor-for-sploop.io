@@ -191,8 +191,11 @@ function bootstrap(): void {
     ui.syncAllUi();
     notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
   };
+  const runBugCmd = () => {
+    ui.openTab("bugs");
+  };
   const runHelpCmd = () => {
-    notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug", 4500);
+    notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 4500);
   };
 
   api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
@@ -202,6 +205,7 @@ function bootstrap(): void {
   api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
   api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
   api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
+  api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
   api.events.on("chat:message", (msg) => {
@@ -219,6 +223,7 @@ function bootstrap(): void {
     else if (cmd === "coords") runCoordsCmd();
     else if (cmd === "zoom") runZoomCmd(args[0]);
     else if (cmd === "debug") runDebugCmd();
+    else if (cmd === "bug") runBugCmd();
     else if (cmd === "help") runHelpCmd();
   });
 

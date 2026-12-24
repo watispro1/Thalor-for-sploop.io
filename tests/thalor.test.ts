@@ -13,6 +13,7 @@ import {
 } from "../src/protocol.js";
 import { MultiboxManager } from "../src/multibox.js";
 import { checkForUpdates, compareSemver, parseUserscriptVersion } from "../src/updater.js";
+import { buildBugReportMarkdown, buildGitHubIssueUrl } from "../src/ui.js";
 import {
   applyPreset,
   cloneSettings,
@@ -652,5 +653,56 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.place(ItemType.FOOD, 0);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 26)).toBe(false);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 17)).toBe(true);
+  });
+
+  it("v2.4.2: builds formatted bug report Markdown and pre-filled GitHub issue URL", () => {
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    state.player.alive = true;
+    state.player.health = 75;
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 26;
+    state.packetLog.push({
+      time: Date.now(),
+      direction: "out",
+      opcode: ClientPacket.SELECT_BY_ID,
+      name: "SELECT_BY_ID",
+      size: 2,
+      raw: new Uint8Array([ClientPacket.SELECT_BY_ID, 17]),
+    });
+
+    const md = buildBugReportMarkdown({
+      title: "Trap bug",
+      category: "Combat / Trap",
+      description: "Repro steps here",
+      includeDiagnostics: true,
+      state,
+      settings,
+    });
+    expect(md).toContain("Combat / Trap");
+    expect(md).toContain("Repro steps here");
+    expect(md).toContain("SELECT_BY_ID");
+    expect(md).toContain("primary=17");
+
+    const mdNoDiag = buildBugReportMarkdown({
+      title: "Trap bug",
+      category: "Other",
+      description: "Simple report",
+      includeDiagnostics: false,
+      state,
+      settings,
+    });
+    expect(mdNoDiag).not.toContain("### Diagnostics");
+
+    const url = buildGitHubIssueUrl({
+      title: "Trap bug",
+      category: "Combat / Trap",
+      description: "Repro steps here",
+      includeDiagnostics: true,
+      state,
+      settings,
+    });
+    expect(url.startsWith("https://github.com/watispro1/Thalor-for-sploop.io/issues/new?")).toBe(true);
+    expect(url).toContain(encodeURIComponent("[Combat / Trap] Trap bug"));
   });
 });

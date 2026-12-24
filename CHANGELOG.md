@@ -4,6 +4,15 @@ All notable changes to **Thalor [Sploop.io]** will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.2] - 2026-12-24
+
+### Added
+- **In-Game Bug Reporter**: New **Bug Report** tab (also opened via `//bug` / `!bug`) lets you enter a title, category, and reproduction steps, optionally attach a safe diagnostic snapshot (version, weapons, enabled combat flags, stats, last 15 packet headers — no tokens or private chat), and either **Open GitHub Issue** (pre-filled) or **Copy Markdown Report**.
+- **Breaking Trap Overlay Badge**: Shows a subtle `BREAKING TRAP` pill above center whenever Trap Escape has control.
+- **`ui.openTab(tabName)` Helper**: Opens the menu directly to a target tab.
+
+---
+
 ## [2.4.1] - 2026-12-24
 
 ### Fixed

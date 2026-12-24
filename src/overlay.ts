@@ -157,6 +157,28 @@ export class ThalorOverlay {
       this.ctx.fillRect(0, 0, w, h);
     }
 
+    // Subtle TRAPPED status pill while Trap Escape owns control
+    if (this.state.flags.breakingTrap && this.state.player.alive) {
+      this.ctx.save();
+      this.ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+      const label = "BREAKING TRAP";
+      const tw = this.ctx.measureText(label).width;
+      const bx = cx - tw / 2 - 12;
+      const by = cy - 92;
+      this.ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+      this.ctx.strokeStyle = "rgba(245, 158, 11, 0.9)";
+      this.ctx.lineWidth = 1.5;
+      this.ctx.beginPath();
+      this.ctx.roundRect(bx, by, tw + 24, 24, 12);
+      this.ctx.fill();
+      this.ctx.stroke();
+      this.ctx.fillStyle = "#fbbf24";
+      this.ctx.textAlign = "center";
+      this.ctx.textBaseline = "middle";
+      this.ctx.fillText(label, cx, by + 12.5);
+      this.ctx.restore();
+    }
+
     // 1. Modder Debug Range Rings
     if (settings.debug.showRangeRings) {
       this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");

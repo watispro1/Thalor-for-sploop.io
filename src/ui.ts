@@ -35,6 +35,58 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+export interface BugReportInput {
+  title: string;
+  category: string;
+  description: string;
+  includeDiagnostics: boolean;
+  state: ThalorState;
+  settings: ThalorSettings;
+}
+
+export function buildBugReportMarkdown(input: BugReportInput): string {
+  const lines: string[] = [
+    `### Category`,
+    input.category || "Other",
+    "",
+    `### Description`,
+    input.description.trim() || "_No description provided._",
+  ];
+  if (input.includeDiagnostics) {
+    const s = input.settings.combat;
+    const enabledCombat = Object.entries(s)
+      .filter(([, v]) => v === true)
+      .map(([k]) => k)
+      .join(", ");
+    const recentPackets = input.state.packetLog
+      .slice(-15)
+      .map((p) => `${p.direction.toUpperCase()} op=${p.opcode} (${p.name}) len=${p.size}`)
+      .join("\n");
+    lines.push(
+      "",
+      `### Diagnostics`,
+      `- **Version:** Thalor v${VERSION}`,
+      `- **Alive / HP:** ${input.state.player.alive} / ${Math.round(input.state.player.health)}`,
+      `- **Weapons:** primary=${input.state.itemBar.primary}, secondary=${input.state.itemBar.secondary}, mainSlot=${input.state.mainWeapon}, hat=${input.state.player.hat}`,
+      `- **Stats:** FPS=${input.state.stats.fps}, Ping=${input.state.stats.ping}ms, CPS=${input.state.stats.cps}, PPS=${input.state.stats.pps}`,
+      `- **Trapped:** ${input.state.flags.breakingTrap} (trapId=${input.state.flags.trapId ?? "none"})`,
+      `- **Enabled Combat Flags:** ${enabledCombat || "none"}`,
+      `- **Browser:** ${typeof navigator !== "undefined" ? navigator.userAgent : "unknown"}`,
+    );
+    if (recentPackets) {
+      lines.push("", "```text", recentPackets, "```");
+    }
+  }
+  return lines.join("\n");
+}
+
+export function buildGitHubIssueUrl(input: BugReportInput): string {
+  const cleanTitle = `[${input.category}] ${input.title.trim() || "Bug report"}`.slice(0, 120);
+  const rawBody = buildBugReportMarkdown(input);
+  const body = rawBody.length > 3500 ? `${rawBody.slice(0, 3500)}\n\n_(truncated)_` : rawBody;
+  return `https://github.com/watispro1/Thalor-for-sploop.io/issues/new?title=${encodeURIComponent(cleanTitle)}&body=${encodeURIComponent(body)}`;
+}
+
 function getByPath(obj: unknown, path: string): unknown {
   return path.split(".").reduce<unknown>(
     (acc, part) => (acc && typeof acc === "object" ? (acc as Record<string, unknown>)[part] : undefined),
@@ -267,6 +319,17 @@ export class ThalorUI {
     this.menuRoot.classList.toggle("open", this.state.menuOpen);
     this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
     this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
+  }
+
+  openTab(tabName: string): void {
+    if (!this.menuRoot) return;
+    if (!this.state.menuOpen) this.toggleMenu();
+    this.menuRoot.querySelectorAll<HTMLButtonElement>(".th-nav-btn").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tabName);
+    });
+    this.menuRoot.querySelectorAll<HTMLElement>(".th-page").forEach((p) => {
+      p.classList.toggle("active", p.dataset.page === tabName);
+    });
   }
 
   private makeDraggable(el: HTMLElement, onSave: (x: number, y: number) => void): void {
@@ -749,6 +812,7 @@ export class ThalorUI {
             <button class="th-nav-btn" data-tab="misc">${ICONS.misc}<span>Misc</span></button>
             <button class="th-nav-btn" data-tab="debug">${ICONS.debug}<span>Debug</span></button>
             <button class="th-nav-btn" data-tab="changelog">${ICONS.changelog}<span>Changelog</span></button>
+            <button class="th-nav-btn" data-tab="bugs">${ICONS.debug}<span>Bug Report</span></button>
             <button class="th-nav-btn" data-tab="credits">${ICONS.credits}<span>Credits</span></button>
             <div class="th-nav-footer">
               <div class="th-quick-row">
@@ -765,6 +829,7 @@ export class ThalorUI {
             ${this.buildMiscTab()}
             ${this.buildDebugTab()}
             ${this.buildChangelogTab()}
+            ${this.buildBugReportTab()}
             ${this.buildCreditsTab()}
           </div>
         </div>
@@ -1216,6 +1281,47 @@ export class ThalorUI {
     `;
   }
 
+  private buildBugReportTab(): string {
+    return `
+      <div class="th-page" data-page="bugs">
+        <h2>Bug Report</h2>
+        <div class="th-page-sub">Report a bug on GitHub with optional diagnostic info (no tokens or private chat included).</div>
+        <div class="th-section">
+          <div class="th-section-title">Report Details</div>
+          <div class="th-grid one-col">
+            <div class="th-row" data-search="bug report title">
+              <span class="th-label">Short Title</span>
+              <input type="text" class="th-input" id="th-bug-title" maxlength="100" placeholder="e.g. AutoBreak shot an arrow in trap">
+            </div>
+            <div class="th-row" data-search="bug report category">
+              <span class="th-label">Category</span>
+              <select class="th-select" id="th-bug-category">
+                <option value="Combat / Trap">Combat / Trap</option>
+                <option value="AutoHeal / Shame">AutoHeal / Shame</option>
+                <option value="Weapons / Keybinds">Weapons / Keybinds</option>
+                <option value="Visuals / UI">Visuals / UI</option>
+                <option value="Performance">Performance</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;">
+              <span class="th-label">What happened &amp; steps to reproduce</span>
+              <textarea id="th-bug-desc" rows="5" placeholder="Describe what happened, what you were holding, and what you expected..." style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.04);color:var(--th-text);border:1px solid var(--th-border);border-radius:8px;padding:10px;font-family:inherit;font-size:12.5px;resize:vertical;"></textarea>
+            </div>
+            <div class="th-row" data-search="attach diagnostics">
+              <span class="th-label">Attach Diagnostic Snapshot (version, flags, weapons, last 15 packet headers)</span>
+              <label class="th-switch"><input type="checkbox" id="th-bug-diag" checked><span class="th-slider"></span></label>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <button class="th-btn" id="th-bug-github-btn">Open GitHub Issue</button>
+            <button class="th-btn secondary" id="th-bug-copy-btn">Copy Markdown Report</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private buildCreditsTab(): string {
     return `
       <div class="th-page" data-page="credits">
@@ -1453,6 +1559,31 @@ export class ThalorUI {
       a.click();
       URL.revokeObjectURL(url);
       this.notify("info", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
+    });
+
+    const readBugInput = (): BugReportInput => ({
+      title: root.querySelector<HTMLInputElement>("#th-bug-title")?.value || "",
+      category: root.querySelector<HTMLSelectElement>("#th-bug-category")?.value || "Other",
+      description: root.querySelector<HTMLTextAreaElement>("#th-bug-desc")?.value || "",
+      includeDiagnostics: Boolean(root.querySelector<HTMLInputElement>("#th-bug-diag")?.checked),
+      state: this.state,
+      settings: this.getSettings(),
+    });
+
+    root.querySelector("#th-bug-github-btn")?.addEventListener("click", () => {
+      const url = buildGitHubIssueUrl(readBugInput());
+      window.open(url, "_blank", "noopener,noreferrer");
+      this.notify("info", "Bug Report", "Opened pre-filled GitHub issue in a new tab.", 2500);
+    });
+
+    root.querySelector("#th-bug-copy-btn")?.addEventListener("click", async () => {
+      const md = buildBugReportMarkdown(readBugInput());
+      try {
+        await navigator.clipboard.writeText(md);
+        this.notify("info", "Copied", "Bug report Markdown copied to clipboard.", 2200);
+      } catch {
+        this.notify("warning", "Clipboard Blocked", "Copy failed — use Open GitHub Issue instead.", 2600);
+      }
     });
 
     root.querySelector("#th-selftest-btn")?.addEventListener("click", () => this.runSelfTest());

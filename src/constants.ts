@@ -1,4 +1,4 @@
-export const VERSION = "2.4.1";
+export const VERSION = "2.4.2";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 export const HAT_COOLDOWN_MS = 1500;
 
@@ -9,6 +9,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "2.4.2",
+    date: "2026-12-24",
+    changes: [
+      "Added in-game Bug Report tab (and //bug chat command): submit a pre-filled GitHub issue or copy formatted Markdown with optional diagnostics (version, weapons, active flags, stats, last 15 packet headers)",
+      "Added a subtle 'BREAKING TRAP' status pill overlay above the player while Trap Escape owns control",
+      "Added ui.openTab(tabName) helper for direct menu tab navigation",
+    ],
+  },
   {
     version: "2.4.1",
     date: "2026-12-24",

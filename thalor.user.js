@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      2.4.1
+// @version      2.4.2
 // @description  Thalor — Modular Sploop.io utility, combat & modder-debug client powered by sploop.io-api v2
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -3471,10 +3471,19 @@
   }
 
   // src/constants.ts
-  var VERSION = "2.4.1";
+  var VERSION = "2.4.2";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
+    {
+      version: "2.4.2",
+      date: "2026-12-24",
+      changes: [
+        "Added in-game Bug Report tab (and //bug chat command): submit a pre-filled GitHub issue or copy formatted Markdown with optional diagnostics (version, weapons, active flags, stats, last 15 packet headers)",
+        "Added a subtle 'BREAKING TRAP' status pill overlay above the player while Trap Escape owns control",
+        "Added ui.openTab(tabName) helper for direct menu tab navigation"
+      ]
+    },
     {
       version: "2.4.1",
       date: "2026-12-24",
@@ -5503,6 +5512,26 @@
         this.ctx.fillStyle = grad;
         this.ctx.fillRect(0, 0, w, h);
       }
+      if (this.state.flags.breakingTrap && this.state.player.alive) {
+        this.ctx.save();
+        this.ctx.font = "700 12px system-ui, -apple-system, sans-serif";
+        const label = "BREAKING TRAP";
+        const tw = this.ctx.measureText(label).width;
+        const bx = cx - tw / 2 - 12;
+        const by = cy - 92;
+        this.ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
+        this.ctx.strokeStyle = "rgba(245, 158, 11, 0.9)";
+        this.ctx.lineWidth = 1.5;
+        this.ctx.beginPath();
+        this.ctx.roundRect(bx, by, tw + 24, 24, 12);
+        this.ctx.fill();
+        this.ctx.stroke();
+        this.ctx.fillStyle = "#fbbf24";
+        this.ctx.textAlign = "center";
+        this.ctx.textBaseline = "middle";
+        this.ctx.fillText(label, cx, by + 12.5);
+        this.ctx.restore();
+      }
       if (settings.debug.showRangeRings) {
         this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
         this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
@@ -5873,6 +5902,43 @@
   function escapeHtml(str) {
     return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   }
+  function buildBugReportMarkdown(input) {
+    const lines = [
+      `### Category`,
+      input.category || "Other",
+      "",
+      `### Description`,
+      input.description.trim() || "_No description provided._"
+    ];
+    if (input.includeDiagnostics) {
+      const s = input.settings.combat;
+      const enabledCombat = Object.entries(s).filter(([, v]) => v === true).map(([k]) => k).join(", ");
+      const recentPackets = input.state.packetLog.slice(-15).map((p) => `${p.direction.toUpperCase()} op=${p.opcode} (${p.name}) len=${p.size}`).join("\n");
+      lines.push(
+        "",
+        `### Diagnostics`,
+        `- **Version:** Thalor v${VERSION}`,
+        `- **Alive / HP:** ${input.state.player.alive} / ${Math.round(input.state.player.health)}`,
+        `- **Weapons:** primary=${input.state.itemBar.primary}, secondary=${input.state.itemBar.secondary}, mainSlot=${input.state.mainWeapon}, hat=${input.state.player.hat}`,
+        `- **Stats:** FPS=${input.state.stats.fps}, Ping=${input.state.stats.ping}ms, CPS=${input.state.stats.cps}, PPS=${input.state.stats.pps}`,
+        `- **Trapped:** ${input.state.flags.breakingTrap} (trapId=${input.state.flags.trapId ?? "none"})`,
+        `- **Enabled Combat Flags:** ${enabledCombat || "none"}`,
+        `- **Browser:** ${typeof navigator !== "undefined" ? navigator.userAgent : "unknown"}`
+      );
+      if (recentPackets) {
+        lines.push("", "```text", recentPackets, "```");
+      }
+    }
+    return lines.join("\n");
+  }
+  function buildGitHubIssueUrl(input) {
+    const cleanTitle = `[${input.category}] ${input.title.trim() || "Bug report"}`.slice(0, 120);
+    const rawBody = buildBugReportMarkdown(input);
+    const body = rawBody.length > 3500 ? `${rawBody.slice(0, 3500)}
+
+_(truncated)_` : rawBody;
+    return `https://github.com/watispro1/Thalor-for-sploop.io/issues/new?title=${encodeURIComponent(cleanTitle)}&body=${encodeURIComponent(body)}`;
+  }
   function getByPath(obj, path) {
     return path.split(".").reduce(
       (acc, part) => acc && typeof acc === "object" ? acc[part] : void 0,
@@ -6050,6 +6116,16 @@
       this.menuRoot.classList.toggle("open", this.state.menuOpen);
       this.statusHud?.classList.toggle("draggable", this.state.menuOpen);
       this.targetHud?.classList.toggle("draggable", this.state.menuOpen);
+    }
+    openTab(tabName) {
+      if (!this.menuRoot) return;
+      if (!this.state.menuOpen) this.toggleMenu();
+      this.menuRoot.querySelectorAll(".th-nav-btn").forEach((b) => {
+        b.classList.toggle("active", b.dataset.tab === tabName);
+      });
+      this.menuRoot.querySelectorAll(".th-page").forEach((p) => {
+        p.classList.toggle("active", p.dataset.page === tabName);
+      });
     }
     makeDraggable(el, onSave) {
       let dragging = false;
@@ -6522,6 +6598,7 @@
             <button class="th-nav-btn" data-tab="misc">${ICONS.misc}<span>Misc</span></button>
             <button class="th-nav-btn" data-tab="debug">${ICONS.debug}<span>Debug</span></button>
             <button class="th-nav-btn" data-tab="changelog">${ICONS.changelog}<span>Changelog</span></button>
+            <button class="th-nav-btn" data-tab="bugs">${ICONS.debug}<span>Bug Report</span></button>
             <button class="th-nav-btn" data-tab="credits">${ICONS.credits}<span>Credits</span></button>
             <div class="th-nav-footer">
               <div class="th-quick-row">
@@ -6538,6 +6615,7 @@
             ${this.buildMiscTab()}
             ${this.buildDebugTab()}
             ${this.buildChangelogTab()}
+            ${this.buildBugReportTab()}
             ${this.buildCreditsTab()}
           </div>
         </div>
@@ -6965,6 +7043,46 @@
       </div>
     `;
     }
+    buildBugReportTab() {
+      return `
+      <div class="th-page" data-page="bugs">
+        <h2>Bug Report</h2>
+        <div class="th-page-sub">Report a bug on GitHub with optional diagnostic info (no tokens or private chat included).</div>
+        <div class="th-section">
+          <div class="th-section-title">Report Details</div>
+          <div class="th-grid one-col">
+            <div class="th-row" data-search="bug report title">
+              <span class="th-label">Short Title</span>
+              <input type="text" class="th-input" id="th-bug-title" maxlength="100" placeholder="e.g. AutoBreak shot an arrow in trap">
+            </div>
+            <div class="th-row" data-search="bug report category">
+              <span class="th-label">Category</span>
+              <select class="th-select" id="th-bug-category">
+                <option value="Combat / Trap">Combat / Trap</option>
+                <option value="AutoHeal / Shame">AutoHeal / Shame</option>
+                <option value="Weapons / Keybinds">Weapons / Keybinds</option>
+                <option value="Visuals / UI">Visuals / UI</option>
+                <option value="Performance">Performance</option>
+                <option value="Other">Other</option>
+              </select>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:6px;padding:6px 0;">
+              <span class="th-label">What happened &amp; steps to reproduce</span>
+              <textarea id="th-bug-desc" rows="5" placeholder="Describe what happened, what you were holding, and what you expected..." style="width:100%;box-sizing:border-box;background:rgba(255,255,255,0.04);color:var(--th-text);border:1px solid var(--th-border);border-radius:8px;padding:10px;font-family:inherit;font-size:12.5px;resize:vertical;"></textarea>
+            </div>
+            <div class="th-row" data-search="attach diagnostics">
+              <span class="th-label">Attach Diagnostic Snapshot (version, flags, weapons, last 15 packet headers)</span>
+              <label class="th-switch"><input type="checkbox" id="th-bug-diag" checked><span class="th-slider"></span></label>
+            </div>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;">
+            <button class="th-btn" id="th-bug-github-btn">Open GitHub Issue</button>
+            <button class="th-btn secondary" id="th-bug-copy-btn">Copy Markdown Report</button>
+          </div>
+        </div>
+      </div>
+    `;
+    }
     buildCreditsTab() {
       return `
       <div class="th-page" data-page="credits">
@@ -7178,6 +7296,28 @@
         a.click();
         URL.revokeObjectURL(url);
         this.notify("info", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
+      });
+      const readBugInput = () => ({
+        title: root.querySelector("#th-bug-title")?.value || "",
+        category: root.querySelector("#th-bug-category")?.value || "Other",
+        description: root.querySelector("#th-bug-desc")?.value || "",
+        includeDiagnostics: Boolean(root.querySelector("#th-bug-diag")?.checked),
+        state: this.state,
+        settings: this.getSettings()
+      });
+      root.querySelector("#th-bug-github-btn")?.addEventListener("click", () => {
+        const url = buildGitHubIssueUrl(readBugInput());
+        window.open(url, "_blank", "noopener,noreferrer");
+        this.notify("info", "Bug Report", "Opened pre-filled GitHub issue in a new tab.", 2500);
+      });
+      root.querySelector("#th-bug-copy-btn")?.addEventListener("click", async () => {
+        const md = buildBugReportMarkdown(readBugInput());
+        try {
+          await navigator.clipboard.writeText(md);
+          this.notify("info", "Copied", "Bug report Markdown copied to clipboard.", 2200);
+        } catch {
+          this.notify("warning", "Clipboard Blocked", "Copy failed \u2014 use Open GitHub Issue instead.", 2600);
+        }
       });
       root.querySelector("#th-selftest-btn")?.addEventListener("click", () => this.runSelfTest());
       root.querySelector("#th-export-btn")?.addEventListener("click", () => {
@@ -7644,8 +7784,11 @@
       ui.syncAllUi();
       notify("info", "Debug Overlays", next ? "Enabled all debug overlays." : "Disabled debug overlays.", 2200);
     };
+    const runBugCmd = () => {
+      ui.openTab("bugs");
+    };
     const runHelpCmd = () => {
-      notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug", 4500);
+      notify("info", "Thalor Commands", "//preset | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 4500);
     };
     api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
     api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
@@ -7654,6 +7797,7 @@
     api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
     api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
     api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
+    api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
     api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
     api.events.on("chat:message", (msg) => {
       if (!msg || typeof msg !== "object" || !("text" in msg)) return;
@@ -7670,6 +7814,7 @@
       else if (cmd === "coords") runCoordsCmd();
       else if (cmd === "zoom") runZoomCmd(args[0]);
       else if (cmd === "debug") runDebugCmd();
+      else if (cmd === "bug") runBugCmd();
       else if (cmd === "help") runHelpCmd();
     });
     api.start();
