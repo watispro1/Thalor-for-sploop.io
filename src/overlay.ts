@@ -245,23 +245,44 @@ export class ThalorOverlay {
       this.renderer.drawRangeRing(cx, cy, 200 * z, "rgba(139, 92, 246, 0.55)");
     }
 
-    // 1b. Trap Warning Rings (enemy traps within 220px + ally traps catching an enemy)
+    // 1b. Trap & Enemy Spike Warning Rings
     if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
       for (const ent of this.state.entities.values()) {
-        if (ent.type !== RawEntityType.TRAP) continue;
+        const isTrap = ent.type === RawEntityType.TRAP;
+        const isSpike =
+          ent.type === RawEntityType.SPIKE ||
+          ent.type === RawEntityType.HARD_SPIKE ||
+          ent.type === RawEntityType.WOOD_SPIKE;
+        if (!isTrap && !isSpike) continue;
+
         const dx = ent.x - this.state.player.x;
         const dy = ent.y - this.state.player.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 360) continue;
+
         const tx = cx + dx * z;
         const ty = cy + dy * z;
-        if (isAlly(this.state, ent)) {
-          const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
-          if (hasVictim) {
-            this.renderer.drawCircle(tx, ty, 36 * z, { color: "#4ade80", lineWidth: 2.5 });
+        const ally = isAlly(this.state, ent);
+
+        if (isTrap) {
+          if (ally) {
+            const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
+            if (hasVictim) {
+              this.renderer.drawCircle(tx, ty, 36 * z, { color: "#4ade80", lineWidth: 2.5 });
+            }
+          } else if (dist <= 220) {
+            this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
           }
-        } else if (dist <= 220) {
-          this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
+        } else if (!ally && dist <= 320) {
+          if (dist <= 125) {
+            this.renderer.drawCircle(tx, ty, 36 * z, {
+              color: "#ff4d6d",
+              fill: "rgba(239, 68, 68, 0.14)",
+              lineWidth: 2.5,
+            });
+          } else {
+            this.renderer.drawCircle(tx, ty, 35 * z, { color: "#ef4444", lineWidth: 2, dash: [4, 4] });
+          }
         }
       }
     }

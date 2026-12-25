@@ -1626,4 +1626,64 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       document.getElementById("thalor-overlay-canvas")?.remove();
     }
   });
+
+  it("draws warning rings around nearby enemy spikes and skips ally spikes", () => {
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.visuals.radar = false;
+    settings.visuals.damageVignette = false;
+    settings.visuals.killEffect = false;
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.x = 1000;
+    state.player.y = 5000;
+
+    // Enemy spike (close lethal <= 125px), enemy hard spike (mid <= 320px), and ally spike (ignored)
+    state.entities.set(901, {
+      id: 901, sid: 99, type: RawEntityType.SPIKE, x: 1090, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(902, {
+      id: 902, sid: 99, type: RawEntityType.HARD_SPIKE, x: 1220, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(903, {
+      id: 903, sid: 7, type: RawEntityType.SPIKE, x: 1080, y: 5040,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+
+    const drawnArcs: Array<{ x: number; y: number; strokeStyle: string }> = [];
+    const fakeCtx = {
+      canvas: { width: 1280, height: 720 },
+      clearRect: () => {},
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      arc(this: { strokeStyle: string }, x: number, y: number) {
+        drawnArcs.push({ x, y, strokeStyle: String(this.strokeStyle) });
+      },
+      stroke: () => {},
+      fill: () => {},
+      setLineDash: () => {},
+      strokeStyle: "",
+      fillStyle: "",
+      lineWidth: 1,
+      globalAlpha: 1,
+    } as unknown as CanvasRenderingContext2D;
+
+    const getCtxSpy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeCtx);
+    try {
+      const overlay = new ThalorOverlay(state, () => settings);
+      overlay.mount();
+      overlay.render();
+      // Should draw 2 enemy spikes (901 lethal red, 902 dashed red) and NOT ally spike 903
+      expect(drawnArcs.length).toBe(2);
+      expect(drawnArcs.some((a) => a.strokeStyle === "#ff4d6d")).toBe(true);
+      expect(drawnArcs.some((a) => a.strokeStyle === "#ef4444")).toBe(true);
+    } finally {
+      getCtxSpy.mockRestore();
+      document.getElementById("thalor-overlay-canvas")?.remove();
+    }
+  });
 });
