@@ -7168,9 +7168,7 @@
       }
       if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
         for (const ent of this.state.entities.values()) {
-          const isTrap = ent.type === RawEntityType.TRAP;
-          const isSpike = ent.type === RawEntityType.SPIKE || ent.type === RawEntityType.HARD_SPIKE || ent.type === RawEntityType.WOOD_SPIKE;
-          if (!isTrap && !isSpike) continue;
+          if (ent.type === RawEntityType.PLAYER || ent.type === RawEntityType.FIREBALL) continue;
           const dx = ent.x - this.state.player.x;
           const dy = ent.y - this.state.player.y;
           const dist = Math.hypot(dx, dy);
@@ -7178,6 +7176,8 @@
           const tx = cx + dx * z;
           const ty = cy + dy * z;
           const ally = isAlly(this.state, ent);
+          const isTrap = ent.type === RawEntityType.TRAP;
+          const isSpike = ent.type === RawEntityType.SPIKE || ent.type === RawEntityType.HARD_SPIKE || ent.type === RawEntityType.WOOD_SPIKE;
           if (isTrap) {
             if (ally) {
               const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
@@ -7187,7 +7187,7 @@
             } else if (dist <= 220) {
               this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
             }
-          } else if (!ally && dist <= 320) {
+          } else if (isSpike && !ally && dist <= 320) {
             if (dist <= 125) {
               this.renderer.drawCircle(tx, ty, 36 * z, {
                 color: "#ff4d6d",
@@ -7198,6 +7198,13 @@
               this.renderer.drawCircle(tx, ty, 35 * z, { color: "#ef4444", lineWidth: 2, dash: [4, 4] });
             }
           }
+          if (ent.sid > 0) {
+            const sidColor = ally ? "#4ade80" : isSpike ? "#fca5a5" : isTrap ? "#fde68a" : "#cbd5e1";
+            this.renderer.drawLabel(tx, ty + 20 * z, `SID:${ent.sid}`, {
+              color: sidColor,
+              font: "700 10px ui-monospace, monospace"
+            });
+          }
         }
       }
       if (this.state.enemiesList.length > 0) {
@@ -7205,14 +7212,20 @@
         for (const enemy of this.state.enemiesList) {
           const dx = enemy.x - this.state.player.x;
           const dy = enemy.y - this.state.player.y;
+          const dist = Math.hypot(dx, dy);
           const sx = cx + dx * z;
           const sy = cy + dy * z;
+          if (!settings.visuals.performanceMode && !settings.combat.legitMode && enemy.sid > 0 && dist <= 480) {
+            this.renderer.drawLabel(sx, sy + 36 * z, `SID:${enemy.sid}`, {
+              color: "#fda4af",
+              font: "700 10px ui-monospace, monospace"
+            });
+          }
           if (settings.visuals.enemyTracers) {
             this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
             if (settings.visuals.tracerInfo) {
-              const dist = Math.round(Math.hypot(dx, dy));
               const hp = Math.round(enemy.health || 0);
-              this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${dist}px | ${hp}HP`, {
+              this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${Math.round(dist)}px | ${hp}HP`, {
                 color: tracerColor,
                 font: "700 11px Inter, system-ui, sans-serif"
               });
@@ -7231,8 +7244,8 @@
           if (settings.debug.showEntityLabels) {
             this.renderer.drawLabel(
               sx,
-              sy + 48 * z,
-              `#${enemy.id} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
+              sy + 50 * z,
+              `#${enemy.id} sid:${enemy.sid} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
               { color: "#e5e7eb", font: "600 10.5px monospace" }
             );
           }
@@ -7245,14 +7258,26 @@
         this.renderer.drawCircle(px, py, 6, { color: theme.hi, lineWidth: 2 });
         this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
       }
-      if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
+      if (this.state.teammatesList.length > 0) {
         const color2 = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
         for (const mate of this.state.teammatesList) {
-          this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x) * z, cy + (mate.y - this.state.player.y) * z, {
-            color: color2,
-            lineWidth: 1.5,
-            dash: [6, 4]
-          });
+          const dx = mate.x - this.state.player.x;
+          const dy = mate.y - this.state.player.y;
+          const mx = cx + dx * z;
+          const my = cy + dy * z;
+          if (settings.visuals.teammateTracers) {
+            this.renderer.drawLine(cx, cy, mx, my, {
+              color: color2,
+              lineWidth: 1.5,
+              dash: [6, 4]
+            });
+          }
+          if (!settings.visuals.performanceMode && !settings.combat.legitMode && mate.sid > 0 && Math.hypot(dx, dy) <= 480) {
+            this.renderer.drawLabel(mx, my + 36 * z, `SID:${mate.sid}`, {
+              color: "#4ade80",
+              font: "700 10px ui-monospace, monospace"
+            });
+          }
         }
       }
       if (settings.visuals.visualAim) {
@@ -8713,7 +8738,7 @@
         { class: "th-hud th-hud-target", "data-hud": "target" },
         h("div", { class: "th-target-head" }, keep("tName", h("span", { class: "th-target-name", text: "Target" })), keep("tStatus", h("span", { class: "th-hud-pill", text: "\u2014" }))),
         h("div", { class: "th-target-bar" }, keep("tHp", h("div", { class: "th-target-fill" })), keep("tHpVal", h("span", { class: "th-target-hp", text: "100" }))),
-        h("div", { class: "th-target-meta" }, keep("tDist", h("span", { class: "th-chip" })), keep("tWep", h("span", { class: "th-chip" })), keep("tHat", h("span", { class: "th-chip" })))
+        h("div", { class: "th-target-meta" }, keep("tSid", h("span", { class: "th-chip" })), keep("tDist", h("span", { class: "th-chip" })), keep("tWep", h("span", { class: "th-chip" })), keep("tHat", h("span", { class: "th-chip" })))
       );
       const key = (id, label, wide = false) => keep(id, h("div", { class: `th-ks-key${wide ? " wide" : ""}`, text: label }));
       const keystrokes = h(
@@ -8892,8 +8917,9 @@
           if (!state.player.alive) r("coords").textContent = "spawn to track coords";
           else {
             const biome = getBiomeAt(state.player.y);
+            const sid = state.player.sid > 0 ? ` \xB7 SID ${state.player.sid}` : "";
             const zoom = s.visuals.smoothZoom ? ` \xB7 ${Math.round(state.zoom.current * 100)}%` : "";
-            r("coords").textContent = s.misc.streamerMode ? `${biome}${zoom}` : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} \xB7 ${biome}${zoom}`;
+            r("coords").textContent = s.misc.streamerMode ? `${biome}${sid}${zoom}` : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} \xB7 ${biome}${sid}${zoom}`;
           }
         }
         const prog = protocol.hatCooldownProgress();
@@ -8934,6 +8960,7 @@
         r("tHp").style.width = `${hp}%`;
         r("tHp").style.background = hpColor(hp);
         r("tHpVal").textContent = `${hp} HP`;
+        r("tSid").textContent = `SID ${enemy.sid}`;
         r("tDist").textContent = `${Math.round(dist)} px`;
         r("tWep").textContent = WEAPON_NAMES[enemy.weapon] || "Unknown";
         r("tHat").textContent = HAT_NAMES[enemy.hat] || "No hat";
@@ -8946,6 +8973,7 @@
           r("tHp").style.width = "72%";
           r("tHp").style.background = hpColor(72);
           r("tHpVal").textContent = "72 HP";
+          r("tSid").textContent = "SID 12";
           r("tDist").textContent = "180 px";
           r("tWep").textContent = "Katana";
           r("tHat").textContent = "Berserker";
@@ -9167,7 +9195,7 @@ _(truncated)_` : rawBody;
       el: c.el,
       update: () => {
         const st = ctx.state;
-        pos.value.textContent = `#${st.player.id} (${Math.round(st.player.x)}, ${Math.round(st.player.y)})`;
+        pos.value.textContent = `#${st.player.id} sid=${st.player.sid} (${Math.round(st.player.x)}, ${Math.round(st.player.y)})`;
         wep.value.textContent = `${WEAPON_NAMES[st.player.weapon] || st.player.weapon} (id=${st.player.weapon})`;
         const pName = WEAPON_NAMES[st.itemBar.primary] || String(st.itemBar.primary);
         const sName = st.itemBar.secondary === -1 ? "None" : WEAPON_NAMES[st.itemBar.secondary] || String(st.itemBar.secondary);

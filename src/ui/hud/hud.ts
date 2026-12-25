@@ -81,7 +81,7 @@ export class HudManager {
       { class: "th-hud th-hud-target", "data-hud": "target" },
       h("div", { class: "th-target-head" }, keep("tName", h("span", { class: "th-target-name", text: "Target" })), keep("tStatus", h("span", { class: "th-hud-pill", text: "—" }))),
       h("div", { class: "th-target-bar" }, keep("tHp", h("div", { class: "th-target-fill" })), keep("tHpVal", h("span", { class: "th-target-hp", text: "100" }))),
-      h("div", { class: "th-target-meta" }, keep("tDist", h("span", { class: "th-chip" })), keep("tWep", h("span", { class: "th-chip" })), keep("tHat", h("span", { class: "th-chip" }))),
+      h("div", { class: "th-target-meta" }, keep("tSid", h("span", { class: "th-chip" })), keep("tDist", h("span", { class: "th-chip" })), keep("tWep", h("span", { class: "th-chip" })), keep("tHat", h("span", { class: "th-chip" }))),
     );
 
     const key = (id: string, label: string, wide = false) => keep(id, h("div", { class: `th-ks-key${wide ? " wide" : ""}`, text: label }));
@@ -276,10 +276,11 @@ export class HudManager {
         if (!state.player.alive) r("coords").textContent = "spawn to track coords";
         else {
           const biome = getBiomeName(state.player.y);
+          const sid = state.player.sid > 0 ? ` · SID ${state.player.sid}` : "";
           const zoom = s.visuals.smoothZoom ? ` · ${Math.round(state.zoom.current * 100)}%` : "";
           r("coords").textContent = s.misc.streamerMode
-            ? `${biome}${zoom}`
-            : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} · ${biome}${zoom}`;
+            ? `${biome}${sid}${zoom}`
+            : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} · ${biome}${sid}${zoom}`;
         }
       }
 
@@ -324,6 +325,7 @@ export class HudManager {
       r("tHp").style.width = `${hp}%`;
       r("tHp").style.background = hpColor(hp);
       r("tHpVal").textContent = `${hp} HP`;
+      r("tSid").textContent = `SID ${enemy.sid}`;
       r("tDist").textContent = `${Math.round(dist)} px`;
       r("tWep").textContent = WEAPON_NAMES[enemy.weapon] || "Unknown";
       r("tHat").textContent = HAT_NAMES[enemy.hat] || "No hat";
@@ -336,6 +338,7 @@ export class HudManager {
         r("tHp").style.width = "72%";
         r("tHp").style.background = hpColor(72);
         r("tHpVal").textContent = "72 HP";
+        r("tSid").textContent = "SID 12";
         r("tDist").textContent = "180 px";
         r("tWep").textContent = "Katana";
         r("tHat").textContent = "Berserker";

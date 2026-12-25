@@ -17,7 +17,7 @@ export const inspectorPanel: PanelFactory = (ctx) => {
     el: c.el,
     update: () => {
       const st = ctx.state;
-      pos.value.textContent = `#${st.player.id} (${Math.round(st.player.x)}, ${Math.round(st.player.y)})`;
+      pos.value.textContent = `#${st.player.id} sid=${st.player.sid} (${Math.round(st.player.x)}, ${Math.round(st.player.y)})`;
       wep.value.textContent = `${WEAPON_NAMES[st.player.weapon] || st.player.weapon} (id=${st.player.weapon})`;
       const pName = WEAPON_NAMES[st.itemBar.primary] || String(st.itemBar.primary);
       const sName = st.itemBar.secondary === -1 ? "None" : WEAPON_NAMES[st.itemBar.secondary] || String(st.itemBar.secondary);

@@ -245,16 +245,10 @@ export class ThalorOverlay {
       this.renderer.drawRangeRing(cx, cy, 200 * z, "rgba(139, 92, 246, 0.55)");
     }
 
-    // 1b. Trap & Enemy Spike Warning Rings
+    // 1b. Trap & Enemy Spike Warning Rings + Building SID Ownership Tags
     if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
       for (const ent of this.state.entities.values()) {
-        const isTrap = ent.type === RawEntityType.TRAP;
-        const isSpike =
-          ent.type === RawEntityType.SPIKE ||
-          ent.type === RawEntityType.HARD_SPIKE ||
-          ent.type === RawEntityType.WOOD_SPIKE;
-        if (!isTrap && !isSpike) continue;
-
+        if (ent.type === RawEntityType.PLAYER || ent.type === RawEntityType.FIREBALL) continue;
         const dx = ent.x - this.state.player.x;
         const dy = ent.y - this.state.player.y;
         const dist = Math.hypot(dx, dy);
@@ -263,6 +257,11 @@ export class ThalorOverlay {
         const tx = cx + dx * z;
         const ty = cy + dy * z;
         const ally = isAlly(this.state, ent);
+        const isTrap = ent.type === RawEntityType.TRAP;
+        const isSpike =
+          ent.type === RawEntityType.SPIKE ||
+          ent.type === RawEntityType.HARD_SPIKE ||
+          ent.type === RawEntityType.WOOD_SPIKE;
 
         if (isTrap) {
           if (ally) {
@@ -273,7 +272,7 @@ export class ThalorOverlay {
           } else if (dist <= 220) {
             this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
           }
-        } else if (!ally && dist <= 320) {
+        } else if (isSpike && !ally && dist <= 320) {
           if (dist <= 125) {
             this.renderer.drawCircle(tx, ty, 36 * z, {
               color: "#ff4d6d",
@@ -284,24 +283,39 @@ export class ThalorOverlay {
             this.renderer.drawCircle(tx, ty, 35 * z, { color: "#ef4444", lineWidth: 2, dash: [4, 4] });
           }
         }
+
+        if (ent.sid > 0) {
+          const sidColor = ally ? "#4ade80" : isSpike ? "#fca5a5" : isTrap ? "#fde68a" : "#cbd5e1";
+          this.renderer.drawLabel(tx, ty + 20 * z, `SID:${ent.sid}`, {
+            color: sidColor,
+            font: "700 10px ui-monospace, monospace",
+          });
+        }
       }
     }
 
-    // 2. Enemy Tracers & Debug Overlays
+    // 2. Enemy Tracers, SID Tags & Debug Overlays
     if (this.state.enemiesList.length > 0) {
       const tracerColor = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.enemyColor;
       for (const enemy of this.state.enemiesList) {
         const dx = enemy.x - this.state.player.x;
         const dy = enemy.y - this.state.player.y;
+        const dist = Math.hypot(dx, dy);
         const sx = cx + dx * z;
         const sy = cy + dy * z;
+
+        if (!settings.visuals.performanceMode && !settings.combat.legitMode && enemy.sid > 0 && dist <= 480) {
+          this.renderer.drawLabel(sx, sy + 36 * z, `SID:${enemy.sid}`, {
+            color: "#fda4af",
+            font: "700 10px ui-monospace, monospace",
+          });
+        }
 
         if (settings.visuals.enemyTracers) {
           this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
           if (settings.visuals.tracerInfo) {
-            const dist = Math.round(Math.hypot(dx, dy));
             const hp = Math.round(enemy.health || 0);
-            this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${dist}px | ${hp}HP`, {
+            this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${Math.round(dist)}px | ${hp}HP`, {
               color: tracerColor,
               font: "700 11px Inter, system-ui, sans-serif",
             });
@@ -323,8 +337,8 @@ export class ThalorOverlay {
         if (settings.debug.showEntityLabels) {
           this.renderer.drawLabel(
             sx,
-            sy + 48 * z,
-            `#${enemy.id} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
+            sy + 50 * z,
+            `#${enemy.id} sid:${enemy.sid} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
             { color: "#e5e7eb", font: "600 10.5px monospace" },
           );
         }
@@ -340,15 +354,27 @@ export class ThalorOverlay {
       this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
     }
 
-    // 4. Teammate Tracers
-    if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
+    // 4. Teammate Tracers & SID Tags
+    if (this.state.teammatesList.length > 0) {
       const color = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
       for (const mate of this.state.teammatesList) {
-        this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x) * z, cy + (mate.y - this.state.player.y) * z, {
-          color,
-          lineWidth: 1.5,
-          dash: [6, 4],
-        });
+        const dx = mate.x - this.state.player.x;
+        const dy = mate.y - this.state.player.y;
+        const mx = cx + dx * z;
+        const my = cy + dy * z;
+        if (settings.visuals.teammateTracers) {
+          this.renderer.drawLine(cx, cy, mx, my, {
+            color,
+            lineWidth: 1.5,
+            dash: [6, 4],
+          });
+        }
+        if (!settings.visuals.performanceMode && !settings.combat.legitMode && mate.sid > 0 && Math.hypot(dx, dy) <= 480) {
+          this.renderer.drawLabel(mx, my + 36 * z, `SID:${mate.sid}`, {
+            color: "#4ade80",
+            font: "700 10px ui-monospace, monospace",
+          });
+        }
       }
     }
 

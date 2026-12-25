@@ -1653,7 +1653,16 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
     });
 
+    // Also add a nearby enemy player with sid 99 to match against enemy spikes
+    const enemyPlayer = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1180, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(99, enemyPlayer);
+    state.enemiesList = [enemyPlayer];
+
     const drawnArcs: Array<{ x: number; y: number; strokeStyle: string }> = [];
+    const drawnTexts: string[] = [];
     const fakeCtx = {
       canvas: { width: 1280, height: 720 },
       clearRect: () => {},
@@ -1666,8 +1675,17 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       stroke: () => {},
       fill: () => {},
       setLineDash: () => {},
+      measureText: (t: string) => ({ width: t.length * 6 }),
+      fillRect: () => {},
+      strokeText: () => {},
+      fillText: (text: string) => {
+        drawnTexts.push(text);
+      },
       strokeStyle: "",
       fillStyle: "",
+      font: "",
+      textAlign: "left",
+      textBaseline: "alphabetic",
       lineWidth: 1,
       globalAlpha: 1,
     } as unknown as CanvasRenderingContext2D;
@@ -1681,6 +1699,9 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       expect(drawnArcs.length).toBe(2);
       expect(drawnArcs.some((a) => a.strokeStyle === "#ff4d6d")).toBe(true);
       expect(drawnArcs.some((a) => a.strokeStyle === "#ef4444")).toBe(true);
+      // Should draw SID labels on both enemy/ally buildings and enemy player
+      expect(drawnTexts.filter((t) => t === "SID:99").length).toBeGreaterThanOrEqual(3);
+      expect(drawnTexts).toContain("SID:7");
     } finally {
       getCtxSpy.mockRestore();
       document.getElementById("thalor-overlay-canvas")?.remove();
