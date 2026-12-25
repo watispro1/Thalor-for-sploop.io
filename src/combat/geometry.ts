@@ -1,7 +1,7 @@
 import type { Vec2 } from "sploop.io-api";
 import { ItemType, RawEntityType } from "../constants.js";
 import type { ThalorState } from "../protocol.js";
-import { hasSecondaryWeapon } from "../protocol.js";
+import { hasSecondaryWeapon, isAlly } from "../protocol.js";
 import type { ThalorSettings } from "../settings/index.js";
 import {
   MAP_MARGIN,
@@ -74,6 +74,54 @@ export function findFreePlacementAngles(
     if (!tooClose) picked.push(cand);
   }
   return picked;
+}
+
+/**
+ * Picks up to `count` free spike angles from `origin` that land closest to `target`
+ * so trap-kill spikes hug the enemy's hitbox instead of fanning blindly around the player.
+ */
+export function findSpikeAnglesAroundTarget(
+  state: ThalorState,
+  origin: Vec2,
+  target: { x: number; y: number },
+  count: number,
+  minSep = 0.45,
+): number[] {
+  const base = Math.atan2(target.y - origin.y, target.x - origin.x);
+  const candidates: Array<{ angle: number; distToTarget: number }> = [];
+  const samples = 16;
+  for (let i = 0; i < samples; i++) {
+    const angle = base + (i * Math.PI * 2) / samples;
+    if (!isPlacementFree(state, origin, angle)) continue;
+    const sx = origin.x + Math.cos(angle) * PLACE_OFFSET;
+    const sy = origin.y + Math.sin(angle) * PLACE_OFFSET;
+    const distToTarget = Math.hypot(sx - target.x, sy - target.y);
+    if (distToTarget <= 155) {
+      candidates.push({ angle, distToTarget });
+    }
+  }
+  candidates.sort((a, b) => a.distToTarget - b.distToTarget);
+
+  const picked: number[] = [];
+  for (const c of candidates) {
+    if (picked.length >= count) break;
+    const tooClose = picked.some((p) => {
+      const d = Math.abs(Math.atan2(Math.sin(c.angle - p), Math.cos(c.angle - p)));
+      return d < minSep;
+    });
+    if (!tooClose) picked.push(c.angle);
+  }
+  return picked;
+}
+
+/** True if an ally trap already exists within `radius` px of `(x, y)`. */
+export function hasAllyTrapNear(state: ThalorState, x: number, y: number, radius = 95): boolean {
+  for (const ent of state.entities.values()) {
+    if (ent.type === RawEntityType.TRAP && isAlly(state, ent) && Math.hypot(ent.x - x, ent.y - y) <= radius) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Best weapon slot for breaking structures (respects autoBreakWeapon; 'auto' uses Hammer 15 only, never Bow/Musket). */

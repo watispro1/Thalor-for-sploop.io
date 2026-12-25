@@ -6,7 +6,9 @@ import { cloneSettings, DEFAULT_SETTINGS } from "../src/settings/index.js";
 import {
   findFreePlacementAngle,
   findFreePlacementAngles,
+  findSpikeAnglesAroundTarget,
   getBreakSlot,
+  hasAllyTrapNear,
   isInRiver,
   isPlacementFree,
 } from "../src/combat/geometry.js";
@@ -658,5 +660,44 @@ describe("weapon reload and enemy swing tracking", () => {
     weapons.recordEnemySwing(99, 1050);
     hats.evaluate(buildCombatTick(state, settings, 1100), false);
     expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.IMMUNITY)).toBe(true);
+  });
+
+  it("picks spike angles hugging a trapped enemy and skips duplicate traps on already-covered spots", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const target = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1140, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(99, target);
+
+    const angles = findSpikeAnglesAroundTarget(state, new Vec2(1000, 5000), target, 3, 0.45);
+    expect(angles.length).toBeGreaterThan(0);
+    // First chosen spike must land closest to the enemy (within ~95px of target)
+    const sx = 1000 + Math.cos(angles[0]!) * 85;
+    const sy = 5000 + Math.sin(angles[0]!) * 85;
+    expect(Math.hypot(sx - target.x, sy - target.y)).toBeLessThan(95);
+
+    // Duplicate trap guard
+    state.entities.set(501, {
+      id: 501, sid: 7, type: RawEntityType.TRAP, x: 1140, y: 5050,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(hasAllyTrapNear(state, 1140, 5000, 95)).toBe(true);
+
+    // PlacerModule skips placing a redundant trap when predicted enemy spot is already covered by ally trap
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const placer = new PlacerModule(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => false, isBullspamming: () => false },
+    );
+    settings.combat.autoPlacer = true;
+    settings.combat.autoPlaceStyle = "dsync_plus";
+    state.nearestEnemy = target;
+    // Trap 501 is 50px away from target (not trapped inside <62px? Wait: 50 < 62 means trapped; put at 75px so NOT trapped yet but covered)
+    state.entities.get(501)!.y = 5075;
+    expect(placer.tick(buildCombatTick(state, settings))).toBe(false);
+    expect(sent.length).toBe(0);
   });
 });

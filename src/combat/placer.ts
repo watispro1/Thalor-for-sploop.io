@@ -2,7 +2,13 @@ import { Hats, ItemType, RawEntityType } from "../constants.js";
 import { isAlly, isEnemyInAllyTrap } from "../protocol.js";
 import { predictTargetPosition } from "./aim.js";
 import type { ActionLock } from "./context.js";
-import { findFreePlacementAngle, findFreePlacementAngles, isPlacementFree } from "./geometry.js";
+import {
+  findFreePlacementAngle,
+  findFreePlacementAngles,
+  findSpikeAnglesAroundTarget,
+  hasAllyTrapNear,
+  isPlacementFree,
+} from "./geometry.js";
 import type { HatArbiter } from "./hats.js";
 import type { CombatDeps, CombatTick, DestroyedEntityEvent } from "./types.js";
 
@@ -62,7 +68,7 @@ export class PlacerModule {
           return true;
         }
       } else if (enemyInMyTrap) {
-        const angles = findFreePlacementAngles(state, origin, nearAngle, 3, 1.4, 0.45);
+        const angles = findSpikeAnglesAroundTarget(state, origin, enemy, 3, 0.45);
         if (angles.length > 0) {
           state.flags.autoPlacerCooldown = true;
           this.services.actionLock.lock(150);
@@ -88,22 +94,24 @@ export class PlacerModule {
         }
       } else {
         const pred = predictTargetPosition(state.player, enemy, 24);
-        const angles = findFreePlacementAngles(state, origin, origin.angleTo(pred), 2, 0.95, 0.5);
-        if (angles.length > 0) {
-          state.flags.autoPlacerCooldown = true;
-          this.services.actionLock.lock(130);
-          protocol.place(ItemType.TRAP, angles[0]!);
-          if (angles[1] !== undefined && settings.combat.placementMode !== "standard") {
+        if (!hasAllyTrapNear(state, pred.x, pred.y, 95)) {
+          const angles = findFreePlacementAngles(state, origin, origin.angleTo(pred), 2, 0.95, 0.5);
+          if (angles.length > 0) {
+            state.flags.autoPlacerCooldown = true;
+            this.services.actionLock.lock(130);
+            protocol.place(ItemType.TRAP, angles[0]!);
+            if (angles[1] !== undefined && settings.combat.placementMode !== "standard") {
+              setTimeout(() => {
+                if (state.player.alive && !this.services.isTrapped()) {
+                  protocol.place(ItemType.TRAP, angles[1]!);
+                }
+              }, 30);
+            }
             setTimeout(() => {
-              if (state.player.alive && !this.services.isTrapped()) {
-                protocol.place(ItemType.TRAP, angles[1]!);
-              }
-            }, 30);
+              state.flags.autoPlacerCooldown = false;
+            }, Math.max(90, 1000 / settings.combat.placementCps));
+            return true;
           }
-          setTimeout(() => {
-            state.flags.autoPlacerCooldown = false;
-          }, Math.max(90, 1000 / settings.combat.placementCps));
-          return true;
         }
       }
     }
