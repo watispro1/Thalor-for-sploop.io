@@ -345,6 +345,7 @@ export class SploopProtocolAdapter {
   private entityDestroyedHandler:
     | ((ev: { entity: TrackedEntity; x: number; y: number; prevNearestEnemy: TrackedEntity | null }) => void)
     | null = null;
+  private attackAnimationHandler: ((entityId: number) => void) | null = null;
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
   private readonly attachedSockets = new WeakSet<WebSocket>();
@@ -378,6 +379,11 @@ export class SploopProtocolAdapter {
       | null,
   ): void {
     this.entityDestroyedHandler = handler;
+  }
+
+  /** Registers a handler invoked when the server broadcasts an ATTACK_ANIMATION packet (opcode 29). */
+  setAttackAnimationHandler(handler: ((entityId: number) => void) | null): void {
+    this.attackAnimationHandler = handler;
   }
 
   /**
@@ -1057,6 +1063,31 @@ export class SploopProtocolAdapter {
           const text = this.decoder.decode(textBytes);
           this.recordChatMessage(senderId, text);
         }
+        break;
+      }
+
+      case ServerPacket.ATTACK_ANIMATION: {
+        if (!this.attackAnimationHandler) break;
+        let rawId: number | null = null;
+        if (isString && jsonArr && typeof jsonArr[1] === "number") {
+          rawId = jsonArr[1];
+        } else if (bytes && bytes.length >= 3) {
+          rawId = bytes[1]! | (bytes[2]! << 8);
+        } else if (bytes && bytes.length === 2) {
+          rawId = bytes[1]!;
+        }
+        if (rawId === null) break;
+        // Resolve 8-bit sid to entity id if not directly present in entities map
+        let resolvedId = rawId;
+        if (!this.state.entities.has(rawId)) {
+          for (const ent of this.state.entities.values()) {
+            if (ent.type === RawEntityType.PLAYER && ent.sid === rawId) {
+              resolvedId = ent.id;
+              break;
+            }
+          }
+        }
+        this.attackAnimationHandler(resolvedId);
         break;
       }
 

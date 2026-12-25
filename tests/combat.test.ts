@@ -22,6 +22,7 @@ import { PlacerModule } from "../src/combat/placer.js";
 import { PassiveModule } from "../src/combat/passive.js";
 import { MacroManager } from "../src/combat/macros.js";
 import { CombatEngine } from "../src/combat/index.js";
+import { getWeaponReloadMs, isHeavyWeapon, WeaponTracker } from "../src/combat/weapons.js";
 
 function makeTestHarness() {
   const api = createSploopAPI({ autoMountUi: false });
@@ -545,5 +546,54 @@ describe("CombatEngine orchestrator", () => {
     vi.advanceTimersByTime(500);
     expect(sent.length).toBe(0);
     vi.useRealTimers();
+  });
+});
+
+describe("weapon reload and enemy swing tracking", () => {
+  it("tracks local weapon reload readiness, heavy weapon classification, and enemy swing windows", () => {
+    expect(getWeaponReloadMs(17)).toBe(300); // Katana
+    expect(getWeaponReloadMs(28)).toBe(400); // Naginata
+    expect(getWeaponReloadMs(4)).toBe(1250); // Musket
+    expect(getWeaponReloadMs(999)).toBe(320); // default fallback
+    expect(isHeavyWeapon(28)).toBe(true);
+    expect(isHeavyWeapon(13)).toBe(false);
+
+    const tracker = new WeaponTracker();
+    // Ready initially before any swing
+    expect(tracker.isSlotReady(ItemType.PRIMARY, 28, 1000)).toBe(true);
+    tracker.recordLocalSwing(ItemType.PRIMARY, 1000);
+    expect(tracker.isSlotReady(ItemType.PRIMARY, 28, 1150)).toBe(false);
+    // 400 * 0.85 = 340ms -> ready at 1340
+    expect(tracker.isSlotReady(ItemType.PRIMARY, 28, 1340)).toBe(true);
+
+    tracker.recordEnemySwing(99, 2000);
+    expect(tracker.isEnemySwinging(99, 2200)).toBe(true);
+    expect(tracker.isEnemySwinging(99, 2350)).toBe(false);
+
+    tracker.reset();
+    expect(tracker.isEnemySwinging(99, 2100)).toBe(false);
+    expect(tracker.isSlotReady(ItemType.PRIMARY, 28, 1150)).toBe(true);
+  });
+
+  it("parses binary and JSON ATTACK_ANIMATION packets via setAttackAnimationHandler", () => {
+    const { state, protocol } = makeTestHarness();
+    const seen: number[] = [];
+    protocol.setAttackAnimationHandler((id) => seen.push(id));
+
+    state.entities.set(300, {
+      id: 300, sid: 12, type: RawEntityType.PLAYER, x: 1100, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 28, hat: 0, team: 0, health: 100, alive: true,
+    });
+
+    // Binary 16-bit entity id
+    protocol.handleIncomingRaw(new Uint8Array([ServerPacket.ATTACK_ANIMATION, 300 & 0xff, (300 >> 8) & 0xff]));
+    // Binary 8-bit sid fallback
+    protocol.handleIncomingRaw(new Uint8Array([ServerPacket.ATTACK_ANIMATION, 12]));
+    // JSON packet
+    protocol.handleIncomingRaw(JSON.stringify([ServerPacket.ATTACK_ANIMATION, 300]));
+    // Short packet safely ignored
+    protocol.handleIncomingRaw(new Uint8Array([ServerPacket.ATTACK_ANIMATION]));
+
+    expect(seen).toEqual([300, 300, 300]);
   });
 });
