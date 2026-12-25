@@ -1,0 +1,101 @@
+import { describe, expect, it } from "vitest";
+import { Vec2 } from "sploop.io-api";
+import { ItemType, RawEntityType } from "../src/constants.js";
+import { createInitialState } from "../src/protocol.js";
+import { cloneSettings, DEFAULT_SETTINGS } from "../src/settings/index.js";
+import {
+  findFreePlacementAngle,
+  findFreePlacementAngles,
+  getBreakSlot,
+  isInRiver,
+  isPlacementFree,
+} from "../src/combat/geometry.js";
+import { ActionLock, buildCombatTick } from "../src/combat/context.js";
+import { DamageTracker } from "../src/combat/damage.js";
+
+describe("combat foundation modules", () => {
+  it("detects river band, map-edge bounds, fireball pass-through, and entity clearance", () => {
+    expect(isInRiver(8500)).toBe(true);
+    expect(isInRiver(8050)).toBe(false);
+    expect(isInRiver(8950)).toBe(false);
+
+    const state = createInitialState();
+    state.player.id = 1;
+    // Map edge rejection (< 30)
+    expect(isPlacementFree(state, new Vec2(50, 5000), Math.PI)).toBe(false);
+    expect(isPlacementFree(state, new Vec2(9950, 5000), 0)).toBe(false);
+
+    // Fireball and local player never block placement
+    state.entities.set(1, {
+      id: 1, sid: 1, type: RawEntityType.PLAYER, x: 585, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(2, {
+      id: 2, sid: 9, type: RawEntityType.FIREBALL, x: 585, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(isPlacementFree(state, new Vec2(500, 5000), 0)).toBe(true);
+
+    // Other player (< 62px) blocks placement
+    state.entities.set(3, {
+      id: 3, sid: 2, type: RawEntityType.PLAYER, x: 585, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(isPlacementFree(state, new Vec2(500, 5000), 0)).toBe(false);
+    expect(findFreePlacementAngle(state, new Vec2(500, 5000), 0, 1.0)).not.toBe(0);
+
+    // Building (< 72px) blocks placement
+    state.entities.delete(3);
+    state.entities.set(4, {
+      id: 4, sid: 2, type: RawEntityType.SPIKE, x: 585, y: 5065,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(isPlacementFree(state, new Vec2(500, 5000), 0)).toBe(false);
+    state.entities.delete(4);
+
+    const multi = findFreePlacementAngles(state, new Vec2(500, 5000), 0, 3, 1.4, 0.45);
+    expect(multi.length).toBe(3);
+  });
+
+  it("selects break slot respecting autoBreakWeapon and Hammer (15) only in auto mode", () => {
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 4; // Musket
+    expect(getBreakSlot(state, settings)).toBe(ItemType.PRIMARY);
+    state.itemBar.secondary = 15; // Hammer
+    expect(getBreakSlot(state, settings)).toBe(ItemType.SECONDARY);
+    settings.combat.autoBreakWeapon = "primary";
+    expect(getBreakSlot(state, settings)).toBe(ItemType.PRIMARY);
+    settings.combat.autoBreakWeapon = "secondary";
+    expect(getBreakSlot(state, settings)).toBe(ItemType.SECONDARY);
+  });
+
+  it("tracks ActionLock, CombatTick snapshot, and DamageTracker hit-spam + shame budget", () => {
+    const lock = new ActionLock();
+    lock.lock(100);
+    expect(lock.isLocked(performance.now())).toBe(true);
+    lock.reset();
+    expect(lock.isLocked(performance.now())).toBe(false);
+
+    const state = createInitialState();
+    state.player.x = 100;
+    state.player.y = 200;
+    state.player.health = 80;
+    const tick = buildCombatTick(state, cloneSettings(DEFAULT_SETTINGS), 1000);
+    expect(tick.nearDist).toBe(Infinity);
+    expect(tick.hp).toBe(80);
+
+    const dmg = new DamageTracker(state);
+    state.flags.lastDamageAt = 1000;
+    expect(dmg.isUnderHitSpam(1100)).toBe(false);
+    state.flags.lastDamageAt = 1200;
+    expect(dmg.isUnderHitSpam(1300)).toBe(true);
+    dmg.noteHeal(1250); // inside 140ms SHAME_GAP_MS
+    expect(dmg.getShameEstimate()).toBe(1);
+    dmg.noteHeal(1500); // clean heal reduces shame
+    expect(dmg.getShameEstimate()).toBe(0);
+    dmg.reset();
+    expect(dmg.isUnderHitSpam(1500)).toBe(false);
+  });
+});
