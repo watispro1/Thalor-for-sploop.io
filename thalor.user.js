@@ -4559,6 +4559,7 @@
     multiboxHooks = {};
     outgoingChatCommandHandler = null;
     entityDestroyedHandler = null;
+    attackAnimationHandler = null;
     gameWs = null;
     nativeSend = null;
     attachedSockets = /* @__PURE__ */ new WeakSet();
@@ -4579,6 +4580,10 @@
      */
     setEntityDestroyedHandler(handler) {
       this.entityDestroyedHandler = handler;
+    }
+    /** Registers a handler invoked when the server broadcasts an ATTACK_ANIMATION packet (opcode 29). */
+    setAttackAnimationHandler(handler) {
+      this.attackAnimationHandler = handler;
     }
     /**
      * Registers a handler for outgoing chat packets (ClientPacket.CHAT = 7).
@@ -5153,6 +5158,29 @@
           }
           break;
         }
+        case ServerPacket.ATTACK_ANIMATION: {
+          if (!this.attackAnimationHandler) break;
+          let rawId = null;
+          if (isString && jsonArr && typeof jsonArr[1] === "number") {
+            rawId = jsonArr[1];
+          } else if (bytes && bytes.length >= 3) {
+            rawId = bytes[1] | bytes[2] << 8;
+          } else if (bytes && bytes.length === 2) {
+            rawId = bytes[1];
+          }
+          if (rawId === null) break;
+          let resolvedId = rawId;
+          if (!this.state.entities.has(rawId)) {
+            for (const ent of this.state.entities.values()) {
+              if (ent.type === RawEntityType.PLAYER && ent.sid === rawId) {
+                resolvedId = ent.id;
+                break;
+              }
+            }
+          }
+          this.attackAnimationHandler(resolvedId);
+          break;
+        }
         case ServerPacket.PING: {
           const val = isString ? Number(jsonArr[1]) : bytes[1];
           if (typeof val === "number" && !Number.isNaN(val)) {
@@ -5356,6 +5384,40 @@
     }
     return picked;
   }
+  function findSpikeAnglesAroundTarget(state, origin, target, count, minSep = 0.45) {
+    const base = Math.atan2(target.y - origin.y, target.x - origin.x);
+    const candidates = [];
+    const samples = 16;
+    for (let i = 0; i < samples; i++) {
+      const angle = base + i * Math.PI * 2 / samples;
+      if (!isPlacementFree(state, origin, angle)) continue;
+      const sx = origin.x + Math.cos(angle) * PLACE_OFFSET;
+      const sy = origin.y + Math.sin(angle) * PLACE_OFFSET;
+      const distToTarget = Math.hypot(sx - target.x, sy - target.y);
+      if (distToTarget <= 155) {
+        candidates.push({ angle, distToTarget });
+      }
+    }
+    candidates.sort((a, b) => a.distToTarget - b.distToTarget);
+    const picked = [];
+    for (const c of candidates) {
+      if (picked.length >= count) break;
+      const tooClose = picked.some((p) => {
+        const d = Math.abs(Math.atan2(Math.sin(c.angle - p), Math.cos(c.angle - p)));
+        return d < minSep;
+      });
+      if (!tooClose) picked.push(c.angle);
+    }
+    return picked;
+  }
+  function hasAllyTrapNear(state, x, y, radius = 95) {
+    for (const ent of state.entities.values()) {
+      if (ent.type === RawEntityType.TRAP && isAlly(state, ent) && Math.hypot(ent.x - x, ent.y - y) <= radius) {
+        return true;
+      }
+    }
+    return false;
+  }
   function getBreakSlot(state, settings) {
     const pref = settings.combat.autoBreakWeapon || "auto";
     if (pref === "primary") return ItemType.PRIMARY;
@@ -5426,8 +5488,32 @@
     /** Returns true if a finisher fired on this tick. */
     tick(tick) {
       const { state, protocol } = this.deps;
-      const { settings, enemy, hp, nearDist, nearAngle } = tick;
-      if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !state.flags.hitSyncCooldown) {
+      const { now, settings, enemy, hp, nearDist, nearAngle } = tick;
+      const weapons = this.services.weapons;
+      const primaryReady = !weapons || weapons.isSlotReady(ItemType.PRIMARY, state.itemBar.primary, now);
+      const secondaryReady = !weapons || weapons.isSlotReady(ItemType.SECONDARY, state.itemBar.secondary, now);
+      if (settings.combat.musketSync && settings.combat.doubleMusketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= 70 && nearDist <= 165 && !state.flags.shotSyncCooldown && primaryReady && secondaryReady) {
+        state.flags.shotSyncCooldown = true;
+        this.services.actionLock.lock(200);
+        if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
+          protocol.equipHat(Hats.BERSERKER, true, false);
+          this.services.hats.markTempSource("sync");
+        }
+        protocol.selectSlot(ItemType.PRIMARY, true);
+        protocol.hit(nearAngle);
+        weapons?.recordLocalSwing(ItemType.PRIMARY, now);
+        const aimDir = computeAimAngle(state, settings, enemy, 28);
+        protocol.selectSlot(ItemType.SECONDARY, true);
+        protocol.hit(aimDir);
+        weapons?.recordLocalSwing(ItemType.SECONDARY, now);
+        protocol.restoreWeapon(true);
+        protocol.resumeHeldAttack();
+        setTimeout(() => {
+          state.flags.shotSyncCooldown = false;
+        }, 1400);
+        return true;
+      }
+      if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !state.flags.hitSyncCooldown && primaryReady) {
         state.flags.hitSyncCooldown = true;
         this.services.actionLock.lock(180);
         protocol.selectSlot(ItemType.PRIMARY, true);
@@ -5436,18 +5522,20 @@
           this.services.hats.markTempSource("sync");
         }
         protocol.hit(nearAngle);
+        weapons?.recordLocalSwing(ItemType.PRIMARY, now);
         protocol.resumeHeldAttack();
         setTimeout(() => {
           state.flags.hitSyncCooldown = false;
         }, 750);
         return true;
       }
-      if (settings.combat.musketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) && nearDist <= 950 && !state.flags.shotSyncCooldown) {
+      if (settings.combat.musketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) && nearDist <= 950 && !state.flags.shotSyncCooldown && secondaryReady) {
         state.flags.shotSyncCooldown = true;
         this.services.actionLock.lock(160);
         const aimDir = computeAimAngle(state, settings, enemy, 28);
         protocol.selectSlot(ItemType.SECONDARY, true);
         protocol.hit(aimDir);
+        weapons?.recordLocalSwing(ItemType.SECONDARY, now);
         protocol.restoreWeapon(true);
         protocol.resumeHeldAttack();
         setTimeout(() => {
@@ -5459,18 +5547,91 @@
     }
   };
 
+  // src/combat/weapons.ts
+  var WEAPON_STATS = {
+    0: { reloadMs: 350, range: 100 },
+    // Tool Hammer
+    1: { reloadMs: 300, range: 120 },
+    // Stone Sword
+    2: { reloadMs: 380, range: 145 },
+    // Stone Spear
+    3: { reloadMs: 340, range: 115 },
+    // Stone Axe
+    4: { reloadMs: 1250, range: 950, heavy: true },
+    // Musket
+    11: { reloadMs: 400, range: 90 },
+    // Shield
+    13: { reloadMs: 240, range: 115 },
+    // Stick
+    15: { reloadMs: 350, range: 110 },
+    // Hammer
+    17: { reloadMs: 300, range: 130, heavy: true },
+    // Katana
+    26: { reloadMs: 600, range: 700 },
+    // Bow
+    27: { reloadMs: 700, range: 800 },
+    // Crossbow
+    28: { reloadMs: 400, range: 165, heavy: true },
+    // Naginata
+    30: { reloadMs: 360, range: 120, heavy: true },
+    // Great Axe
+    31: { reloadMs: 320, range: 115 },
+    // Bat
+    50: { reloadMs: 500, range: 500 },
+    // Pearl
+    57: { reloadMs: 350, range: 135, heavy: true }
+    // Scythe
+  };
+  function getWeaponReloadMs(weaponId) {
+    return WEAPON_STATS[weaponId]?.reloadMs ?? 320;
+  }
+  function isHeavyWeapon(weaponId) {
+    return Boolean(WEAPON_STATS[weaponId]?.heavy);
+  }
+  var WeaponTracker = class {
+    lastLocalSwingBySlot = /* @__PURE__ */ new Map();
+    lastEnemySwingById = /* @__PURE__ */ new Map();
+    recordLocalSwing(slot, now = performance.now()) {
+      this.lastLocalSwingBySlot.set(slot, now);
+    }
+    /** Uses an 85% reload threshold so high-ping players don't stall waiting for the exact ms. */
+    isSlotReady(slot, weaponId, now = performance.now()) {
+      const last = this.lastLocalSwingBySlot.get(slot);
+      if (last === void 0) return true;
+      return now - last >= getWeaponReloadMs(weaponId) * 0.85;
+    }
+    recordEnemySwing(entityId, now = performance.now()) {
+      this.lastEnemySwingById.set(entityId, now);
+      if (this.lastEnemySwingById.size > 64) {
+        for (const [id, ts] of this.lastEnemySwingById) {
+          if (now - ts > 1500) this.lastEnemySwingById.delete(id);
+        }
+      }
+    }
+    isEnemySwinging(entityId, now = performance.now(), windowMs = 280) {
+      const last = this.lastEnemySwingById.get(entityId);
+      return last !== void 0 && now - last <= windowMs;
+    }
+    reset() {
+      this.lastLocalSwingBySlot.clear();
+      this.lastEnemySwingById.clear();
+    }
+  };
+
   // src/combat/hats.ts
   var HatArbiter = class {
     state;
     protocol;
     damage;
+    weapons;
     manualHatLockUntil = 0;
     activeAutoHatSource = "none";
     autoHatRestoreSince = 0;
-    constructor(deps, damage) {
+    constructor(deps, damage, weapons) {
       this.state = deps.state;
       this.protocol = deps.protocol;
       this.damage = damage;
+      this.weapons = weapons;
     }
     /** Call when user manually equips a hat so AutoHats don't immediately overwrite it. */
     notifyManualEquip(lockMs = 1600) {
@@ -5492,13 +5653,16 @@
       if (!trapNeedsDemolist && now < this.manualHatLockUntil) return;
       let desiredSource = "none";
       let desiredHat = null;
+      const incomingHeavySwing = Boolean(
+        enemy && nearDist <= 240 && this.weapons?.isEnemySwinging(enemy.id, now) && (isHeavyWeapon(enemy.weapon) || enemy.hat === Hats.BERSERKER)
+      );
       if (trapNeedsDemolist) {
         desiredSource = "trap";
         desiredHat = Hats.DEMOLIST;
       } else if (settings.combat.autoScuba && isInRiver(this.state.player.y)) {
         desiredSource = "scuba";
         desiredHat = Hats.SCUBA;
-      } else if (!settings.combat.legitMode && settings.combat.autoImmunity && enemy && nearDist <= 260 && (enemy.hat === Hats.BERSERKER || enemy.hat === Hats.SPIKE_GEAR || hp <= 70 || this.damage.isUnderHitSpam(now))) {
+      } else if (!settings.combat.legitMode && settings.combat.autoImmunity && enemy && nearDist <= 260 && (enemy.hat === Hats.BERSERKER || enemy.hat === Hats.SPIKE_GEAR || hp <= 70 || this.damage.isUnderHitSpam(now) || incomingHeavySwing)) {
         desiredSource = "immunity";
         desiredHat = Hats.IMMUNITY;
       } else if (settings.combat.autoJungle && hp <= 60 && nearDist > 165) {
@@ -5548,6 +5712,11 @@
     if (dmgTaken >= 70) return Math.max(20, 100 - dmgTaken);
     if (dmgTaken >= 40) return 77;
     return 110;
+  }
+  function applyPingAdjustment(delayMs, ping, minFloor) {
+    if (!Number.isFinite(ping) || ping <= 40) return delayMs;
+    const trim = Math.min(25, Math.round((ping - 40) * 0.35));
+    return Math.max(minFloor, delayMs - trim);
   }
   var HealingModule = class {
     deps;
@@ -5602,12 +5771,15 @@
       const settings0 = this.deps.getSettings();
       const hp0 = this.deps.state.player.health;
       const now0 = performance.now();
+      const ping0 = this.deps.state.stats.ping;
       const mode0 = settings0.combat.healMode || "hybrid";
       const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
       const urgentHitSpam = hp0 <= 42 && this.services.damage.isUnderHitSpam(now0) && !settings0.combat.legitMode;
-      const initialDelay = settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : mode0 === "lovey" && !settings0.combat.antiClownHeal ? getLoveyHealDelay(hp0) : urgentHitSpam && !settings0.combat.antiClownHeal ? Math.floor(25 + Math.random() * 25) : mode0 === "hybrid" ? Math.max(TICK_SHAME_MS, getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22)) : settings0.combat.antiClownHeal ? Math.floor(
+      const rawInitial = settings0.combat.legitMode ? Math.floor(130 + Math.random() * 80) : mode0 === "lovey" && !settings0.combat.antiClownHeal ? getLoveyHealDelay(hp0) : urgentHitSpam && !settings0.combat.antiClownHeal ? Math.floor(25 + Math.random() * 25) : mode0 === "hybrid" ? Math.max(TICK_SHAME_MS, getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22)) : settings0.combat.antiClownHeal ? Math.floor(
         (hp0 < 40 ? Math.max(TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28
       ) : Math.floor(70 + Math.random() * 25);
+      const initialFloor = settings0.combat.antiClownHeal && mode0 !== "lovey" ? TICK_SHAME_MS : 20;
+      const initialDelay = !settings0.combat.legitMode && (mode0 === "hybrid" || mode0 === "lovey") ? applyPingAdjustment(rawInitial, ping0, initialFloor) : rawInitial;
       const step = () => {
         try {
           const settings = this.deps.getSettings();
@@ -5629,19 +5801,26 @@
           }
           const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
           const healMode = settings.combat.healMode || "hybrid";
+          const ping = this.deps.state.stats.ping;
           const jitter = Math.floor((Math.random() - 0.5) * 36);
           let nextDelay = cfgDelay + jitter;
           const nearest = this.deps.state.nearestEnemy;
           const nearClose = nearest && Math.hypot(nearest.x - this.deps.state.player.x, nearest.y - this.deps.state.player.y) <= 165;
+          const trappedWithSpike = this.services.isTrapped() && Boolean(this.services.hasLethalSpike?.()) && hp <= 75;
           if (isLegit) {
             nextDelay = Math.floor(150 + Math.random() * 90);
           } else if (healMode === "lovey") {
-            nextDelay = getLoveyHealDelay(hp);
+            nextDelay = applyPingAdjustment(getLoveyHealDelay(hp), ping, 20);
           } else if (healMode === "high_ping") {
-            nextDelay = this.deps.state.stats.ping >= 80 ? 195 : Math.max(65, getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
+            nextDelay = ping >= 80 ? 195 : Math.max(65, getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
           } else if (healMode === "hybrid") {
-            nextDelay = Math.max(65, getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
-          } else if (hp <= 35 && (this.services.isTrapped() || nearClose)) {
+            const base = trappedWithSpike ? Math.min(getLoveyHealDelay(hp), 77) : getLoveyHealDelay(hp);
+            nextDelay = applyPingAdjustment(
+              Math.max(65, base + Math.floor(Math.random() * 20)),
+              ping,
+              settings.combat.antiClownHeal ? TICK_SHAME_MS : 65
+            );
+          } else if (trappedWithSpike || hp <= 35 && (this.services.isTrapped() || nearClose)) {
             nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
           } else if (hp < 40) {
             nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);
@@ -5959,7 +6138,7 @@
             return true;
           }
         } else if (enemyInMyTrap) {
-          const angles = findFreePlacementAngles(state, origin, nearAngle, 3, 1.4, 0.45);
+          const angles = findSpikeAnglesAroundTarget(state, origin, enemy, 3, 0.45);
           if (angles.length > 0) {
             state.flags.autoPlacerCooldown = true;
             this.services.actionLock.lock(150);
@@ -5985,22 +6164,24 @@
           }
         } else {
           const pred = predictTargetPosition(state.player, enemy, 24);
-          const angles = findFreePlacementAngles(state, origin, origin.angleTo(pred), 2, 0.95, 0.5);
-          if (angles.length > 0) {
-            state.flags.autoPlacerCooldown = true;
-            this.services.actionLock.lock(130);
-            protocol.place(ItemType.TRAP, angles[0]);
-            if (angles[1] !== void 0 && settings.combat.placementMode !== "standard") {
+          if (!hasAllyTrapNear(state, pred.x, pred.y, 95)) {
+            const angles = findFreePlacementAngles(state, origin, origin.angleTo(pred), 2, 0.95, 0.5);
+            if (angles.length > 0) {
+              state.flags.autoPlacerCooldown = true;
+              this.services.actionLock.lock(130);
+              protocol.place(ItemType.TRAP, angles[0]);
+              if (angles[1] !== void 0 && settings.combat.placementMode !== "standard") {
+                setTimeout(() => {
+                  if (state.player.alive && !this.services.isTrapped()) {
+                    protocol.place(ItemType.TRAP, angles[1]);
+                  }
+                }, 30);
+              }
               setTimeout(() => {
-                if (state.player.alive && !this.services.isTrapped()) {
-                  protocol.place(ItemType.TRAP, angles[1]);
-                }
-              }, 30);
+                state.flags.autoPlacerCooldown = false;
+              }, Math.max(90, 1e3 / settings.combat.placementCps));
+              return true;
             }
-            setTimeout(() => {
-              state.flags.autoPlacerCooldown = false;
-            }, Math.max(90, 1e3 / settings.combat.placementCps));
-            return true;
           }
         }
       }
@@ -6053,6 +6234,9 @@
     }
     isTrapped() {
       return this.trapSession !== null;
+    }
+    hasLethalSpike() {
+      return this.spikeTargetId !== null;
     }
     clearHoldingAttack() {
       this.holdingAttack = false;
@@ -6154,11 +6338,11 @@
             notify(
               lethalSpike ? "warning" : "info",
               "Auto Break",
-              lethalSpike ? "Breaking enemy spike first, then trap!" : "Breaking enemy trap...",
+              lethalSpike ? "Breaking spike first, then trap." : "Breaking out of trap...",
               1600
             );
           } else if (!settings.combat.legitMode) {
-            notify("warning", "Trapped", "Auto Break Trap is OFF \u2014 enable it in Combat.", 2600);
+            notify("warning", "Trapped", "Auto Break Trap is off in Combat settings.", 2600);
           }
         }
       }
@@ -6223,7 +6407,8 @@
       const target = settings.combat.autoBreakSpike && lethalSpike ? lethalSpike : trap;
       const breakAngle = origin.angleTo(target);
       const needsWeapon = state.player.weapon !== breakId;
-      if (now - this.lastTrapSwingAt >= TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
+      const swingCadenceMs = Math.max(160, Math.min(280, Math.round(getWeaponReloadMs(breakId) * 0.65)));
+      if (now - this.lastTrapSwingAt >= swingCadenceMs || !this.holdingAttack || needsWeapon) {
         const needsForce = !this.holdingAttack || needsWeapon;
         this.lastTrapSwingAt = now;
         if (needsForce) {
@@ -6239,6 +6424,8 @@
       this.trapSession = null;
       this.spikeTargetId = null;
       this.holdingAttack = false;
+      this.deps.state.flags.breakingTrap = false;
+      this.deps.state.flags.trapId = null;
     }
   };
 
@@ -6256,6 +6443,7 @@
     deps;
     actionLock = new ActionLock();
     damage;
+    weapons = new WeaponTracker();
     hats;
     aimbot;
     trapEscape;
@@ -6268,7 +6456,7 @@
     constructor(opts) {
       this.deps = opts;
       this.damage = new DamageTracker(opts.state);
-      this.hats = new HatArbiter(opts, this.damage);
+      this.hats = new HatArbiter(opts, this.damage, this.weapons);
       this.aimbot = new AimbotModule(opts);
       this.trapEscape = new TrapEscapeModule(opts, { actionLock: this.actionLock });
       this.macros = new MacroManager(opts, {
@@ -6281,12 +6469,14 @@
         damage: this.damage,
         hats: this.hats,
         isTrapped: () => this.trapEscape.isTrapped(),
+        hasLethalSpike: () => this.trapEscape.hasLethalSpike(),
         onHealPlaced: () => this.trapEscape.clearHoldingAttack()
       });
       this.defense = new DefenseModule(opts, this.actionLock);
       this.finishers = new FinishersModule(opts, {
         actionLock: this.actionLock,
         hats: this.hats,
+        weapons: this.weapons,
         isBullspamming: () => this.macros.isBullspamming()
       });
       this.placer = new PlacerModule(opts, {
@@ -6297,6 +6487,15 @@
       });
       this.passive = new PassiveModule(opts, this.actionLock);
       opts.protocol.setEntityDestroyedHandler((ev) => this.placer.onEntityDestroyed(ev));
+      opts.protocol.setAttackAnimationHandler((entityId) => {
+        const now = performance.now();
+        if (entityId === opts.state.player.id) {
+          const slot = opts.state.player.weapon === opts.state.itemBar.secondary ? ItemType.SECONDARY : ItemType.PRIMARY;
+          this.weapons.recordLocalSwing(slot, now);
+        } else {
+          this.weapons.recordEnemySwing(entityId, now);
+        }
+      });
     }
     notifyManualHatEquip(lockMs = 1600) {
       this.hats.notifyManualEquip(lockMs);
@@ -6322,9 +6521,11 @@
     tick() {
       const { state, getSettings } = this.deps;
       if (!state.player.alive) {
+        this.macros.stopAllMacros();
         this.trapEscape.reset();
         this.healing.reset();
         this.damage.reset();
+        this.weapons.reset();
         this.hats.reset();
         this.aimbot.reset();
         this.actionLock.reset();

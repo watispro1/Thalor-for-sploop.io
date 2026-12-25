@@ -6,7 +6,7 @@ import type { DamageTracker } from "./damage.js";
 import type { HatArbiter } from "./hats.js";
 import type { CombatDeps, CombatTick } from "./types.js";
 
-/** Computes Lovey Mod damage-scaled heal delay (ms). */
+/** Computes damage-scaled heal delay (ms). */
 export function getLoveyHealDelay(hp: number): number {
   const dmgTaken = Math.max(0, 100 - hp);
   if (dmgTaken >= 70) return Math.max(20, 100 - dmgTaken);
@@ -14,16 +14,24 @@ export function getLoveyHealDelay(hp: number): number {
   return 110;
 }
 
+/** Trims scheduled heal wait slightly on moderate/high ping without crossing `minFloor`. */
+export function applyPingAdjustment(delayMs: number, ping: number, minFloor: number): number {
+  if (!Number.isFinite(ping) || ping <= 40) return delayMs;
+  const trim = Math.min(25, Math.round((ping - 40) * 0.35));
+  return Math.max(minFloor, delayMs - trim);
+}
+
 export interface HealingServices {
   actionLock: ActionLock;
   damage: DamageTracker;
   hats: HatArbiter;
   isTrapped: () => boolean;
+  hasLethalSpike?: () => boolean;
   onHealPlaced: () => void;
 }
 
 /**
- * Survival module: Lovey-style 2-tier Anti-Sync, big-hit burst heal,
+ * Survival module: 2-tier Anti-Sync, big-hit burst heal,
  * and shame-safe AutoHeal loop (Hybrid, Lovey Fast, High-Ping, Safe, Legit).
  */
 export class HealingModule {
@@ -92,12 +100,13 @@ export class HealingModule {
     const settings0 = this.deps.getSettings();
     const hp0 = this.deps.state.player.health;
     const now0 = performance.now();
+    const ping0 = this.deps.state.stats.ping;
     const mode0 = settings0.combat.healMode || "hybrid";
     const baseDelay = Math.max(95, Math.min(260, Number(settings0.combat.autoHealDelay) || 145));
     const urgentHitSpam = hp0 <= 42 && this.services.damage.isUnderHitSpam(now0) && !settings0.combat.legitMode;
 
     // Never eat at 0ms (same tick = instant shame!) when antiClownHeal is ON
-    const initialDelay = settings0.combat.legitMode
+    const rawInitial = settings0.combat.legitMode
       ? Math.floor(130 + Math.random() * 80)
       : mode0 === "lovey" && !settings0.combat.antiClownHeal
         ? getLoveyHealDelay(hp0)
@@ -110,6 +119,12 @@ export class HealingModule {
                   (hp0 < 40 ? Math.max(TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28,
                 )
               : Math.floor(70 + Math.random() * 25);
+
+    const initialFloor = settings0.combat.antiClownHeal && mode0 !== "lovey" ? TICK_SHAME_MS : 20;
+    const initialDelay =
+      !settings0.combat.legitMode && (mode0 === "hybrid" || mode0 === "lovey")
+        ? applyPingAdjustment(rawInitial, ping0, initialFloor)
+        : rawInitial;
 
     const step = () => {
       try {
@@ -134,25 +149,34 @@ export class HealingModule {
 
         const cfgDelay = Math.max(95, Math.min(260, Number(settings.combat.autoHealDelay) || 145));
         const healMode = settings.combat.healMode || "hybrid";
+        const ping = this.deps.state.stats.ping;
         const jitter = Math.floor((Math.random() - 0.5) * 36);
         let nextDelay = cfgDelay + jitter;
         const nearest = this.deps.state.nearestEnemy;
         const nearClose =
           nearest &&
           Math.hypot(nearest.x - this.deps.state.player.x, nearest.y - this.deps.state.player.y) <= 165;
+        const trappedWithSpike = this.services.isTrapped() && Boolean(this.services.hasLethalSpike?.()) && hp <= 75;
 
         if (isLegit) {
           nextDelay = Math.floor(150 + Math.random() * 90);
         } else if (healMode === "lovey") {
-          nextDelay = getLoveyHealDelay(hp);
+          nextDelay = applyPingAdjustment(getLoveyHealDelay(hp), ping, 20);
         } else if (healMode === "high_ping") {
           nextDelay =
-            this.deps.state.stats.ping >= 80
+            ping >= 80
               ? 195
               : Math.max(65, getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
         } else if (healMode === "hybrid") {
-          nextDelay = Math.max(65, getLoveyHealDelay(hp) + Math.floor(Math.random() * 20));
-        } else if (hp <= 35 && (this.services.isTrapped() || nearClose)) {
+          const base = trappedWithSpike
+            ? Math.min(getLoveyHealDelay(hp), 77)
+            : getLoveyHealDelay(hp);
+          nextDelay = applyPingAdjustment(
+            Math.max(65, base + Math.floor(Math.random() * 20)),
+            ping,
+            settings.combat.antiClownHeal ? TICK_SHAME_MS : 65,
+          );
+        } else if (trappedWithSpike || (hp <= 35 && (this.services.isTrapped() || nearClose))) {
           nextDelay = Math.max(95, cfgDelay - 30) + Math.floor(Math.random() * 18);
         } else if (hp < 40) {
           nextDelay = Math.max(105, cfgDelay - 25) + Math.floor(Math.random() * 24);

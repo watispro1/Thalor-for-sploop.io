@@ -23,10 +23,12 @@ import { PassiveModule } from "./passive.js";
 import { PlacerModule } from "./placer.js";
 import { TrapEscapeModule } from "./trapEscape.js";
 import type { CombatDeps } from "./types.js";
+import { WeaponTracker } from "./weapons.js";
+import { ItemType } from "../constants.js";
 
 /**
- * Thin combat orchestrator that wires every combat module together and runs
- * the strict priority pipeline on each server update tick.
+ * Combat orchestrator that wires every combat module together and runs
+ * the priority pipeline on each server update tick.
  */
 export class CombatEngine {
   static readonly TRAP_ENTER_DIST = TRAP_ENTER_DIST;
@@ -42,6 +44,7 @@ export class CombatEngine {
   private readonly deps: CombatDeps;
   private readonly actionLock = new ActionLock();
   private readonly damage: DamageTracker;
+  private readonly weapons = new WeaponTracker();
   private readonly hats: HatArbiter;
   private readonly aimbot: AimbotModule;
   private readonly trapEscape: TrapEscapeModule;
@@ -55,7 +58,7 @@ export class CombatEngine {
   constructor(opts: CombatDeps) {
     this.deps = opts;
     this.damage = new DamageTracker(opts.state);
-    this.hats = new HatArbiter(opts, this.damage);
+    this.hats = new HatArbiter(opts, this.damage, this.weapons);
     this.aimbot = new AimbotModule(opts);
     this.trapEscape = new TrapEscapeModule(opts, { actionLock: this.actionLock });
     this.macros = new MacroManager(opts, {
@@ -68,12 +71,14 @@ export class CombatEngine {
       damage: this.damage,
       hats: this.hats,
       isTrapped: () => this.trapEscape.isTrapped(),
+      hasLethalSpike: () => this.trapEscape.hasLethalSpike(),
       onHealPlaced: () => this.trapEscape.clearHoldingAttack(),
     });
     this.defense = new DefenseModule(opts, this.actionLock);
     this.finishers = new FinishersModule(opts, {
       actionLock: this.actionLock,
       hats: this.hats,
+      weapons: this.weapons,
       isBullspamming: () => this.macros.isBullspamming(),
     });
     this.placer = new PlacerModule(opts, {
@@ -84,8 +89,20 @@ export class CombatEngine {
     });
     this.passive = new PassiveModule(opts, this.actionLock);
 
-    // Wire reactive AutoReplacer onto the protocol adapter so protocol.ts stays combat-free
+    // Wire reactive protocol hooks so protocol.ts stays free of combat logic
     opts.protocol.setEntityDestroyedHandler((ev) => this.placer.onEntityDestroyed(ev));
+    opts.protocol.setAttackAnimationHandler((entityId) => {
+      const now = performance.now();
+      if (entityId === opts.state.player.id) {
+        const slot =
+          opts.state.player.weapon === opts.state.itemBar.secondary
+            ? ItemType.SECONDARY
+            : ItemType.PRIMARY;
+        this.weapons.recordLocalSwing(slot, now);
+      } else {
+        this.weapons.recordEnemySwing(entityId, now);
+      }
+    });
   }
 
   notifyManualHatEquip(lockMs = 1600): void {
@@ -125,9 +142,11 @@ export class CombatEngine {
   tick(): void {
     const { state, getSettings } = this.deps;
     if (!state.player.alive) {
+      this.macros.stopAllMacros();
       this.trapEscape.reset();
       this.healing.reset();
       this.damage.reset();
+      this.weapons.reset();
       this.hats.reset();
       this.aimbot.reset();
       this.actionLock.reset();

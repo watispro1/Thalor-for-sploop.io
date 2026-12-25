@@ -7,14 +7,18 @@ export { FinishersModule } from "./finishers.js";
 export {
   findFreePlacementAngle,
   findFreePlacementAngles,
+  findSpikeAnglesAroundTarget,
   getBreakSlot,
+  hasAllyTrapNear,
   isInRiver,
   isPlacementFree,
 } from "./geometry.js";
 export { HatArbiter } from "./hats.js";
-export { getLoveyHealDelay, HealingModule } from "./healing.js";
+export { applyPingAdjustment, getLoveyHealDelay, HealingModule } from "./healing.js";
 export { MacroManager } from "./macros.js";
 export { PassiveModule } from "./passive.js";
 export { PlacerModule } from "./placer.js";
 export { TrapEscapeModule } from "./trapEscape.js";
+export { getWeaponReloadMs, isHeavyWeapon, WEAPON_STATS, WeaponTracker } from "./weapons.js";
+export type { WeaponSpec } from "./weapons.js";
 export type { CombatDeps, CombatTick, DestroyedEntityEvent, HatSource, NotifyFn } from "./types.js";

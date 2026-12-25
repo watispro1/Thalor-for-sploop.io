@@ -7,11 +7,11 @@ import {
   TRAP_EXIT_DIST,
   TRAP_RING_MAX,
   TRAP_SPIKE_DIST,
-  TRAP_SWING_MS,
 } from "./constants.js";
 import type { ActionLock } from "./context.js";
 import { findFreePlacementAngle, getBreakSlot, isPlacementFree } from "./geometry.js";
 import type { CombatDeps, CombatTick } from "./types.js";
+import { getWeaponReloadMs } from "./weapons.js";
 
 export interface TrapDetection {
   enemyTrap: TrackedEntity | null;
@@ -20,8 +20,8 @@ export interface TrapDetection {
 }
 
 /**
- * Sticky trap escape state machine: hysteresis detection, lethal spike priority,
- * Anti-Trap defense ring (up to 3 flanking placements), break swings, and Trap-After-Break.
+ * Sticky trap escape: hysteresis detection, lethal spike priority,
+ * Anti-Trap defense ring (up to 3 flanking placements), weapon-paced swings, and Trap-After-Break.
  */
 export class TrapEscapeModule {
   private readonly deps: CombatDeps;
@@ -44,6 +44,10 @@ export class TrapEscapeModule {
 
   isTrapped(): boolean {
     return this.trapSession !== null;
+  }
+
+  hasLethalSpike(): boolean {
+    return this.spikeTargetId !== null;
   }
 
   clearHoldingAttack(): void {
@@ -117,7 +121,6 @@ export class TrapEscapeModule {
       if (!state.keysDown.lmb) protocol.stopAttack();
     }
 
-    // Lovey v0.4 Trap After Break (T_A_B): drop a protective trap (or spike if enemy is trapped) on exit
     const settings = getSettings();
     const enemy = state.nearestEnemy;
     if (
@@ -141,7 +144,6 @@ export class TrapEscapeModule {
       }
     }
 
-    // Restore main weapon once (not every swing)
     protocol.restoreWeapon(false);
   }
 
@@ -175,11 +177,11 @@ export class TrapEscapeModule {
           notify(
             lethalSpike ? "warning" : "info",
             "Auto Break",
-            lethalSpike ? "Breaking enemy spike first, then trap!" : "Breaking enemy trap...",
+            lethalSpike ? "Breaking spike first, then trap." : "Breaking out of trap...",
             1600,
           );
         } else if (!settings.combat.legitMode) {
-          notify("warning", "Trapped", "Auto Break Trap is OFF — enable it in Combat.", 2600);
+          notify("warning", "Trapped", "Auto Break Trap is off in Combat settings.", 2600);
         }
       }
     }
@@ -261,7 +263,8 @@ export class TrapEscapeModule {
     const target = settings.combat.autoBreakSpike && lethalSpike ? lethalSpike : trap;
     const breakAngle = origin.angleTo(target);
     const needsWeapon = state.player.weapon !== breakId;
-    if (now - this.lastTrapSwingAt >= TRAP_SWING_MS || !this.holdingAttack || needsWeapon) {
+    const swingCadenceMs = Math.max(160, Math.min(280, Math.round(getWeaponReloadMs(breakId) * 0.65)));
+    if (now - this.lastTrapSwingAt >= swingCadenceMs || !this.holdingAttack || needsWeapon) {
       const needsForce = !this.holdingAttack || needsWeapon;
       this.lastTrapSwingAt = now;
       if (needsForce) {
@@ -278,5 +281,7 @@ export class TrapEscapeModule {
     this.trapSession = null;
     this.spikeTargetId = null;
     this.holdingAttack = false;
+    this.deps.state.flags.breakingTrap = false;
+    this.deps.state.flags.trapId = null;
   }
 }

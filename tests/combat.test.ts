@@ -16,7 +16,7 @@ import { ActionLock, buildCombatTick } from "../src/combat/context.js";
 import { DamageTracker } from "../src/combat/damage.js";
 import { AimbotModule, computeAimAngle, predictTargetPosition } from "../src/combat/aim.js";
 import { HatArbiter } from "../src/combat/hats.js";
-import { getLoveyHealDelay, HealingModule } from "../src/combat/healing.js";
+import { applyPingAdjustment, getLoveyHealDelay, HealingModule } from "../src/combat/healing.js";
 import { TrapEscapeModule } from "../src/combat/trapEscape.js";
 import { DefenseModule } from "../src/combat/defense.js";
 import { FinishersModule } from "../src/combat/finishers.js";
@@ -699,5 +699,36 @@ describe("weapon reload and enemy swing tracking", () => {
     state.entities.get(501)!.y = 5075;
     expect(placer.tick(buildCombatTick(state, settings))).toBe(false);
     expect(sent.length).toBe(0);
+  });
+
+  it("applies ping adjustment without breaking TICK_SHAME_MS floor and clears trap flags + macros on death", () => {
+    // Low ping (<= 40ms): no trim
+    expect(applyPingAdjustment(140, 30, 115)).toBe(140);
+    // 100ms ping: trims min(25, round(60 * 0.35)) = 21ms -> 119ms
+    expect(applyPingAdjustment(140, 100, 115)).toBe(119);
+    // Never drops below minFloor (TICK_SHAME_MS = 115)
+    expect(applyPingAdjustment(120, 150, 115)).toBe(115);
+
+    const { state, settings, protocol } = makeTestHarness();
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol, notify: () => {} });
+
+    settings.combat.autoBreakTrap = true;
+    settings.combat.bullspam = true;
+    state.entities.set(780, {
+      id: 780, sid: 99, type: RawEntityType.TRAP, x: 1015, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    combat.tick();
+    expect(state.flags.breakingTrap).toBe(true);
+    expect(state.flags.trapId).toBe(780);
+    combat.startBullspam();
+    expect(combat.isBullspamming()).toBe(true);
+
+    // Death immediately clears breakingTrap, trapId, and stops Bullspam
+    state.player.alive = false;
+    combat.tick();
+    expect(state.flags.breakingTrap).toBe(false);
+    expect(state.flags.trapId).toBeNull();
+    expect(combat.isBullspamming()).toBe(false);
   });
 });
