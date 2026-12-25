@@ -342,6 +342,9 @@ export class SploopProtocolAdapter {
   private lastSentAngle = Number.NaN;
   private multiboxHooks: MultiboxBroadcastHooks = {};
   private outgoingChatCommandHandler: ((text: string) => boolean) | null = null;
+  private entityDestroyedHandler:
+    | ((ev: { entity: TrackedEntity; x: number; y: number; prevNearestEnemy: TrackedEntity | null }) => void)
+    | null = null;
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
   private readonly attachedSockets = new WeakSet<WebSocket>();
@@ -363,6 +366,18 @@ export class SploopProtocolAdapter {
 
   setMultiboxHooks(hooks: MultiboxBroadcastHooks): void {
     this.multiboxHooks = hooks;
+  }
+
+  /**
+   * Registers a handler invoked whenever MOVE_UPDATE removes an entity (flags & 2).
+   * Used by CombatEngine's PlacerModule for AutoReplacer so protocol.ts stays free of combat logic.
+   */
+  setEntityDestroyedHandler(
+    handler:
+      | ((ev: { entity: TrackedEntity; x: number; y: number; prevNearestEnemy: TrackedEntity | null }) => void)
+      | null,
+  ): void {
+    this.entityDestroyedHandler = handler;
   }
 
   /**
@@ -1098,36 +1113,8 @@ export class SploopProtocolAdapter {
           this.state.flags.trapId = null;
           this.state.flags.breakingTrap = false;
         }
-        // Upgraded AutoReplace: match destroyed building type (Trap -> Trap, Spike -> Spike), skip when trapped
-        if (
-          settings.combat.autoReplacer &&
-          !settings.combat.legitMode &&
-          !this.state.flags.breakingTrap &&
-          oldEntity &&
-          oldEntity.type !== RawEntityType.PLAYER &&
-          oldEntity.type !== RawEntityType.FIREBALL &&
-          isAlly(this.state, oldEntity) &&
-          prevNearest &&
-          Math.hypot(prevNearest.x - this.state.player.x, prevNearest.y - this.state.player.y) < 300
-        ) {
-          const enemyTrapped = isEnemyInAllyTrap(this.state, prevNearest);
-          const replaceItem =
-            enemyTrapped && settings.combat.naginataSync
-              ? ItemType.SPIKE
-              : oldEntity.type === RawEntityType.SPIKE ||
-                  oldEntity.type === RawEntityType.HARD_SPIKE ||
-                  oldEntity.type === RawEntityType.WOOD_SPIKE
-                ? ItemType.SPIKE
-                : oldEntity.type === RawEntityType.TRAP
-                  ? ItemType.TRAP
-                  : null;
-          if (replaceItem !== null) {
-            const replaceDist = Math.hypot(x - this.state.player.x, y - this.state.player.y);
-            if (replaceDist <= 155) {
-              const replaceAngle = Math.atan2(y - this.state.player.y, x - this.state.player.x);
-              this.place(replaceItem, replaceAngle);
-            }
-          }
+        if (oldEntity && this.entityDestroyedHandler) {
+          this.entityDestroyedHandler({ entity: oldEntity, x, y, prevNearestEnemy: prevNearest });
         }
         continue;
       }

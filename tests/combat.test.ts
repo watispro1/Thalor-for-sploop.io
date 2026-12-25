@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSploopAPI, Vec2 } from "sploop.io-api";
-import { ClientPacket, Hats, ItemType, RawEntityType } from "../src/constants.js";
+import { ClientPacket, Hats, ItemType, RawEntityType, ServerPacket } from "../src/constants.js";
 import { createInitialState, SploopProtocolAdapter } from "../src/protocol.js";
 import { cloneSettings, DEFAULT_SETTINGS } from "../src/settings/index.js";
 import {
@@ -16,6 +16,9 @@ import { AimbotModule, computeAimAngle, predictTargetPosition } from "../src/com
 import { HatArbiter } from "../src/combat/hats.js";
 import { getLoveyHealDelay, HealingModule } from "../src/combat/healing.js";
 import { TrapEscapeModule } from "../src/combat/trapEscape.js";
+import { DefenseModule } from "../src/combat/defense.js";
+import { FinishersModule } from "../src/combat/finishers.js";
+import { PlacerModule } from "../src/combat/placer.js";
 
 function makeTestHarness() {
   const api = createSploopAPI({ autoMountUi: false });
@@ -298,5 +301,117 @@ describe("healing and trap escape modules", () => {
     expect(trapEscape.updateDetection(tick3).enemyTrap).toBeNull();
     expect(trapEscape.isTrapped()).toBe(false);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+  });
+});
+
+describe("defense, finishers, placer, and autoReplacer modules", () => {
+  it("blocks fireballs with platforms and boost rushers with traps", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const defense = new DefenseModule({ state, protocol }, actionLock);
+
+    settings.combat.antiFireball = true;
+    state.entities.set(600, {
+      id: 600, sid: 99, type: RawEntityType.FIREBALL, x: 1120, y: 5000,
+      vx: -20, vy: 0, dir: Math.PI, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    expect(defense.tick(buildCombatTick(state, settings))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.PLATFORM)).toBe(true);
+
+    sent.length = 0;
+    state.entities.delete(600);
+    settings.combat.antiBoost = true;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1220, y: 5000,
+      vx: -20, vy: 0, dir: Math.PI, weapon: 17, hat: Hats.BOOST, team: 0, health: 100, alive: true,
+    };
+    expect(defense.tick(buildCombatTick(state, settings))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+  });
+
+  it("executes Naginata Sync and Double Musket Sync respecting bullspam and held LMB", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    let bullspamming = true;
+    const finishers = new FinishersModule(
+      { state, protocol },
+      { actionLock, hats, isBullspamming: () => bullspamming },
+    );
+
+    settings.combat.naginataSync = true;
+    state.player.lastHatEquipTime = -5000;
+    state.keysDown.lmb = true;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 55, alive: true,
+    };
+    expect(finishers.tick(buildCombatTick(state, settings))).toBe(true);
+    // Must not swap to Berserker while bullspamming
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.BERSERKER)).toBe(false);
+    // Must resume held LMB attack
+    expect(sent[sent.length - 1]?.[0]).toBe(ClientPacket.ATTACK);
+
+    // Double Musket Sync at 68 HP
+    sent.length = 0;
+    bullspamming = false;
+    settings.combat.naginataSync = false;
+    settings.combat.musketSync = true;
+    settings.combat.doubleMusketSync = true;
+    state.itemBar.secondary = 4; // Musket
+    state.nearestEnemy.x = 1400;
+    state.nearestEnemy.health = 68;
+    expect(finishers.tick(buildCombatTick(state, settings))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
+  });
+
+  it("places AutoPlacer traps/spikes, AutoTurret, and handles AutoReplacer via protocol hook", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const placer = new PlacerModule(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => false, isBullspamming: () => false },
+    );
+    protocol.setEntityDestroyedHandler((ev) => placer.onEntityDestroyed(ev));
+
+    settings.combat.autoPlacer = true;
+    settings.combat.autoPlaceStyle = "lovey_flank";
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1150, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    expect(placer.tick(buildCombatTick(state, settings))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+
+    // AutoReplacer via protocol MOVE_UPDATE removal (flags & 2)
+    sent.length = 0;
+    settings.combat.autoReplacer = true;
+    settings.combat.naginataSync = true;
+    state.entities.set(801, {
+      id: 801, sid: 7, type: RawEntityType.TRAP, x: 1150, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.entities.set(802, {
+      id: 802, sid: 7, type: RawEntityType.TRAP, x: 1090, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    // Build a 1-entity MOVE_UPDATE packet destroying 802 (flags=2)
+    const pkt = new Uint8Array(1 + 19);
+    pkt[0] = ServerPacket.MOVE_UPDATE;
+    pkt[1] = RawEntityType.TRAP;
+    pkt[2] = 7;
+    pkt[3] = 802 & 0xff;
+    pkt[4] = (802 >> 8) & 0xff;
+    pkt[5] = 1090 & 0xff;
+    pkt[6] = (1090 >> 8) & 0xff;
+    pkt[7] = 5000 & 0xff;
+    pkt[8] = (5000 >> 8) & 0xff;
+    pkt[9] = 2; // destroyed
+    protocol.handleIncomingRaw(pkt);
+    // Enemy is in ally trap 801 + naginataSync ON -> replaces broken trap with SPIKE
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
   });
 });
