@@ -1,6 +1,6 @@
 import { OverlayRenderer } from "sploop.io-api";
 import { RawEntityType } from "./constants.js";
-import { predictTargetPosition } from "./combat.js";
+import { predictTargetPosition } from "./combat/index.js";
 import { isAlly, type ThalorState } from "./protocol.js";
 import type { ThalorSettings } from "./settings/index.js";
 import { getTheme } from "./ui/theme.js";

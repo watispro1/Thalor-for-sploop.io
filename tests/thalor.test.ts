@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createSploopAPI } from "sploop.io-api";
 import { ClientPacket, Hats, ItemType, RawEntityType, ServerPacket } from "../src/constants.js";
-import { CombatEngine, predictTargetPosition } from "../src/combat.js";
+import { CombatEngine, predictTargetPosition } from "../src/combat/index.js";
 import {
   createInitialState,
   decodeAngle8,

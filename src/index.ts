@@ -1,5 +1,5 @@
 import { createSploopAPI, type SploopAPI } from "sploop.io-api";
-import { CombatEngine } from "./combat.js";
+import { CombatEngine } from "./combat/index.js";
 import { Hats, ItemType, STORAGE_NAMESPACE, THEMES, VERSION } from "./constants.js";
 import { MultiboxManager } from "./multibox.js";
 import { installSpinningSpikesHook, ThalorOverlay } from "./overlay.js";

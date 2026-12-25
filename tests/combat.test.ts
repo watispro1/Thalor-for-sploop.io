@@ -21,6 +21,7 @@ import { FinishersModule } from "../src/combat/finishers.js";
 import { PlacerModule } from "../src/combat/placer.js";
 import { PassiveModule } from "../src/combat/passive.js";
 import { MacroManager } from "../src/combat/macros.js";
+import { CombatEngine } from "../src/combat/index.js";
 
 function makeTestHarness() {
   const api = createSploopAPI({ autoMountUi: false });
@@ -499,5 +500,50 @@ describe("passive and macro manager modules", () => {
     expect(macros.isBullspamming()).toBe(false);
     // Restores player's real main weapon (Musket = 4)
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
+  });
+});
+
+describe("CombatEngine orchestrator", () => {
+  it("runs trap escape during active heal lock, suppresses placers while trapped, and resets cleanly on death", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol, notify: () => {} });
+
+    expect(CombatEngine.TRAP_ENTER_DIST).toBe(60);
+    expect(CombatEngine.SHAME_GAP_MS).toBe(140);
+    expect(CombatEngine.TICK_SHAME_MS).toBe(115);
+    expect(combat.getLoveyHealDelay(20)).toBe(20);
+
+    settings.combat.autoBreakTrap = true;
+    settings.combat.autoPlacer = true;
+    settings.combat.antiTrapRing = false;
+    state.player.health = 70;
+    state.entities.set(777, {
+      id: 777, sid: 99, type: RawEntityType.TRAP, x: 1015, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1150, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+
+    combat.tick();
+    expect(combat.isTrapped()).toBe(true);
+    // Heal fires after delay (which acquires ActionLock), trap escape must still swing on next tick
+    vi.advanceTimersByTime(200);
+    sent.length = 0;
+    combat.tick();
+    expect(sent.some((p) => p[0] === ClientPacket.ATTACK)).toBe(true);
+    // AutoPlacer must not drop a spike/trap while trapped
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(false);
+
+    // Death resets trap session and stops further heals
+    state.player.alive = false;
+    combat.tick();
+    expect(combat.isTrapped()).toBe(false);
+    sent.length = 0;
+    vi.advanceTimersByTime(500);
+    expect(sent.length).toBe(0);
+    vi.useRealTimers();
   });
 });
