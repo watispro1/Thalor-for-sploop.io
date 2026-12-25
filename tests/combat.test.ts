@@ -19,6 +19,8 @@ import { TrapEscapeModule } from "../src/combat/trapEscape.js";
 import { DefenseModule } from "../src/combat/defense.js";
 import { FinishersModule } from "../src/combat/finishers.js";
 import { PlacerModule } from "../src/combat/placer.js";
+import { PassiveModule } from "../src/combat/passive.js";
+import { MacroManager } from "../src/combat/macros.js";
 
 function makeTestHarness() {
   const api = createSploopAPI({ autoMountUi: false });
@@ -413,5 +415,89 @@ describe("defense, finishers, placer, and autoReplacer modules", () => {
     protocol.handleIncomingRaw(pkt);
     // Enemy is in ally trap 801 + naginataSync ON -> replaces broken trap with SPIKE
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(true);
+  });
+});
+
+describe("passive and macro manager modules", () => {
+  it("runs Auto Mill, Auto Break My Obj (skipping enemy-occupied traps), and Auto Chat", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const passive = new PassiveModule({ state, protocol }, actionLock);
+
+    // Auto Mill places windmill behind player after moving >95px when safe
+    settings.combat.autoMill = true;
+    settings.misc.autoChat = false;
+    state.flags.lastMoveX = 1000;
+    state.flags.lastMoveY = 5000;
+    state.player.x = 1120;
+    passive.tick(buildCombatTick(state, settings));
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.WINDMILL)).toBe(true);
+
+    // Auto Break My Obj skips own trap when enemy is within 220px of it
+    sent.length = 0;
+    settings.combat.autoMill = false;
+    settings.combat.autoBreakMyObj = true;
+    state.entities.set(900, {
+      id: 900, sid: 7, type: RawEntityType.TRAP, x: 1200, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1400, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    };
+    // nearDist = 280 < 480 -> does not break
+    passive.tick(buildCombatTick(state, settings));
+    expect(sent.length).toBe(0);
+
+    // Auto Chat rotates messages
+    settings.misc.autoChat = true;
+    settings.misc.autoChatMessages = ["Hello", "World", "", ""];
+    passive.tick(buildCombatTick(state, settings));
+    expect(sent.some((p) => p[0] === ClientPacket.CHAT)).toBe(true);
+  });
+
+  it("manages Bullspam, Spike Insta/Circle, and suppresses placement macros while trapped", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    let trapped = true;
+    const macros = new MacroManager(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => trapped },
+    );
+
+    settings.combat.autoBreakTrap = true;
+    settings.combat.bullspam = true;
+
+    // While trapped: placement macro is suppressed, heal macro still runs
+    let spikeCalls = 0;
+    let healCalls = 0;
+    macros.startMacro("spike", () => { spikeCalls++; }, () => 100);
+    macros.startMacro("heal", () => { healCalls++; }, () => 100);
+    expect(spikeCalls).toBe(0);
+    expect(healCalls).toBe(1);
+    expect(macros.isUserBusy()).toBe(true);
+    macros.stopAllMacros();
+
+    // Spike Insta & Spike Circle no-op while trapped
+    sent.length = 0;
+    macros.executeSpikeInsta();
+    macros.executeSpikeCircle();
+    expect(sent.length).toBe(0);
+
+    // Bullspam never equips Berserker and does NOT mark isUserBusy()
+    trapped = false;
+    state.mainWeapon = ItemType.SECONDARY;
+    state.itemBar.secondary = 4; // Musket
+    macros.startBullspam();
+    expect(macros.isBullspamming()).toBe(true);
+    expect(macros.isUserBusy()).toBe(false);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.BERSERKER)).toBe(false);
+    sent.length = 0;
+    macros.stopBullspam();
+    expect(macros.isBullspamming()).toBe(false);
+    // Restores player's real main weapon (Musket = 4)
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
   });
 });
