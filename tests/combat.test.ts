@@ -596,4 +596,67 @@ describe("weapon reload and enemy swing tracking", () => {
 
     expect(seen).toEqual([300, 300, 300]);
   });
+
+  it("executes Primary + Berserker + Musket melee insta when doubleMusketSync is on and respects reload", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const weapons = new WeaponTracker();
+    const hats = new HatArbiter({ state, protocol }, damage, weapons);
+    const finishers = new FinishersModule(
+      { state, protocol },
+      { actionLock, hats, weapons, isBullspamming: () => false },
+    );
+
+    settings.combat.musketSync = true;
+    settings.combat.doubleMusketSync = true;
+    state.player.lastHatEquipTime = -5000;
+    state.itemBar.primary = 28; // Naginata
+    state.itemBar.secondary = 4; // Musket
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 68, alive: true,
+    };
+
+    expect(finishers.tick(buildCombatTick(state, settings, 1000))).toBe(true);
+    // Should equip Berserker, hit Primary (28), then hit Secondary (4)
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.BERSERKER)).toBe(true);
+    const selects = sent.filter((p) => p[0] === ClientPacket.SELECT_BY_ID).map((p) => p[1]);
+    expect(selects.indexOf(28)).toBeGreaterThanOrEqual(0);
+    expect(selects.indexOf(4)).toBeGreaterThan(selects.indexOf(28));
+    expect(sent.filter((p) => p[0] === ClientPacket.ATTACK).length).toBeGreaterThanOrEqual(2);
+
+    // Reload gate: Naginata Sync must wait while primary is still on reload
+    sent.length = 0;
+    state.flags.shotSyncCooldown = false;
+    settings.combat.musketSync = false;
+    settings.combat.naginataSync = true;
+    state.nearestEnemy.health = 50;
+    expect(finishers.tick(buildCombatTick(state, settings, 1100))).toBe(false);
+    expect(finishers.tick(buildCombatTick(state, settings, 1400))).toBe(true);
+  });
+
+  it("pre-equips Immunity when a close enemy starts a heavy weapon swing", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const damage = new DamageTracker(state);
+    const weapons = new WeaponTracker();
+    const hats = new HatArbiter({ state, protocol }, damage, weapons);
+
+    settings.combat.autoImmunity = true;
+    state.player.lastHatEquipTime = -5000;
+    state.player.health = 100;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1180, y: 5000,
+      vx: 0, vy: 0, dir: Math.PI, weapon: 28, hat: Hats.CRYSTAL, team: 0, health: 100, alive: true,
+    };
+
+    // Before enemy swings: full HP + enemy not wearing Berserker/Spike -> no Immunity
+    hats.evaluate(buildCombatTick(state, settings, 1000), false);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.IMMUNITY)).toBe(false);
+
+    // Enemy swings with Naginata (heavy weapon) -> pre-equips Immunity
+    weapons.recordEnemySwing(99, 1050);
+    hats.evaluate(buildCombatTick(state, settings, 1100), false);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.IMMUNITY)).toBe(true);
+  });
 });

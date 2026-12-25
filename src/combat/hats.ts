@@ -3,23 +3,26 @@ import type { ThalorState } from "../protocol.js";
 import type { DamageTracker } from "./damage.js";
 import { isInRiver } from "./geometry.js";
 import type { CombatDeps, CombatTick, HatSource } from "./types.js";
+import { isHeavyWeapon, type WeaponTracker } from "./weapons.js";
 
 /**
- * Single Hat Priority Arbiter — chooses at most ONE hat per tick so
- * Trap-Break Demolist, Auto Scuba, Auto Immunity, Auto Jungle, Auto Boost, and manual hotkeys never fight.
+ * Picks at most one hat per tick so Demolist, Scuba, Immunity, Jungle, Boost,
+ * and manual hat hotkeys never fight each other.
  */
 export class HatArbiter {
   private readonly state: ThalorState;
   private readonly protocol: CombatDeps["protocol"];
   private readonly damage: DamageTracker;
+  private readonly weapons?: WeaponTracker;
   private manualHatLockUntil = 0;
   private activeAutoHatSource: HatSource = "none";
   private autoHatRestoreSince = 0;
 
-  constructor(deps: Pick<CombatDeps, "state" | "protocol">, damage: DamageTracker) {
+  constructor(deps: Pick<CombatDeps, "state" | "protocol">, damage: DamageTracker, weapons?: WeaponTracker) {
     this.state = deps.state;
     this.protocol = deps.protocol;
     this.damage = damage;
+    this.weapons = weapons;
   }
 
   /** Call when user manually equips a hat so AutoHats don't immediately overwrite it. */
@@ -50,6 +53,13 @@ export class HatArbiter {
     let desiredSource: Exclude<HatSource, "sync"> = "none";
     let desiredHat: number | null = null;
 
+    const incomingHeavySwing = Boolean(
+      enemy &&
+        nearDist <= 240 &&
+        this.weapons?.isEnemySwinging(enemy.id, now) &&
+        (isHeavyWeapon(enemy.weapon) || enemy.hat === Hats.BERSERKER),
+    );
+
     if (trapNeedsDemolist) {
       desiredSource = "trap";
       desiredHat = Hats.DEMOLIST;
@@ -61,7 +71,11 @@ export class HatArbiter {
       settings.combat.autoImmunity &&
       enemy &&
       nearDist <= 260 &&
-      (enemy.hat === Hats.BERSERKER || enemy.hat === Hats.SPIKE_GEAR || hp <= 70 || this.damage.isUnderHitSpam(now))
+      (enemy.hat === Hats.BERSERKER ||
+        enemy.hat === Hats.SPIKE_GEAR ||
+        hp <= 70 ||
+        this.damage.isUnderHitSpam(now) ||
+        incomingHeavySwing)
     ) {
       desiredSource = "immunity";
       desiredHat = Hats.IMMUNITY;
