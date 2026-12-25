@@ -16,7 +16,7 @@
     "check": "npm run typecheck && npm run test && npm run build"
   },
   "dependencies": {
-    "sploop.io-api": "^2.0.0"
+    "sploop.io-api": "^3.0.0"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",

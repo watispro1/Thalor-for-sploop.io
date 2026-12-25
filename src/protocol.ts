@@ -1,4 +1,13 @@
-import type { SploopAPI, Entity as ApiEntity } from "sploop.io-api";
+import {
+  decodeAngle8,
+  decodeAngle16,
+  encodeAngle16,
+  getBiomeAt,
+  isSploopGameSocketUrl,
+  type Entity as ApiEntity,
+  type SploopAPI,
+} from "sploop.io-api";
+export { decodeAngle8, decodeAngle16, encodeAngle16, getBiomeAt as getBiomeName, isSploopGameSocketUrl };
 import {
   ClientPacket,
   CLIENT_PACKET_NAMES,
@@ -238,21 +247,6 @@ export function pruneTimestamps(arr: number[], windowMs = 1000): number {
   return arr.length;
 }
 
-export function encodeAngle16(rad: number): [number, number] {
-  const norm = ((rad + Math.PI) * 65535) / (Math.PI * 2);
-  const val = Math.round(norm) & 65535;
-  return [val & 255, (val >> 8) & 255];
-}
-
-export function decodeAngle8(byte: number): number {
-  return (byte / 255) * (Math.PI * 2) - Math.PI;
-}
-
-export function decodeAngle16(lo: number, hi: number): number {
-  const val = lo | (hi << 8);
-  return (val / 65535) * (Math.PI * 2) - Math.PI;
-}
-
 export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): string {
   if (typeof raw === "string") {
     return raw.length > 42 ? raw.slice(0, 42) + "..." : raw;
@@ -260,14 +254,6 @@ export function formatHexPreview(raw: Uint8Array | string, maxBytes = 12): strin
   const slice = raw.subarray(0, maxBytes);
   const hex = Array.from(slice, (b) => b.toString(16).padStart(2, "0")).join(" ");
   return raw.length > maxBytes ? `${hex} ...` : hex;
-}
-
-export function getBiomeName(y: number): string {
-  // Sploop.io 10000x10000 map: Snow (top <2000), Plains (2000..8000), River (8000..9000), Desert (bottom >=9000)
-  if (y < 2000) return "snow";
-  if (y > 8000 && y < 9000) return "river";
-  if (y >= 9000) return "desert";
-  return "plains";
 }
 
 export function recordOwnedWeapon(state: ThalorState, itemId: number): void {
@@ -286,7 +272,7 @@ export function hasSecondaryWeapon(state: ThalorState): boolean {
 export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefined): boolean {
   if (!entity) return false;
   if (entity.id === state.player.id) return true;
-  // Buildings carry their owner's sid (Dsync `mine()`): our own traps/spikes are never hostile
+  // Buildings carry their owner's sid: our own traps/spikes are never hostile
   if (
     entity.type !== RawEntityType.PLAYER &&
     state.player.id !== 0 &&
@@ -297,18 +283,6 @@ export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefi
   if (state.player.team && entity.team && entity.team === state.player.team) return true;
   if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
   return false;
-}
-
-export function isSploopGameSocketUrl(url: string | undefined): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
-    const host = parsed.hostname.toLowerCase();
-    return host === "sploop.io" || host.endsWith(".sploop.io");
-  } catch {
-    return false;
-  }
 }
 
 export function isEnemyInAllyTrap(state: ThalorState, enemy: TrackedEntity | null | undefined): boolean {

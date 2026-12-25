@@ -74,10 +74,11 @@ export const packetLogPanel: PanelFactory = (ctx) => {
     const [lo, hi] = encodeAngle16(Math.PI / 2);
     const decoded = (((hi << 8) | lo) / 65535) * Math.PI * 2 - Math.PI;
     const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
-    const apiOk = Boolean(ctx.api.stats && ctx.api.debugger && ctx.api.theme);
+    const report = ctx.api.selfTest();
+    const apiOk = Boolean(report && ctx.api.stats && ctx.api.debugger && ctx.api.theme);
     const results = [
       `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
-      `API v2: ${apiOk ? "PASS" : "FAIL"}`,
+      `API v${report.version}: ${apiOk ? "PASS" : "FAIL"}`,
       `WS: ${ctx.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
       `ItemBar: ${ctx.state.itemBar.primary}/${ctx.state.itemBar.secondary}`,
     ];

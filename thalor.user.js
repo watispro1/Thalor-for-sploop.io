@@ -614,144 +614,7 @@
     }
   };
 
-  // node_modules/sploop.io-api/dist/chunk-6V4SFQLX.mjs
-  var DEFAULT_ITEMS = [
-    // Weapons
-    { id: 0, name: "Tool Hammer", category: "weapon", damage: 25, range: 65, speed: 300, slot: 0 },
-    { id: 1, name: "Sword", category: "weapon", damage: 35, range: 95, speed: 300, slot: 0 },
-    { id: 2, name: "Spear", category: "weapon", damage: 44, range: 135, speed: 420, slot: 0 },
-    { id: 3, name: "Katana", category: "weapon", damage: 40, range: 115, speed: 280, slot: 0 },
-    { id: 4, name: "Great Axe", category: "weapon", damage: 35, range: 85, speed: 340, slot: 0 },
-    { id: 5, name: "Stick", category: "weapon", damage: 10, range: 70, speed: 300, slot: 0 },
-    { id: 6, name: "Bow", category: "weapon", damage: 25, range: 450, speed: 500, slot: 1, cost: { wood: 4 } },
-    { id: 7, name: "Crossbow", category: "weapon", damage: 35, range: 520, speed: 650, slot: 1, cost: { wood: 5 } },
-    { id: 8, name: "Musket", category: "weapon", damage: 50, range: 600, speed: 1200, slot: 1, cost: { stone: 10 } },
-    { id: 9, name: "Shield", category: "utility", damage: 0, range: 60, speed: 200, slot: 1 },
-    // Food
-    { id: 10, name: "Apple", category: "food", heal: 20, slot: 2, cost: { food: 10 } },
-    { id: 11, name: "Cookie", category: "food", heal: 40, slot: 2, cost: { food: 15 } },
-    // Buildings
-    { id: 12, name: "Wood Wall", category: "building", slot: 3, cost: { wood: 10 } },
-    { id: 13, name: "Castle Wall", category: "building", slot: 3, cost: { stone: 25 } },
-    { id: 14, name: "Spike", category: "building", damage: 20, slot: 4, cost: { wood: 20, stone: 5 } },
-    { id: 15, name: "Hard Spike", category: "building", damage: 35, slot: 4, cost: { wood: 30, stone: 10 } },
-    { id: 16, name: "Windmill", category: "building", slot: 5, cost: { wood: 50, stone: 10 } },
-    { id: 17, name: "Power Mill", category: "building", slot: 5, cost: { wood: 100, stone: 20 } },
-    { id: 18, name: "Trap", category: "building", slot: 6, cost: { wood: 30, stone: 30 } },
-    { id: 19, name: "Boost Pad", category: "building", slot: 6, cost: { wood: 5, stone: 20 } },
-    { id: 20, name: "Turret", category: "building", damage: 25, slot: 7, cost: { wood: 200, stone: 150 } },
-    { id: 21, name: "Platform", category: "building", slot: 7, cost: { wood: 20 } },
-    { id: 22, name: "Teleporter", category: "building", slot: 7, cost: { wood: 60, stone: 60 } }
-  ];
-  var DEFAULT_HATS = [
-    { id: 0, name: "None", cost: 0, effects: [] },
-    { id: 1, name: "Bush Hat", cost: 1e3, effects: ["camouflage"] },
-    { id: 2, name: "Berserker", cost: 5e3, effects: ["damage_boost", "self_damage"] },
-    { id: 3, name: "Jungle Gear", cost: 3e3, effects: ["water_speed", "regen"] },
-    { id: 4, name: "Crystal Gear", cost: 8e3, effects: ["armor", "damage_reduction"] },
-    { id: 5, name: "Spike Gear", cost: 4e3, effects: ["reflect_damage"] },
-    { id: 6, name: "Immunity Gear", cost: 6e3, effects: ["poison_immune", "trap_resist"] },
-    { id: 7, name: "Boost Hat", cost: 4500, effects: ["move_speed"] },
-    { id: 8, name: "Apple Hat", cost: 2e3, effects: ["passive_heal"] },
-    { id: 9, name: "Demolist", cost: 7e3, effects: ["building_damage"] },
-    { id: 10, name: "Shadow Hat", cost: 6500, effects: ["stealth", "speed"] }
-  ];
-  var DEFAULT_MOBS = [
-    { id: 0, name: "Cow", health: 120, damage: 0, hostile: false, goldReward: 50 },
-    { id: 1, name: "Duck", health: 80, damage: 0, hostile: false, goldReward: 40 },
-    { id: 2, name: "Wolf", health: 160, damage: 20, hostile: true, goldReward: 120 },
-    { id: 3, name: "Shark", health: 260, damage: 30, hostile: true, goldReward: 250 },
-    { id: 4, name: "Mammoth", health: 1200, damage: 45, hostile: true, boss: true, goldReward: 2e3 },
-    { id: 5, name: "Dragon", health: 2e3, damage: 55, hostile: true, boss: true, goldReward: 4e3 }
-  ];
-  var DEFAULT_BIOMES = [
-    { id: "grass", name: "Grassland", color: "#788f57", speedMultiplier: 1 },
-    { id: "snow", name: "Snow", color: "#ece5db", speedMultiplier: 0.85 },
-    { id: "desert", name: "Desert", color: "#b38354", speedMultiplier: 0.95 },
-    { id: "river", name: "River", color: "#2a8b9b", speedMultiplier: 0.7 },
-    { id: "beach", name: "Beach", color: "#fcefbb", speedMultiplier: 0.95 }
-  ];
-  var DEFAULT_RANKS = [
-    { name: "Bronze", minGold: 0, color: "#cd7f32" },
-    { name: "Silver", minGold: 1e3, color: "#c0c0c0" },
-    { name: "Gold", minGold: 5e3, color: "#ffd700" },
-    { name: "Platinum", minGold: 15e3, color: "#66e0ff" },
-    { name: "Diamond", minGold: 35e3, color: "#4da6ff" },
-    { name: "Master", minGold: 75e3, color: "#c066ff" },
-    { name: "Legend", minGold: 15e4, color: "#ff4d6d" }
-  ];
-  var GameData = class {
-    constructor() {
-      this.items = /* @__PURE__ */ new Map();
-      this.hats = /* @__PURE__ */ new Map();
-      this.mobs = /* @__PURE__ */ new Map();
-      this.biomes = /* @__PURE__ */ new Map();
-      for (const item of DEFAULT_ITEMS) this.items.set(item.id, { ...item });
-      for (const hat of DEFAULT_HATS) this.hats.set(hat.id, { ...hat, effects: [...hat.effects] });
-      for (const mob of DEFAULT_MOBS) this.mobs.set(mob.id, { ...mob });
-      for (const biome of DEFAULT_BIOMES) this.biomes.set(biome.id, { ...biome });
-      this.ranks = DEFAULT_RANKS.map((r) => ({ ...r })).sort((a, b) => a.minGold - b.minGold);
-    }
-    getItemById(id) {
-      return this.items.get(id);
-    }
-    getItemByName(name) {
-      const needle = name.trim().toLowerCase();
-      for (const item of this.items.values()) {
-        if (item.name.toLowerCase() === needle) return item;
-      }
-      return void 0;
-    }
-    getItemsByCategory(category) {
-      return Array.from(this.items.values()).filter((i) => i.category === category);
-    }
-    registerItem(item) {
-      this.items.set(item.id, { ...item });
-    }
-    listItems() {
-      return Array.from(this.items.values());
-    }
-    getHatById(id) {
-      return this.hats.get(id);
-    }
-    getHatByName(name) {
-      const needle = name.trim().toLowerCase();
-      for (const hat of this.hats.values()) {
-        if (hat.name.toLowerCase() === needle) return hat;
-      }
-      return void 0;
-    }
-    registerHat(hat) {
-      this.hats.set(hat.id, { ...hat, effects: [...hat.effects] });
-    }
-    listHats() {
-      return Array.from(this.hats.values());
-    }
-    getMobById(id) {
-      return this.mobs.get(id);
-    }
-    listMobs() {
-      return Array.from(this.mobs.values());
-    }
-    getBiomeById(id) {
-      return this.biomes.get(id);
-    }
-    listBiomes() {
-      return Array.from(this.biomes.values());
-    }
-    getRankForGold(gold) {
-      let matched = this.ranks[0];
-      for (const rank of this.ranks) {
-        if (gold >= rank.minGold) {
-          matched = rank;
-        }
-      }
-      return matched;
-    }
-    listRanks() {
-      return this.ranks.map((r) => ({ ...r }));
-    }
-  };
+  // node_modules/sploop.io-api/dist/chunk-IMFDTHDS.mjs
   var DEFAULT_OUTGOING_OPCODES = {
     SELECT_ITEM: 0,
     MOVE_ANGLE: 1,
@@ -858,7 +721,224 @@
     }
   };
 
-  // node_modules/sploop.io-api/dist/chunk-ZFEL3JJL.mjs
+  // node_modules/sploop.io-api/dist/chunk-NQO32IPO.mjs
+  var ItemSlot = {
+    PRIMARY: 0,
+    SECONDARY: 1,
+    FOOD: 2,
+    WALL: 3,
+    SPIKE: 4,
+    WINDMILL: 5,
+    FARM: 6,
+    TRAP: 7,
+    PLATFORM: 8,
+    SPAWN: 9,
+    TURRET: 10
+  };
+  var Hats = {
+    UNEQUIP: 0,
+    BUSH: 1,
+    BERSERKER: 2,
+    JUNGLE: 3,
+    CRYSTAL: 4,
+    SPIKE_GEAR: 5,
+    IMMUNITY: 6,
+    BOOST: 7,
+    APPLE: 8,
+    SCUBA: 9,
+    HOOD: 10,
+    DEMOLIST: 11,
+    PUMPKIN: 12
+  };
+  var HAT_COOLDOWN_MS = 1500;
+  var RawEntityType = {
+    PLAYER: 0,
+    SPIKE: 2,
+    TRAP: 6,
+    HARD_SPIKE: 7,
+    WOOD_SPIKE: 17,
+    FIREBALL: 29
+  };
+  var PRIMARY_WEAPON_IDS = /* @__PURE__ */ new Set([0, 1, 2, 3, 13, 17, 28, 30, 31, 57]);
+  var SECONDARY_WEAPON_IDS = /* @__PURE__ */ new Set([4, 11, 15, 26, 27, 50]);
+  var UPGRADE_PATHS = {
+    none: [],
+    katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
+    katana_hammer: [1, 17, 15, 9, 19, 8, 16],
+    naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
+    stick_shield: [3, 13, 11, 6, 19, 8, 16]
+  };
+  function getBiomeAt(y) {
+    if (y < 2e3) return "snow";
+    if (y > 8e3 && y < 9e3) return "river";
+    if (y >= 9e3) return "desert";
+    return "plains";
+  }
+  var DEFAULT_ITEMS = [
+    // Primary Weapons (exact Sploop.io wire IDs)
+    { id: 0, name: "Tool Hammer", category: "weapon", damage: 25, range: 65, speed: 300, slot: ItemSlot.PRIMARY },
+    { id: 1, name: "Stone Sword", aliases: ["Sword"], category: "weapon", damage: 35, range: 95, speed: 300, slot: ItemSlot.PRIMARY },
+    { id: 2, name: "Stone Spear", aliases: ["Spear"], category: "weapon", damage: 44, range: 135, speed: 420, slot: ItemSlot.PRIMARY },
+    { id: 3, name: "Stone Axe", aliases: ["Axe"], category: "weapon", damage: 30, range: 80, speed: 320, slot: ItemSlot.PRIMARY },
+    { id: 13, name: "Stick", category: "weapon", damage: 10, range: 70, speed: 300, slot: ItemSlot.PRIMARY },
+    { id: 17, name: "Katana", category: "weapon", damage: 40, range: 115, speed: 280, slot: ItemSlot.PRIMARY },
+    { id: 28, name: "Naginata", category: "weapon", damage: 46, range: 140, speed: 390, slot: ItemSlot.PRIMARY },
+    { id: 30, name: "Great Axe", category: "weapon", damage: 35, range: 85, speed: 340, slot: ItemSlot.PRIMARY },
+    { id: 31, name: "Bat", category: "weapon", damage: 32, range: 90, speed: 310, slot: ItemSlot.PRIMARY },
+    { id: 57, name: "Scythe", category: "weapon", damage: 48, range: 120, speed: 360, slot: ItemSlot.PRIMARY },
+    // Secondary Weapons & Utilities (exact Sploop.io wire IDs)
+    { id: 4, name: "Musket", category: "weapon", damage: 50, range: 600, speed: 1200, slot: ItemSlot.SECONDARY, cost: { stone: 10 } },
+    { id: 11, name: "Shield", category: "utility", damage: 0, range: 60, speed: 200, slot: ItemSlot.SECONDARY },
+    { id: 15, name: "Hammer", aliases: ["Great Hammer"], category: "weapon", damage: 25, range: 75, speed: 320, slot: ItemSlot.SECONDARY },
+    { id: 26, name: "Bow", category: "weapon", damage: 25, range: 450, speed: 500, slot: ItemSlot.SECONDARY, cost: { wood: 4 } },
+    { id: 27, name: "Crossbow", category: "weapon", damage: 35, range: 520, speed: 650, slot: ItemSlot.SECONDARY, cost: { wood: 5 } },
+    { id: 50, name: "Pearl", category: "utility", damage: 0, range: 500, speed: 800, slot: ItemSlot.SECONDARY },
+    // Food & Placeables (carry exact hotbar `slot` for SELECT_ITEM)
+    { id: 10, name: "Apple", category: "food", heal: 20, slot: ItemSlot.FOOD, cost: { food: 10 } },
+    { id: 12, name: "Cookie", category: "food", heal: 40, slot: ItemSlot.FOOD, cost: { food: 15 } },
+    { id: 5, name: "Wood Wall", aliases: ["Wall"], category: "building", slot: ItemSlot.WALL, cost: { wood: 10 } },
+    { id: 7, name: "Castle Wall", category: "building", slot: ItemSlot.WALL, cost: { stone: 25 } },
+    { id: 18, name: "Spike", category: "building", damage: 20, slot: ItemSlot.SPIKE, cost: { wood: 20, stone: 5 } },
+    { id: 20, name: "Hard Spike", category: "building", damage: 35, slot: ItemSlot.SPIKE, cost: { wood: 30, stone: 10 } },
+    { id: 14, name: "Windmill", category: "building", slot: ItemSlot.WINDMILL, cost: { wood: 50, stone: 10 } },
+    { id: 19, name: "Power Mill", aliases: ["Powermill"], category: "building", slot: ItemSlot.WINDMILL, cost: { wood: 100, stone: 20 } },
+    { id: 9, name: "Trap", category: "building", slot: ItemSlot.TRAP, cost: { wood: 30, stone: 30 } },
+    { id: 6, name: "Boost Pad", aliases: ["Boost"], category: "building", slot: ItemSlot.TRAP, cost: { wood: 5, stone: 20 } },
+    { id: 8, name: "Platform", category: "building", slot: ItemSlot.PLATFORM, cost: { wood: 20 } },
+    { id: 16, name: "Cosy Bed", aliases: ["Bed", "Spawn Pad"], category: "building", slot: ItemSlot.SPAWN, cost: { wood: 50, stone: 50 } },
+    { id: 22, name: "Turret", category: "building", damage: 25, slot: ItemSlot.TURRET, cost: { wood: 200, stone: 150 } },
+    { id: 48, name: "Roof", category: "building", slot: ItemSlot.PLATFORM, cost: { wood: 30, stone: 15 } }
+  ];
+  var DEFAULT_HATS = [
+    { id: Hats.UNEQUIP, name: "None", aliases: ["Unequip"], cost: 0, effects: [] },
+    { id: Hats.BUSH, name: "Bush Hat", aliases: ["Bush"], cost: 1e3, effects: ["camouflage"] },
+    { id: Hats.BERSERKER, name: "Berserker", aliases: ["Bull", "Bull Helmet"], cost: 5e3, effects: ["damage_boost", "self_damage"] },
+    { id: Hats.JUNGLE, name: "Jungle Gear", aliases: ["Jungle"], cost: 3e3, effects: ["water_speed", "regen"] },
+    { id: Hats.CRYSTAL, name: "Crystal Gear", aliases: ["Crystal"], cost: 8e3, effects: ["armor", "damage_reduction"] },
+    { id: Hats.SPIKE_GEAR, name: "Spike Gear", aliases: ["Spike"], cost: 4e3, effects: ["reflect_damage"] },
+    { id: Hats.IMMUNITY, name: "Immunity Gear", aliases: ["Immunity"], cost: 6e3, effects: ["poison_immune", "trap_resist"] },
+    { id: Hats.BOOST, name: "Boost Hat", aliases: ["Boost"], cost: 4500, effects: ["move_speed"] },
+    { id: Hats.APPLE, name: "Apple Hat", aliases: ["Apple"], cost: 2e3, effects: ["passive_heal"] },
+    { id: Hats.SCUBA, name: "Scuba Gear", aliases: ["Scuba"], cost: 3500, effects: ["river_speed"] },
+    { id: Hats.HOOD, name: "Hood", aliases: ["Shadow Hat"], cost: 6500, effects: ["stealth", "speed"] },
+    { id: Hats.DEMOLIST, name: "Demolist", aliases: ["Tank", "Demolisher"], cost: 7e3, effects: ["building_damage"] },
+    { id: Hats.PUMPKIN, name: "Pumpkin Hat", aliases: ["Pumpkin"], cost: 5e3, effects: ["seasonal"] }
+  ];
+  var DEFAULT_MOBS = [
+    { id: 0, name: "Cow", health: 120, damage: 0, hostile: false, goldReward: 50 },
+    { id: 1, name: "Duck", health: 80, damage: 0, hostile: false, goldReward: 40 },
+    { id: 2, name: "Wolf", health: 160, damage: 20, hostile: true, goldReward: 120 },
+    { id: 3, name: "Shark", health: 260, damage: 30, hostile: true, goldReward: 250 },
+    { id: 4, name: "Mammoth", health: 1200, damage: 45, hostile: true, boss: true, goldReward: 2e3 },
+    { id: 5, name: "Dragon", health: 2e3, damage: 55, hostile: true, boss: true, goldReward: 4e3 }
+  ];
+  var DEFAULT_BIOMES = [
+    { id: "plains", name: "Plains", color: "#788f57", speedMultiplier: 1 },
+    { id: "snow", name: "Snow", color: "#ece5db", speedMultiplier: 0.85 },
+    { id: "desert", name: "Desert", color: "#b38354", speedMultiplier: 0.95 },
+    { id: "river", name: "River", color: "#2a8b9b", speedMultiplier: 0.7 },
+    { id: "beach", name: "Beach", color: "#fcefbb", speedMultiplier: 0.95 }
+  ];
+  var DEFAULT_RANKS = [
+    { name: "Bronze", minGold: 0, color: "#cd7f32" },
+    { name: "Silver", minGold: 1e3, color: "#c0c0c0" },
+    { name: "Gold", minGold: 5e3, color: "#ffd700" },
+    { name: "Platinum", minGold: 15e3, color: "#66e0ff" },
+    { name: "Diamond", minGold: 35e3, color: "#4da6ff" },
+    { name: "Master", minGold: 75e3, color: "#c066ff" },
+    { name: "Legend", minGold: 15e4, color: "#ff4d6d" }
+  ];
+  var GameData = class {
+    constructor() {
+      this.items = /* @__PURE__ */ new Map();
+      this.hats = /* @__PURE__ */ new Map();
+      this.mobs = /* @__PURE__ */ new Map();
+      this.biomes = /* @__PURE__ */ new Map();
+      for (const item of DEFAULT_ITEMS) {
+        this.items.set(item.id, { ...item, aliases: item.aliases ? [...item.aliases] : void 0 });
+      }
+      for (const hat of DEFAULT_HATS) {
+        this.hats.set(hat.id, {
+          ...hat,
+          effects: [...hat.effects],
+          aliases: hat.aliases ? [...hat.aliases] : void 0
+        });
+      }
+      for (const mob of DEFAULT_MOBS) this.mobs.set(mob.id, { ...mob });
+      for (const biome of DEFAULT_BIOMES) this.biomes.set(biome.id, { ...biome });
+      this.ranks = DEFAULT_RANKS.map((r) => ({ ...r })).sort((a, b) => a.minGold - b.minGold);
+    }
+    getItemById(id) {
+      return this.items.get(id);
+    }
+    getItemByName(name) {
+      const needle = name.trim().toLowerCase();
+      for (const item of this.items.values()) {
+        if (item.name.toLowerCase() === needle) return item;
+        if (item.aliases?.some((a) => a.toLowerCase() === needle)) return item;
+      }
+      return void 0;
+    }
+    getItemsByCategory(category) {
+      return Array.from(this.items.values()).filter((i) => i.category === category);
+    }
+    registerItem(item) {
+      this.items.set(item.id, { ...item, aliases: item.aliases ? [...item.aliases] : void 0 });
+    }
+    listItems() {
+      return Array.from(this.items.values());
+    }
+    getHatById(id) {
+      return this.hats.get(id);
+    }
+    getHatByName(name) {
+      const needle = name.trim().toLowerCase();
+      for (const hat of this.hats.values()) {
+        if (hat.name.toLowerCase() === needle) return hat;
+        if (hat.aliases?.some((a) => a.toLowerCase() === needle)) return hat;
+      }
+      return void 0;
+    }
+    registerHat(hat) {
+      this.hats.set(hat.id, {
+        ...hat,
+        effects: [...hat.effects],
+        aliases: hat.aliases ? [...hat.aliases] : void 0
+      });
+    }
+    listHats() {
+      return Array.from(this.hats.values());
+    }
+    getMobById(id) {
+      return this.mobs.get(id);
+    }
+    listMobs() {
+      return Array.from(this.mobs.values());
+    }
+    getBiomeById(id) {
+      return this.biomes.get(id);
+    }
+    getBiomeAt(y) {
+      return getBiomeAt(y);
+    }
+    listBiomes() {
+      return Array.from(this.biomes.values());
+    }
+    getRankForGold(gold) {
+      let matched = this.ranks[0];
+      for (const rank of this.ranks) {
+        if (gold >= rank.minGold) {
+          matched = rank;
+        }
+      }
+      return matched;
+    }
+    listRanks() {
+      return this.ranks.map((r) => ({ ...r }));
+    }
+  };
+
+  // node_modules/sploop.io-api/dist/chunk-3QLQZNXL.mjs
   function encodeAngle16(rad) {
     const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
     const val = Math.round(norm) & 65535;
@@ -1156,30 +1236,67 @@
       return null;
     }
   };
+  function isSploopGameSocketUrl(url) {
+    if (!url) return false;
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
+      const host = parsed.hostname.toLowerCase();
+      return host === "sploop.io" || host.endsWith(".sploop.io");
+    } catch {
+      return false;
+    }
+  }
   var SocketHook = class {
     constructor(options) {
       this.incomingInterceptors = /* @__PURE__ */ new Set();
       this.outgoingInterceptors = /* @__PURE__ */ new Set();
+      this.ppsTimestamps = [];
       this.originalWebSocket = null;
+      this.originalProtoSend = null;
       this.activeSocket = null;
-      this.detachActiveSocket = null;
+      this.attachedSockets = /* @__PURE__ */ new Map();
       this.hooked = false;
       this.lastPingSentAt = 0;
       this.events = options.events;
       this.codec = options.codec;
       this.globalObject = options.globalObject ?? globalThis;
       this.defaultFormat = options.defaultFormat ?? "binary";
+      this.urlFilter = options.urlFilter ?? isSploopGameSocketUrl;
+      this.maxPps = options.maxPps ?? 60;
     }
     hook() {
       if (this.hooked) return;
       const NativeWS = this.globalObject.WebSocket;
       if (typeof NativeWS !== "function") return;
       this.originalWebSocket = NativeWS;
+      const proto = NativeWS.prototype;
+      const origProtoSend = proto?.send ?? null;
+      this.originalProtoSend = origProtoSend;
       const self = this;
+      if (proto && origProtoSend) {
+        proto.send = function(data) {
+          if (!self.urlFilter(this.url)) {
+            return origProtoSend.call(this, data);
+          }
+          self.ensureAttached(this);
+          if (this.readyState === 1) {
+            self.activeSocket = this;
+          }
+          const outData = self.processOutgoing(data);
+          if (outData === null) return;
+          return origProtoSend.call(this, outData);
+        };
+      }
       const ProxiedWebSocket = new Proxy(NativeWS, {
         construct(target, args, newTarget) {
           const instance = Reflect.construct(target, args, newTarget);
-          self.attachSocket(instance);
+          if (self.urlFilter(instance.url)) {
+            self.ensureAttached(instance);
+            if (instance.readyState === 1) {
+              self.activeSocket = instance;
+            }
+          }
           return instance;
         }
       });
@@ -1188,11 +1305,17 @@
     }
     unhook() {
       if (!this.hooked) return;
-      this.detachActiveSocket?.();
-      this.detachActiveSocket = null;
+      for (const detach of this.attachedSockets.values()) {
+        detach();
+      }
+      this.attachedSockets.clear();
       if (this.originalWebSocket) {
+        if (this.originalProtoSend && this.originalWebSocket.prototype) {
+          this.originalWebSocket.prototype.send = this.originalProtoSend;
+        }
         this.globalObject.WebSocket = this.originalWebSocket;
         this.originalWebSocket = null;
+        this.originalProtoSend = null;
       }
       this.activeSocket = null;
       this.hooked = false;
@@ -1209,6 +1332,16 @@
     getActiveSocket() {
       return this.activeSocket;
     }
+    setMaxPps(maxPps) {
+      this.maxPps = Math.max(0, maxPps);
+    }
+    getPps() {
+      this.prunePps();
+      return this.ppsTimestamps.length;
+    }
+    isRateLimited() {
+      return this.maxPps > 0 && this.getPps() >= this.maxPps;
+    }
     addIncomingInterceptor(interceptor) {
       this.incomingInterceptors.add(interceptor);
       return () => this.incomingInterceptors.delete(interceptor);
@@ -1219,6 +1352,7 @@
     }
     sendPacket(type, payload = {}, format = this.defaultFormat) {
       if (!this.activeSocket || this.activeSocket.readyState !== 1) return false;
+      if (!this.checkAndRecordPps()) return false;
       if (type === "PING") {
         this.lastPingSentAt = Date.now();
       }
@@ -1228,42 +1362,75 @@
     }
     sendRaw(data) {
       if (!this.activeSocket || this.activeSocket.readyState !== 1) return false;
+      if (!this.checkAndRecordPps()) return false;
       this.activeSocket.send(data);
       return true;
     }
     getLastPingSentAt() {
       return this.lastPingSentAt;
     }
-    attachSocket(socket) {
-      this.detachActiveSocket?.();
-      this.activeSocket = socket;
-      const originalSend = socket.send;
-      const nativeSend = originalSend.bind(socket);
-      socket.send = (data) => {
-        let modified = false;
-        let decoded = this.codec.decode(data, "out");
-        try {
-          for (const interceptor of [...this.outgoingInterceptors]) {
-            const result = interceptor(decoded);
-            if (result === null) {
-              return;
-            }
-            if (result !== void 0 && result !== decoded) {
-              decoded = result;
-              modified = true;
-            }
+    prunePps() {
+      const cutoff = Date.now() - 1e3;
+      while (this.ppsTimestamps.length > 0 && this.ppsTimestamps[0] < cutoff) {
+        this.ppsTimestamps.shift();
+      }
+    }
+    checkAndRecordPps() {
+      if (this.maxPps <= 0) return true;
+      this.prunePps();
+      if (this.ppsTimestamps.length >= this.maxPps) {
+        this.events.emit("socket:rate-limited", { pps: this.ppsTimestamps.length, maxPps: this.maxPps });
+        return false;
+      }
+      this.ppsTimestamps.push(Date.now());
+      return true;
+    }
+    processOutgoing(data) {
+      let modified = false;
+      let decoded = this.codec.decode(data, "out");
+      try {
+        for (const interceptor of [...this.outgoingInterceptors]) {
+          const result = interceptor(decoded);
+          if (result === null) {
+            return null;
           }
-          this.events.emit("packet:out", decoded);
-        } catch {
+          if (result !== void 0 && result !== decoded) {
+            decoded = result;
+            modified = true;
+          }
         }
-        const outData = modified && decoded.type !== "UNKNOWN" ? this.codec.encode(
+        this.events.emit("packet:out", decoded);
+      } catch {
+      }
+      if (modified && decoded.type !== "UNKNOWN") {
+        return this.codec.encode(
           decoded.type,
           decoded.payload,
           typeof data === "string" ? "json" : "binary"
-        ) : data;
-        nativeSend(outData);
-      };
+        );
+      }
+      return data;
+    }
+    handleIncomingData(data) {
+      try {
+        let decoded = this.codec.decode(data, "in");
+        for (const interceptor of [...this.incomingInterceptors]) {
+          const result = interceptor(decoded);
+          if (result === null) {
+            return;
+          }
+          if (result !== void 0) {
+            decoded = result;
+          }
+        }
+        this.events.emit("packet:in", decoded);
+      } catch {
+      }
+    }
+    ensureAttached(socket) {
+      if (this.attachedSockets.has(socket)) return;
       const onOpen = () => {
+        this.activeSocket = socket;
         this.events.emit("socket:open", { url: socket.url });
       };
       const onClose = (ev) => {
@@ -1273,36 +1440,27 @@
         this.events.emit("socket:close", { url: socket.url, event: ev });
       };
       const onMessage = (ev) => {
-        try {
-          const data = ev?.data;
-          let decoded = this.codec.decode(data, "in");
-          for (const interceptor of [...this.incomingInterceptors]) {
-            const result = interceptor(decoded);
-            if (result === null) {
-              return;
-            }
-            if (result !== void 0) {
-              decoded = result;
-            }
-          }
-          this.events.emit("packet:in", decoded);
-        } catch {
+        const data = ev?.data;
+        if (typeof Blob !== "undefined" && data instanceof Blob) {
+          void data.arrayBuffer().then((ab) => this.handleIncomingData(new Uint8Array(ab)));
+          return;
         }
+        this.handleIncomingData(data);
       };
       socket.addEventListener("open", onOpen);
       socket.addEventListener("close", onClose);
       socket.addEventListener("message", onMessage);
-      this.detachActiveSocket = () => {
-        socket.send = originalSend;
+      this.attachedSockets.set(socket, () => {
         socket.removeEventListener?.("open", onOpen);
         socket.removeEventListener?.("close", onClose);
         socket.removeEventListener?.("message", onMessage);
-      };
+      });
     }
   };
   function createInitialPlayer() {
     return {
       id: null,
+      sid: 0,
       name: "",
       x: 0,
       y: 0,
@@ -1316,18 +1474,24 @@
       activeItemId: 0,
       activeHatId: 0,
       clanId: null,
-      kills: 0
+      kills: 0,
+      age: 0
     };
   }
   var WorldState = class {
     constructor(events, optionsOrMaxChat = 100) {
       this.entities = /* @__PURE__ */ new Map();
+      this.clanMembers = /* @__PURE__ */ new Set();
+      this.ownedHats = /* @__PURE__ */ new Set();
+      this.itemBar = { primary: 0, secondary: -1 };
+      this.mainWeapon = ItemSlot.PRIMARY;
       this.localPlayer = createInitialPlayer();
       this.leaderboard = [];
       this.chatHistory = [];
       this.ping = 0;
       this.connected = false;
       this.serverUrl = null;
+      this.lastUpdateAt = 0;
       this.unsubs = [];
       this.events = events;
       if (typeof optionsOrMaxChat === "number") {
@@ -1346,6 +1510,20 @@
             this.applyPacket(pkt);
           }
         }),
+        this.events.on("packet:out", (pkt) => {
+          if (!pkt || typeof pkt !== "object" || !("type" in pkt)) return;
+          const p = pkt;
+          const payload = p.payload;
+          if ((p.type === "UPGRADE" || p.type === "SELECT_BY_ID") && typeof payload?.itemId === "number") {
+            this.recordOwnedWeapon(payload.itemId);
+            if (PRIMARY_WEAPON_IDS.has(payload.itemId)) this.mainWeapon = ItemSlot.PRIMARY;
+            else if (SECONDARY_WEAPON_IDS.has(payload.itemId)) this.mainWeapon = ItemSlot.SECONDARY;
+          } else if (p.type === "SELECT_ITEM" && typeof payload?.itemId === "number") {
+            if (payload.itemId === ItemSlot.PRIMARY || payload.itemId === ItemSlot.SECONDARY) {
+              this.mainWeapon = payload.itemId;
+            }
+          }
+        }),
         this.events.on("socket:open", (info) => {
           this.connected = true;
           this.serverUrl = info?.url ?? null;
@@ -1361,6 +1539,9 @@
     }
     reset() {
       this.entities.clear();
+      this.clanMembers.clear();
+      this.itemBar = { primary: 0, secondary: -1 };
+      this.mainWeapon = ItemSlot.PRIMARY;
       this.localPlayer = createInitialPlayer();
       this.leaderboard = [];
       this.chatHistory = [];
@@ -1378,6 +1559,53 @@
     setPing(ms) {
       this.ping = Math.max(0, Math.round(ms));
     }
+    getBiome() {
+      return getBiomeAt(this.localPlayer.y);
+    }
+    getItemBar() {
+      return { ...this.itemBar };
+    }
+    getMainWeapon() {
+      return this.mainWeapon;
+    }
+    setMainWeapon(slot) {
+      this.mainWeapon = slot;
+    }
+    recordOwnedWeapon(itemId) {
+      if (typeof itemId !== "number" || itemId < 0) return;
+      if (PRIMARY_WEAPON_IDS.has(itemId)) {
+        this.itemBar.primary = itemId;
+      } else if (SECONDARY_WEAPON_IDS.has(itemId)) {
+        this.itemBar.secondary = itemId;
+      }
+    }
+    isOwnedHat(hatId) {
+      return hatId === 0 || this.ownedHats.has(hatId);
+    }
+    markHatOwned(hatId) {
+      if (hatId > 0) this.ownedHats.add(hatId);
+    }
+    getClanMembers() {
+      return Array.from(this.clanMembers);
+    }
+    /**
+     * Returns true if `entity` is the local player, a building owned by the local
+     * player (`sid` match), shares the local player's clan ID, or is in `clanMembers`.
+     */
+    isAlly(entity) {
+      if (!entity) return false;
+      if (this.localPlayer.id !== null && entity.id === this.localPlayer.id) return true;
+      if (entity.type !== "player" && this.localPlayer.sid !== 0 && entity.sid !== void 0 && entity.sid === this.localPlayer.sid) {
+        return true;
+      }
+      if (this.localPlayer.clanId && entity.clanId && entity.clanId === this.localPlayer.clanId) {
+        return true;
+      }
+      if (this.clanMembers.has(entity.id) || entity.sid !== void 0 && this.clanMembers.has(entity.sid)) {
+        return true;
+      }
+      return false;
+    }
     getLocalPlayer() {
       return {
         ...this.localPlayer,
@@ -1391,7 +1619,7 @@
         resources: patch.resources ? { ...this.localPlayer.resources, ...patch.resources } : this.localPlayer.resources
       };
     }
-    upsertEntity(entity) {
+    upsertEntity(entity, dtTicks) {
       const isNew = !this.entities.has(entity.id);
       const prev = this.entities.get(entity.id);
       const cleaned = {};
@@ -1400,12 +1628,21 @@
           cleaned[k] = v;
         }
       }
-      const merged = prev ? { ...prev, ...cleaned, id: entity.id, x: entity.x, y: entity.y } : { ...cleaned, id: entity.id, type: entity.type ?? "unknown", x: entity.x, y: entity.y };
+      let vx = cleaned.vx ?? prev?.vx;
+      let vy = cleaned.vy ?? prev?.vy;
+      if (cleaned.vx === void 0 && cleaned.vy === void 0 && prev && dtTicks && dtTicks > 0) {
+        const rawVx = (entity.x - prev.x) / dtTicks;
+        const rawVy = (entity.y - prev.y) / dtTicks;
+        vx = prev.vx !== void 0 ? prev.vx * 0.6 + rawVx * 0.4 : rawVx;
+        vy = prev.vy !== void 0 ? prev.vy * 0.6 + rawVy * 0.4 : rawVy;
+      }
+      const merged = prev ? { ...prev, ...cleaned, id: entity.id, x: entity.x, y: entity.y, vx, vy } : { ...cleaned, id: entity.id, type: entity.type ?? "unknown", x: entity.x, y: entity.y, vx, vy };
       this.entities.set(entity.id, merged);
       if (this.localPlayer.id !== null && entity.id === this.localPlayer.id) {
         const prevHp = this.localPlayer.health;
         this.localPlayer.x = merged.x;
         this.localPlayer.y = merged.y;
+        if (merged.sid !== void 0) this.localPlayer.sid = merged.sid;
         if (merged.vx !== void 0) this.localPlayer.vx = merged.vx;
         if (merged.vy !== void 0) this.localPlayer.vy = merged.vy;
         if (merged.angle !== void 0) this.localPlayer.angle = merged.angle;
@@ -1421,8 +1658,14 @@
         }
         if (merged.maxHealth !== void 0) this.localPlayer.maxHealth = merged.maxHealth;
         if (merged.clanId !== void 0) this.localPlayer.clanId = merged.clanId;
-        if (merged.itemId !== void 0) this.localPlayer.activeItemId = merged.itemId;
-        if (merged.hatId !== void 0) this.localPlayer.activeHatId = merged.hatId;
+        if (merged.itemId !== void 0) {
+          this.localPlayer.activeItemId = merged.itemId;
+          this.recordOwnedWeapon(merged.itemId);
+        }
+        if (merged.hatId !== void 0) {
+          this.localPlayer.activeHatId = merged.hatId;
+          if (merged.hatId > 0) this.ownedHats.add(merged.hatId);
+        }
       }
       if (isNew) {
         this.events.emit("entity:add", merged);
@@ -1444,19 +1687,14 @@
       return this.getEntities().filter((e) => e.type === "player");
     }
     getEnemies() {
-      return this.getPlayers().filter((e) => {
-        if (this.localPlayer.id !== null && e.id === this.localPlayer.id) return false;
-        if (this.localPlayer.clanId && e.clanId && e.clanId === this.localPlayer.clanId) return false;
-        return true;
-      });
+      return this.getPlayers().filter((e) => !this.isAlly(e));
     }
     getBuildings() {
       return this.getEntities().filter((e) => e.type === "building");
     }
     getTeammates() {
-      if (!this.localPlayer.clanId) return [];
       return this.getPlayers().filter(
-        (e) => e.id !== this.localPlayer.id && e.clanId === this.localPlayer.clanId
+        (e) => e.id !== this.localPlayer.id && this.isAlly(e)
       );
     }
     getMobs() {
@@ -1496,10 +1734,15 @@
       const payload = packet.payload;
       switch (packet.type) {
         case "SPAWN_ACK": {
+          this.itemBar = { primary: 0, secondary: -1 };
+          this.mainWeapon = ItemSlot.PRIMARY;
           if (Array.isArray(payload)) {
             const id = Number(payload[0]);
             if (!Number.isNaN(id)) this.localPlayer.id = id;
             if (typeof payload[1] === "string") this.localPlayer.name = payload[1];
+            if (Array.isArray(payload[3])) {
+              for (const itemId of payload[3]) this.recordOwnedWeapon(Number(itemId));
+            }
             this.localPlayer.health = 100;
             this.localPlayer.maxHealth = 100;
             this.localPlayer.alive = true;
@@ -1520,11 +1763,17 @@
         case "DEATH": {
           this.localPlayer.alive = false;
           this.localPlayer.health = 0;
+          this.localPlayer.age = 0;
+          this.itemBar = { primary: 0, secondary: -1 };
+          this.mainWeapon = ItemSlot.PRIMARY;
           this.events.emit("player:death", this.getLocalPlayer());
           break;
         }
         case "UPDATE_ENTITIES": {
           if (!Array.isArray(payload)) return;
+          const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+          const dtTicks = this.lastUpdateAt > 0 ? Math.max(0.5, (now - this.lastUpdateAt) / 100) : 1;
+          this.lastUpdateAt = now;
           for (const raw of payload) {
             if (!raw || typeof raw !== "object") continue;
             const e = raw;
@@ -1535,23 +1784,30 @@
             }
             if (typeof e.x !== "number" || typeof e.y !== "number") continue;
             const existing = this.entities.get(e.id);
-            this.upsertEntity({
-              id: e.id,
-              type: typeof e.type === "string" ? e.type : existing?.type ?? "unknown",
-              name: typeof e.name === "string" ? e.name : void 0,
-              x: e.x,
-              y: e.y,
-              vx: typeof e.vx === "number" ? e.vx : void 0,
-              vy: typeof e.vy === "number" ? e.vy : void 0,
-              angle: typeof e.angle === "number" ? e.angle : void 0,
-              radius: typeof e.radius === "number" ? e.radius : void 0,
-              health: typeof e.health === "number" ? e.health : void 0,
-              maxHealth: typeof e.maxHealth === "number" ? e.maxHealth : void 0,
-              clanId: typeof e.clanId === "string" || e.clanId === null ? e.clanId : void 0,
-              itemId: typeof e.itemId === "number" ? e.itemId : void 0,
-              hatId: typeof e.hatId === "number" ? e.hatId : void 0,
-              ownerId: typeof e.ownerId === "number" ? e.ownerId : void 0
-            });
+            const rawType = typeof e.rawType === "number" ? e.rawType : existing?.rawType;
+            const resolvedType = typeof e.type === "string" ? e.type : rawType === RawEntityType.PLAYER ? "player" : rawType === RawEntityType.FIREBALL ? "projectile" : existing?.type ?? "unknown";
+            this.upsertEntity(
+              {
+                id: e.id,
+                sid: typeof e.sid === "number" ? e.sid : void 0,
+                rawType,
+                type: resolvedType,
+                name: typeof e.name === "string" ? e.name : void 0,
+                x: e.x,
+                y: e.y,
+                vx: typeof e.vx === "number" ? e.vx : void 0,
+                vy: typeof e.vy === "number" ? e.vy : void 0,
+                angle: typeof e.angle === "number" ? e.angle : void 0,
+                radius: typeof e.radius === "number" ? e.radius : void 0,
+                health: typeof e.health === "number" ? e.health : void 0,
+                maxHealth: typeof e.maxHealth === "number" ? e.maxHealth : void 0,
+                clanId: typeof e.clanId === "string" || e.clanId === null ? e.clanId : void 0,
+                itemId: typeof e.itemId === "number" ? e.itemId : void 0,
+                hatId: typeof e.hatId === "number" ? e.hatId : void 0,
+                ownerId: typeof e.ownerId === "number" ? e.ownerId : void 0
+              },
+              dtTicks
+            );
           }
           break;
         }
@@ -1580,6 +1836,12 @@
           }
           if (targetId !== null && this.entities.has(targetId)) {
             this.entities.get(targetId).health = nextHp;
+          }
+          break;
+        }
+        case "PLAYER_STATS": {
+          if (payload && typeof payload === "object" && typeof payload.age === "number") {
+            this.localPlayer.age = payload.age;
           }
           break;
         }
@@ -1645,10 +1907,17 @@
           if (typeof c.clanId === "string" || c.clanId === null) {
             this.localPlayer.clanId = c.clanId;
           }
+          if (Array.isArray(c.members)) {
+            this.clanMembers.clear();
+            for (const id of c.members) {
+              if (typeof id === "number") this.clanMembers.add(id);
+            }
+          }
           break;
         }
         case "CLAN_DELETE": {
           this.localPlayer.clanId = null;
+          this.clanMembers.clear();
           break;
         }
         case "KILL_UPDATE": {
@@ -1683,8 +1952,10 @@
     }
   };
   var GameActions = class {
-    constructor(socket, _packets) {
+    constructor(socket, _packets, world) {
+      this.lastHatEquipAt = -HAT_COOLDOWN_MS;
       this.socket = socket;
+      this.world = world;
     }
     spawn(name, skin = 0) {
       return this.socket.sendPacket("SPAWN", { name, skin });
@@ -1692,23 +1963,74 @@
     move(angleOrMask) {
       return this.socket.sendPacket("MOVE", { direction: angleOrMask });
     }
+    moveAngle(angle) {
+      return this.socket.sendPacket("MOVE_ANGLE", { angle });
+    }
     stopMove() {
-      return this.socket.sendPacket("MOVE", { direction: null });
+      return this.socket.sendPacket("MOVE", { direction: 0 });
     }
     aim(angle) {
       return this.socket.sendPacket("ANGLE", { angle });
     }
     attack(angle) {
       if (angle !== void 0) {
-        this.aim(angle);
+        return this.socket.sendPacket("ATTACK", { active: true, angle });
       }
-      return this.socket.sendPacket("ATTACK", { active: true, angle });
+      const fallbackAngle = this.world?.getLocalPlayer().angle ?? 0;
+      return this.socket.sendPacket("ATTACK", { active: true, angle: fallbackAngle });
     }
     stopAttack() {
       return this.socket.sendPacket("STOP_ATTACK", { active: false });
     }
+    hit(angle) {
+      const a = this.attack(angle);
+      const b = this.stopAttack();
+      return a && b;
+    }
+    autoAttack(active) {
+      return this.socket.sendPacket("AUTO_ATTACK", { active });
+    }
     selectItem(itemId) {
       return this.socket.sendPacket("SELECT_ITEM", { itemId });
+    }
+    selectById(itemId) {
+      return this.socket.sendPacket("SELECT_BY_ID", { itemId });
+    }
+    /**
+     * Selects a hotbar slot (`ItemSlot.PRIMARY`, `ItemSlot.SPIKE`, etc.).
+     * For weapons, sends both `SELECT_BY_ID` and `SELECT_ITEM` so the active slot never desyncs.
+     */
+    selectSlot(slot) {
+      if (this.world) {
+        const bar = this.world.getItemBar();
+        if (slot === ItemSlot.SECONDARY && bar.secondary < 0) {
+          slot = ItemSlot.PRIMARY;
+        }
+        if (slot === ItemSlot.PRIMARY && bar.primary >= 0) {
+          this.selectById(bar.primary);
+          return this.selectItem(ItemSlot.PRIMARY);
+        }
+        if (slot === ItemSlot.SECONDARY && bar.secondary >= 0) {
+          this.selectById(bar.secondary);
+          return this.selectItem(ItemSlot.SECONDARY);
+        }
+      }
+      return this.selectItem(slot);
+    }
+    /** Restores the player's main weapon slot after placing a structure or eating food. */
+    restoreWeapon() {
+      const slot = this.world?.getMainWeapon() ?? ItemSlot.PRIMARY;
+      return this.selectSlot(slot);
+    }
+    /**
+     * Clean Sploop.io insta-place sequence for a hotbar slot (`ItemSlot.SPIKE`, `ItemSlot.TRAP`, `ItemSlot.FOOD`, etc.):
+     * `SELECT_ITEM(slot) -> ATTACK(angle) -> STOP_ATTACK -> restoreWeapon()`.
+     */
+    placeSlot(slot, angle) {
+      const ok1 = this.selectItem(slot);
+      const ok2 = this.hit(angle);
+      this.restoreWeapon();
+      return ok1 && ok2;
     }
     placeItem(itemId, angle) {
       this.selectItem(itemId);
@@ -1717,13 +2039,36 @@
       }
       return this.socket.sendPacket("PLACE", { itemId, angle });
     }
-    equipHat(hatId) {
-      return this.socket.sendPacket("EQUIP_HAT", { hatId });
+    /** Returns true when Sploop.io's 1.5s hat equip cooldown has elapsed. */
+    hatReady() {
+      return Date.now() - this.lastHatEquipAt >= HAT_COOLDOWN_MS;
+    }
+    /** Returns `0..1` progress toward the 1.5s hat equip cooldown completing. */
+    hatCooldownProgress() {
+      const elapsed = Date.now() - this.lastHatEquipAt;
+      return Math.max(0, Math.min(1, elapsed / HAT_COOLDOWN_MS));
+    }
+    equipHat(hatId, options = {}) {
+      if (options.respectCooldown && !options.force && !this.hatReady()) {
+        return false;
+      }
+      if (this.world && !options.force && this.world.getLocalPlayer().activeHatId === hatId && hatId !== 0) {
+        return false;
+      }
+      const sent1 = this.socket.sendPacket("EQUIP_HAT", { hatId });
+      let sent2 = false;
+      if (options.buyIfUnowned && hatId !== 0 && (!this.world || !this.world.isOwnedHat(hatId))) {
+        sent2 = this.socket.sendPacket("EQUIP_HAT", { hatId });
+      }
+      if (!sent1 && !sent2) return false;
+      this.lastHatEquipAt = Date.now();
+      return true;
     }
     buyHat(hatId) {
       return this.socket.sendPacket("BUY_HAT", { hatId });
     }
     upgrade(itemId) {
+      this.world?.recordOwnedWeapon(itemId);
       return this.socket.sendPacket("UPGRADE", { itemId });
     }
     sendChat(message) {
@@ -1737,6 +2082,9 @@
     }
     leaveClan() {
       return this.socket.sendPacket("CLAN_LEAVE", {});
+    }
+    acceptClanRequest(accept = true) {
+      return this.socket.sendPacket("ACCEPT_DECLINE", { accept });
     }
     ping() {
       return this.socket.sendPacket("PING", { t: Date.now() });
@@ -2282,7 +2630,7 @@
     }
   };
 
-  // node_modules/sploop.io-api/dist/chunk-3N4DB6IO.mjs
+  // node_modules/sploop.io-api/dist/chunk-OUKL4RUK.mjs
   var OverlayRenderer = class {
     constructor(ctx) {
       this.ctx = ctx;
@@ -2463,6 +2811,7 @@
   };
   var HudManager = class {
     constructor(options) {
+      this.host = null;
       this.root = null;
       this.toastContainer = null;
       this.widgets = /* @__PURE__ */ new Map();
@@ -2470,19 +2819,27 @@
       this.toastTimers = /* @__PURE__ */ new Set();
       this.enabled = /* @__PURE__ */ new Set();
       this.storage = options.storage;
+      this.useShadowDom = options.useShadowDom ?? true;
       this.theme = options.theme ?? this.storage.get("hud:theme", "glass");
     }
+    getRoot() {
+      return this.root;
+    }
     mount() {
-      if (typeof document === "undefined" || this.root) return;
-      const root = document.createElement("div");
-      root.setAttribute("data-sploop-hud", "true");
-      root.style.position = "fixed";
-      root.style.inset = "0";
-      root.style.pointerEvents = "none";
-      root.style.zIndex = "9995";
-      root.style.fontFamily = "Inter, system-ui, sans-serif";
-      document.body.appendChild(root);
+      if (typeof document === "undefined" || this.host) return;
+      const host = document.createElement("div");
+      host.setAttribute("data-sploop-hud", "true");
+      host.style.position = "fixed";
+      host.style.inset = "0";
+      host.style.pointerEvents = "none";
+      host.style.zIndex = "9995";
+      document.body.appendChild(host);
+      this.host = host;
+      const root = this.useShadowDom && typeof host.attachShadow === "function" ? host.attachShadow({ mode: "open" }) : host;
       this.root = root;
+      const style = document.createElement("style");
+      style.textContent = `:host, * { box-sizing: border-box; font-family: Inter, system-ui, sans-serif; }`;
+      root.appendChild(style);
       const toasts = document.createElement("div");
       toasts.setAttribute("data-sploop-toasts", "true");
       toasts.style.position = "fixed";
@@ -2506,7 +2863,8 @@
         cleanup();
       }
       this.widgetCleanups.clear();
-      this.root?.remove();
+      this.host?.remove();
+      this.host = null;
       this.root = null;
       this.toastContainer = null;
       this.widgets.clear();
@@ -2682,54 +3040,66 @@
   var MenuBuilder = class {
     constructor(options) {
       this.sections = [];
-      this.root = null;
+      this.host = null;
+      this.panel = null;
+      this.shadow = null;
       this.openState = false;
       this.activeCaptureCleanup = null;
       this.storage = options.storage;
       this.title = options.title ?? "SploopAPI Settings";
+      this.useShadowDom = options.useShadowDom ?? true;
+    }
+    getRoot() {
+      return this.shadow ?? this.panel;
     }
     addSection(section) {
       this.sections.push(section);
-      if (this.root) {
+      if (this.panel) {
         this.render();
       }
     }
     mount() {
-      if (typeof document === "undefined" || this.root) return;
-      const root = document.createElement("div");
-      root.setAttribute("data-sploop-menu", "true");
-      root.style.position = "fixed";
-      root.style.top = "50%";
-      root.style.left = "50%";
-      root.style.transform = "translate(-50%, -50%)";
-      root.style.width = "360px";
-      root.style.maxHeight = "75vh";
-      root.style.overflowY = "auto";
-      root.style.background = "rgba(18, 20, 28, 0.94)";
-      root.style.color = "#f3f4f6";
-      root.style.border = "1px solid rgba(255,255,255,0.14)";
-      root.style.borderRadius = "12px";
-      root.style.padding = "16px";
-      root.style.zIndex = "9999";
-      root.style.fontFamily = "Inter, system-ui, sans-serif";
-      root.style.display = this.openState ? "block" : "none";
-      document.body.appendChild(root);
-      this.root = root;
+      if (typeof document === "undefined" || this.host) return;
+      const host = document.createElement("div");
+      host.setAttribute("data-sploop-menu", "true");
+      document.body.appendChild(host);
+      this.host = host;
+      const container = this.useShadowDom && typeof host.attachShadow === "function" ? this.shadow = host.attachShadow({ mode: "open" }) : host;
+      const panel = document.createElement("div");
+      panel.style.position = "fixed";
+      panel.style.top = "50%";
+      panel.style.left = "50%";
+      panel.style.transform = "translate(-50%, -50%)";
+      panel.style.width = "360px";
+      panel.style.maxHeight = "75vh";
+      panel.style.overflowY = "auto";
+      panel.style.background = "rgba(18, 20, 28, 0.94)";
+      panel.style.color = "#f3f4f6";
+      panel.style.border = "1px solid rgba(255,255,255,0.14)";
+      panel.style.borderRadius = "12px";
+      panel.style.padding = "16px";
+      panel.style.zIndex = "9999";
+      panel.style.fontFamily = "Inter, system-ui, sans-serif";
+      panel.style.display = this.openState ? "block" : "none";
+      container.appendChild(panel);
+      this.panel = panel;
       this.render();
     }
     unmount() {
       this.clearCapture();
-      this.root?.remove();
-      this.root = null;
+      this.host?.remove();
+      this.host = null;
+      this.panel = null;
+      this.shadow = null;
       this.openState = false;
     }
     open() {
       this.openState = true;
-      if (this.root) this.root.style.display = "block";
+      if (this.panel) this.panel.style.display = "block";
     }
     close() {
       this.openState = false;
-      if (this.root) this.root.style.display = "none";
+      if (this.panel) this.panel.style.display = "none";
     }
     toggle() {
       if (this.openState) this.close();
@@ -2743,15 +3113,15 @@
       this.activeCaptureCleanup = null;
     }
     render() {
-      if (!this.root || typeof document === "undefined") return;
+      if (!this.panel || typeof document === "undefined") return;
       this.clearCapture();
-      this.root.innerHTML = "";
+      this.panel.innerHTML = "";
       const header = document.createElement("div");
       header.style.fontWeight = "700";
       header.style.fontSize = "15px";
       header.style.marginBottom = "12px";
       header.textContent = this.title;
-      this.root.appendChild(header);
+      this.panel.appendChild(header);
       for (const section of this.sections) {
         const secEl = document.createElement("div");
         secEl.style.marginBottom = "14px";
@@ -2765,7 +3135,7 @@
         for (const ctrl of section.controls) {
           secEl.appendChild(this.renderControl(ctrl));
         }
-        this.root.appendChild(secEl);
+        this.panel.appendChild(secEl);
       }
     }
     renderControl(ctrl) {
@@ -3594,8 +3964,9 @@
   };
 
   // node_modules/sploop.io-api/dist/index.mjs
-  var SploopAPI = class {
+  var _SploopAPI = class _SploopAPI2 {
     constructor(options = {}) {
+      this.version = _SploopAPI2.VERSION;
       this.started = false;
       this.unsubs = [];
       this.autoMountUi = options.autoMountUi ?? true;
@@ -3612,12 +3983,14 @@
         events: this.events,
         codec: this.codec,
         packets: this.packets,
-        defaultFormat: options.packetFormat ?? "binary"
+        defaultFormat: options.packetFormat ?? "binary",
+        maxPps: options.maxPps ?? 60,
+        urlFilter: options.socketUrlFilter
       });
       this.world = new WorldState(this.events, {
         getLastPingSentAt: () => this.socket.getLastPingSentAt()
       });
-      this.actions = new GameActions(this.socket, this.packets);
+      this.actions = new GameActions(this.socket, this.packets, this.world);
       this.debugger = new PacketDebugger({ events: this.events });
       this.input = new InputManager({ chatSelectors: options.selectors?.chat });
       this.keybinds = new KeybindManager({
@@ -3627,8 +4000,15 @@
       });
       this.macros = new MacroEngine({ events: this.events, actions: this.actions });
       this.canvas = new CanvasHook({ selector: options.selectors?.canvas });
-      this.hud = new HudManager({ storage: this.storage, theme: options.hudTheme });
-      this.menu = new MenuBuilder({ storage: this.storage });
+      this.hud = new HudManager({
+        storage: this.storage,
+        theme: options.hudTheme,
+        useShadowDom: options.useShadowDom ?? true
+      });
+      this.menu = new MenuBuilder({
+        storage: this.storage,
+        useShadowDom: options.useShadowDom ?? true
+      });
       this.sound = new SoundManager({ storage: this.storage });
       this.theme = new ThemeManager({ storage: this.storage });
       this.targets = new TargetSelector(this.world);
@@ -3636,12 +4016,31 @@
         prefix: options.commandPrefix ?? "!",
         getLocalPlayerId: () => this.world.getLocalPlayer().id,
         isClanMate: (senderId) => {
-          const me = this.world.getLocalPlayer();
-          const other = this.world.getEntity(senderId);
-          return Boolean(me.clanId && other?.clanId && me.clanId === other.clanId);
+          const entity = this.world.getEntity(senderId);
+          return this.world.isAlly(entity);
         }
       });
       this.presets = new Presets(this);
+    }
+    /**
+     * Runs a quick live health/diagnostic check on the SDK instance (useful from DevTools console).
+     */
+    selfTest() {
+      return {
+        version: this.version,
+        started: this.started,
+        socketHooked: this.socket.isHooked(),
+        socketConnected: this.socket.isConnected(),
+        serverUrl: this.socket.getServerUrl(),
+        pps: this.socket.getPps(),
+        entitiesTracked: this.world.getEntities().length,
+        biome: this.world.getBiome(),
+        ping: this.world.getPing(),
+        fps: this.loop.getFps(),
+        modsCount: this.mods.listMods().length,
+        keybindsCount: this.keybinds.listBinds().length,
+        macrosCount: this.macros.listMacros().length
+      };
     }
     /**
      * Creates a fluent `ModBuilder` to define settings, keybinds, macros,
@@ -3755,6 +4154,8 @@
       return this.started;
     }
   };
+  _SploopAPI.VERSION = "3.0.0";
+  var SploopAPI = _SploopAPI;
   function createSploopAPI(options) {
     return new SploopAPI(options);
   }
@@ -3908,13 +4309,13 @@
   // src/constants.ts
   var VERSION = "3.1.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
-  var HAT_COOLDOWN_MS = 1500;
   var CHANGELOG = [
     {
       version: "3.1.0",
       date: "2026-12-25",
       changes: [
         "Split all combat code into separate files under src/combat/ and moved Auto Replacer out of protocol.ts",
+        "Upgraded to sploop.io-api v3 (shared wire constants, angle/biome/socket helpers, and built-in self-test)",
         "Added weapon reload tracking and enemy swing detection so finishers don't fire mid-reload",
         "Double Musket Sync now does an actual Primary + Berserker + Musket combo in melee range",
         "Auto Immunity now swaps in before a nearby heavy or Berserker swing lands",
@@ -4162,21 +4563,6 @@
   var CLIENT_PACKET_NAMES = Object.fromEntries(
     Object.entries(ClientPacket).map(([k, v]) => [v, k])
   );
-  var Hats = {
-    UNEQUIP: 0,
-    BUSH: 1,
-    BERSERKER: 2,
-    JUNGLE: 3,
-    CRYSTAL: 4,
-    SPIKE_GEAR: 5,
-    IMMUNITY: 6,
-    BOOST: 7,
-    APPLE: 8,
-    SCUBA: 9,
-    HOOD: 10,
-    DEMOLIST: 11,
-    PUMPKIN: 12
-  };
   var HAT_NAMES = {
     0: "None",
     1: "Bush Hat",
@@ -4192,21 +4578,6 @@
     11: "Demolist",
     12: "Pumpkin Hat"
   };
-  var ItemType = {
-    PRIMARY: 0,
-    SECONDARY: 1,
-    FOOD: 2,
-    WALL: 3,
-    SPIKE: 4,
-    WINDMILL: 5,
-    FARM: 6,
-    TRAP: 7,
-    PLATFORM: 8,
-    SPAWN: 9,
-    TURRET: 10
-  };
-  var PRIMARY_WEAPON_IDS = /* @__PURE__ */ new Set([0, 1, 2, 3, 13, 17, 28, 30, 31, 57]);
-  var SECONDARY_WEAPON_IDS = /* @__PURE__ */ new Set([4, 11, 15, 26, 27, 50]);
   var WEAPON_NAMES = {
     0: "Tool Hammer",
     1: "Stone Sword",
@@ -4225,21 +4596,6 @@
     50: "Pearl",
     57: "Scythe"
   };
-  var UPGRADE_PATHS = {
-    none: [],
-    katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
-    katana_hammer: [1, 17, 15, 9, 19, 8, 16],
-    naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
-    stick_shield: [3, 13, 11, 6, 19, 8, 16]
-  };
-  var RawEntityType = {
-    PLAYER: 0,
-    SPIKE: 2,
-    TRAP: 6,
-    HARD_SPIKE: 7,
-    WOOD_SPIKE: 17,
-    FIREBALL: 29
-  };
 
   // src/protocol.ts
   function createInitialState() {
@@ -4249,7 +4605,7 @@
       enemiesList: [],
       teammatesList: [],
       clanMembers: /* @__PURE__ */ new Set(),
-      mainWeapon: ItemType.PRIMARY,
+      mainWeapon: ItemSlot.PRIMARY,
       itemBar: { primary: 0, secondary: -1 },
       player: {
         id: 0,
@@ -4332,18 +4688,6 @@
     while (arr.length && arr[0] < cutoff) arr.shift();
     return arr.length;
   }
-  function encodeAngle162(rad) {
-    const norm = (rad + Math.PI) * 65535 / (Math.PI * 2);
-    const val = Math.round(norm) & 65535;
-    return [val & 255, val >> 8 & 255];
-  }
-  function decodeAngle82(byte) {
-    return byte / 255 * (Math.PI * 2) - Math.PI;
-  }
-  function decodeAngle162(lo, hi) {
-    const val = lo | hi << 8;
-    return val / 65535 * (Math.PI * 2) - Math.PI;
-  }
   function formatHexPreview(raw, maxBytes = 12) {
     if (typeof raw === "string") {
       return raw.length > 42 ? raw.slice(0, 42) + "..." : raw;
@@ -4351,12 +4695,6 @@
     const slice = raw.subarray(0, maxBytes);
     const hex = Array.from(slice, (b) => b.toString(16).padStart(2, "0")).join(" ");
     return raw.length > maxBytes ? `${hex} ...` : hex;
-  }
-  function getBiomeName(y) {
-    if (y < 2e3) return "snow";
-    if (y > 8e3 && y < 9e3) return "river";
-    if (y >= 9e3) return "desert";
-    return "plains";
   }
   function recordOwnedWeapon(state, itemId) {
     if (typeof itemId !== "number" || itemId < 0) return;
@@ -4378,17 +4716,6 @@
     if (state.player.team && entity.team && entity.team === state.player.team) return true;
     if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
     return false;
-  }
-  function isSploopGameSocketUrl(url) {
-    if (!url) return false;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") return false;
-      const host = parsed.hostname.toLowerCase();
-      return host === "sploop.io" || host.endsWith(".sploop.io");
-    } catch {
-      return false;
-    }
   }
   function isEnemyInAllyTrap(state, enemy) {
     if (!enemy) return false;
@@ -4527,10 +4854,10 @@
           const val = bytes[1];
           if (op === ClientPacket.UPGRADE || op === ClientPacket.SELECT_BY_ID) {
             recordOwnedWeapon(this.state, val);
-            if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.PRIMARY;
-            else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemType.SECONDARY;
+            if (PRIMARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemSlot.PRIMARY;
+            else if (SECONDARY_WEAPON_IDS.has(val)) this.state.mainWeapon = ItemSlot.SECONDARY;
           } else if (op === ClientPacket.SELECT_ITEM) {
-            if (val === ItemType.PRIMARY || val === ItemType.SECONDARY) {
+            if (val === ItemSlot.PRIMARY || val === ItemSlot.SECONDARY) {
               this.state.mainWeapon = val;
             } else {
               this.state.player.weapon = -1;
@@ -4545,11 +4872,11 @@
               this.recordChatMessage(this.state.player.id, text2, true);
             }
           } else if (op === ClientPacket.ANGLE && bytes.length >= 3) {
-            const wireAngle = decodeAngle162(bytes[1], bytes[2]);
+            const wireAngle = decodeAngle16(bytes[1], bytes[2]);
             this.lastSentAngle = wireAngle;
             this.multiboxHooks.onAim?.(wireAngle);
           } else if (op === ClientPacket.ATTACK && bytes.length >= 3) {
-            this.multiboxHooks.onAttack?.(decodeAngle162(bytes[1], bytes[2]), true);
+            this.multiboxHooks.onAttack?.(decodeAngle16(bytes[1], bytes[2]), true);
           }
         } else if (op === ClientPacket.STOP_ATTACK) {
           this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
@@ -4580,12 +4907,12 @@
       });
       this.api.codec.registerEncoder("ANGLE", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle162(angle);
+        const [lo, hi] = encodeAngle16(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("ATTACK", (opcode, payload) => {
         const angle = Number(payload?.angle) || 0;
-        const [lo, hi] = encodeAngle162(angle);
+        const [lo, hi] = encodeAngle16(angle);
         return new Uint8Array([opcode, lo, hi]);
       });
       this.api.codec.registerEncoder("STOP_ATTACK", (opcode) => new Uint8Array([opcode]));
@@ -4659,11 +4986,11 @@
       this.sendRawBytes([ClientPacket.MOVE, mask & 255]);
     }
     moveAngle(rad) {
-      const [lo, hi] = encodeAngle162(rad);
+      const [lo, hi] = encodeAngle16(rad);
       this.sendRawBytes([ClientPacket.MOVE_ANGLE, lo, hi]);
     }
     sendAngle(rad) {
-      const [lo, hi] = encodeAngle162(rad);
+      const [lo, hi] = encodeAngle16(rad);
       if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
         this.lastSentAngle = rad;
       }
@@ -4686,20 +5013,20 @@
       recordOwnedWeapon(this.state, itemId);
     }
     selectSlot(slotType, force = false) {
-      if (slotType === ItemType.SECONDARY && !hasSecondaryWeapon(this.state)) {
-        slotType = ItemType.PRIMARY;
+      if (slotType === ItemSlot.SECONDARY && !hasSecondaryWeapon(this.state)) {
+        slotType = ItemSlot.PRIMARY;
       }
-      if (slotType === ItemType.PRIMARY && this.state.itemBar.primary >= 0) {
+      if (slotType === ItemSlot.PRIMARY && this.state.itemBar.primary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
-        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
+        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemSlot.PRIMARY]);
         this.state.player.weapon = this.state.itemBar.primary;
         return;
       }
-      if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
+      if (slotType === ItemSlot.SECONDARY && this.state.itemBar.secondary >= 0) {
         if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
         this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
-        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.SECONDARY]);
+        this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemSlot.SECONDARY]);
         this.state.player.weapon = this.state.itemBar.secondary;
         return;
       }
@@ -4708,15 +5035,15 @@
     }
     restoreWeapon(force = true) {
       if (this.state.flags.breakingTrap) {
-        const breakSlot = this.state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+        const breakSlot = this.state.itemBar.secondary === 15 ? ItemSlot.SECONDARY : ItemSlot.PRIMARY;
         this.selectSlot(breakSlot, force);
         return;
       }
-      const slot = this.state.mainWeapon === ItemType.SECONDARY && hasSecondaryWeapon(this.state) ? ItemType.SECONDARY : ItemType.PRIMARY;
+      const slot = this.state.mainWeapon === ItemSlot.SECONDARY && hasSecondaryWeapon(this.state) ? ItemSlot.SECONDARY : ItemSlot.PRIMARY;
       this.selectSlot(slot, force);
     }
     attack(angleRad) {
-      const [lo, hi] = encodeAngle162(angleRad);
+      const [lo, hi] = encodeAngle16(angleRad);
       this.sendRawBytes([ClientPacket.ATTACK, lo, hi]);
     }
     stopAttack() {
@@ -4798,7 +5125,7 @@
     place(itemType, angleRad) {
       const settings = this.getSettings();
       let dir = typeof angleRad === "number" ? angleRad : this.state.mouse.angle;
-      if (typeof angleRad !== "number" && settings.combat.placementMode === "enemy" && !settings.combat.legitMode && this.state.nearestEnemy && itemType !== ItemType.FOOD && itemType !== ItemType.WINDMILL) {
+      if (typeof angleRad !== "number" && settings.combat.placementMode === "enemy" && !settings.combat.legitMode && this.state.nearestEnemy && itemType !== ItemSlot.FOOD && itemType !== ItemSlot.WINDMILL) {
         dir = Math.atan2(
           this.state.nearestEnemy.y - this.state.player.y,
           this.state.nearestEnemy.x - this.state.player.x
@@ -4821,7 +5148,7 @@
       }
       this.selectSlot(itemType, true);
       this.hit(dir);
-      if (!settings.combat.legitMode && settings.combat.placementMode === "double" && (itemType === ItemType.SPIKE || itemType === ItemType.TRAP || itemType === ItemType.WALL)) {
+      if (!settings.combat.legitMode && settings.combat.placementMode === "double" && (itemType === ItemSlot.SPIKE || itemType === ItemSlot.TRAP || itemType === ItemSlot.WALL)) {
         this.hit(dir + 0.52);
         this.hit(dir - 0.52);
       }
@@ -4865,7 +5192,7 @@
           if (typeof data[2] === "string") this.state.player.name = data[2];
           this.state.itemBar.primary = 0;
           this.state.itemBar.secondary = -1;
-          this.state.mainWeapon = ItemType.PRIMARY;
+          this.state.mainWeapon = ItemSlot.PRIMARY;
           if (isString && Array.isArray(jsonArr[4])) {
             for (const id of jsonArr[4]) recordOwnedWeapon(this.state, id);
           }
@@ -4893,7 +5220,7 @@
             setTimeout(() => {
               if (this.state.player.alive && !this.state.flags.bedPlacedThisLife) {
                 this.state.flags.bedPlacedThisLife = true;
-                this.place(ItemType.SPAWN, this.state.mouse.angle + Math.PI);
+                this.place(ItemSlot.SPAWN, this.state.mouse.angle + Math.PI);
               }
             }, 600);
           }
@@ -4943,7 +5270,7 @@
           this.state.player.age = 0;
           this.state.itemBar.primary = 0;
           this.state.itemBar.secondary = -1;
-          this.state.mainWeapon = ItemType.PRIMARY;
+          this.state.mainWeapon = ItemSlot.PRIMARY;
           this.state.flags.breakingTrap = false;
           this.state.flags.trapId = null;
           this.state.flags.fastBreaking = false;
@@ -5067,7 +5394,7 @@
         const x = bytes[i + 4] | bytes[i + 5] << 8;
         const y = bytes[i + 6] | bytes[i + 7] << 8;
         const flags = bytes[i + 8];
-        const dir = decodeAngle82(bytes[i + 9]);
+        const dir = decodeAngle8(bytes[i + 9]);
         const weapon = bytes[i + 10];
         const hat = bytes[i + 11];
         const team = bytes[i + 12];
@@ -5273,10 +5600,10 @@
   }
   function getBreakSlot(state, settings) {
     const pref = settings.combat.autoBreakWeapon || "auto";
-    if (pref === "primary") return ItemType.PRIMARY;
-    if (pref === "secondary" && hasSecondaryWeapon(state)) return ItemType.SECONDARY;
+    if (pref === "primary") return ItemSlot.PRIMARY;
+    if (pref === "secondary" && hasSecondaryWeapon(state)) return ItemSlot.SECONDARY;
     const sec = state.itemBar.secondary;
-    return sec === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+    return sec === 15 ? ItemSlot.SECONDARY : ItemSlot.PRIMARY;
   }
 
   // src/combat/defense.ts
@@ -5298,7 +5625,7 @@
             if (angle === null) break;
             state.flags.antiFireballCooldown = true;
             this.actionLock.lock(120);
-            protocol.place(ItemType.PLATFORM, angle);
+            protocol.place(ItemSlot.PLATFORM, angle);
             setTimeout(() => {
               state.flags.antiFireballCooldown = false;
             }, 420);
@@ -5318,7 +5645,7 @@
           if (freeAngle !== null) {
             state.flags.antiBoostCooldown = true;
             this.actionLock.lock(130);
-            protocol.place(ItemType.TRAP, freeAngle);
+            protocol.place(ItemSlot.TRAP, freeAngle);
             setTimeout(() => {
               state.flags.antiBoostCooldown = false;
             }, 520);
@@ -5343,8 +5670,8 @@
       const { state, protocol } = this.deps;
       const { now, settings, enemy, hp, nearDist, nearAngle } = tick;
       const weapons = this.services.weapons;
-      const primaryReady = !weapons || weapons.isSlotReady(ItemType.PRIMARY, state.itemBar.primary, now);
-      const secondaryReady = !weapons || weapons.isSlotReady(ItemType.SECONDARY, state.itemBar.secondary, now);
+      const primaryReady = !weapons || weapons.isSlotReady(ItemSlot.PRIMARY, state.itemBar.primary, now);
+      const secondaryReady = !weapons || weapons.isSlotReady(ItemSlot.SECONDARY, state.itemBar.secondary, now);
       if (settings.combat.musketSync && settings.combat.doubleMusketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= 70 && nearDist <= 165 && !state.flags.shotSyncCooldown && primaryReady && secondaryReady) {
         state.flags.shotSyncCooldown = true;
         this.services.actionLock.lock(200);
@@ -5352,13 +5679,13 @@
           protocol.equipHat(Hats.BERSERKER, true, false);
           this.services.hats.markTempSource("sync");
         }
-        protocol.selectSlot(ItemType.PRIMARY, true);
+        protocol.selectSlot(ItemSlot.PRIMARY, true);
         protocol.hit(nearAngle);
-        weapons?.recordLocalSwing(ItemType.PRIMARY, now);
+        weapons?.recordLocalSwing(ItemSlot.PRIMARY, now);
         const aimDir = computeAimAngle(state, settings, enemy, 28);
-        protocol.selectSlot(ItemType.SECONDARY, true);
+        protocol.selectSlot(ItemSlot.SECONDARY, true);
         protocol.hit(aimDir);
-        weapons?.recordLocalSwing(ItemType.SECONDARY, now);
+        weapons?.recordLocalSwing(ItemSlot.SECONDARY, now);
         protocol.restoreWeapon(true);
         protocol.resumeHeldAttack();
         setTimeout(() => {
@@ -5369,13 +5696,13 @@
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !state.flags.hitSyncCooldown && primaryReady) {
         state.flags.hitSyncCooldown = true;
         this.services.actionLock.lock(180);
-        protocol.selectSlot(ItemType.PRIMARY, true);
+        protocol.selectSlot(ItemSlot.PRIMARY, true);
         if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
           protocol.equipHat(Hats.BERSERKER, true, false);
           this.services.hats.markTempSource("sync");
         }
         protocol.hit(nearAngle);
-        weapons?.recordLocalSwing(ItemType.PRIMARY, now);
+        weapons?.recordLocalSwing(ItemSlot.PRIMARY, now);
         protocol.resumeHeldAttack();
         setTimeout(() => {
           state.flags.hitSyncCooldown = false;
@@ -5386,9 +5713,9 @@
         state.flags.shotSyncCooldown = true;
         this.services.actionLock.lock(160);
         const aimDir = computeAimAngle(state, settings, enemy, 28);
-        protocol.selectSlot(ItemType.SECONDARY, true);
+        protocol.selectSlot(ItemSlot.SECONDARY, true);
         protocol.hit(aimDir);
-        weapons?.recordLocalSwing(ItemType.SECONDARY, now);
+        weapons?.recordLocalSwing(ItemSlot.SECONDARY, now);
         protocol.restoreWeapon(true);
         protocol.resumeHeldAttack();
         setTimeout(() => {
@@ -5615,7 +5942,7 @@
       this.recentHealTimes.push(now);
       this.services.actionLock.lock(85);
       this.services.onHealPlaced();
-      this.deps.protocol.place(ItemType.FOOD, this.deps.state.mouse.angle);
+      this.deps.protocol.place(ItemSlot.FOOD, this.deps.state.mouse.angle);
       return true;
     }
     startHealLoop() {
@@ -5709,8 +6036,8 @@
         }
         const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
         if (isLoveyRaw && hp <= 50) {
-          protocol.place(ItemType.FOOD, state.mouse.angle);
-          protocol.place(ItemType.FOOD, state.mouse.angle);
+          protocol.place(ItemSlot.FOOD, state.mouse.angle);
+          protocol.place(ItemSlot.FOOD, state.mouse.angle);
         } else {
           setTimeout(() => {
             if (!state.player.alive || state.player.health > 88) return;
@@ -5793,10 +6120,10 @@
         protocol.equipHat(Hats.BERSERKER, true, false);
         this.services.hats.markTempSource("sync");
       }
-      protocol.selectSlot(ItemType.PRIMARY, true);
+      protocol.selectSlot(ItemSlot.PRIMARY, true);
       protocol.hit(dir);
       setTimeout(() => {
-        protocol.place(ItemType.SPIKE, dir);
+        protocol.place(ItemSlot.SPIKE, dir);
       }, 55);
     }
     executeSpikeCircle() {
@@ -5810,7 +6137,7 @@
       const valid = offsets.filter((off) => isPlacementFree(state, origin, base + off));
       valid.forEach((off, idx) => {
         setTimeout(() => {
-          protocol.place(ItemType.SPIKE, base + off);
+          protocol.place(ItemSlot.SPIKE, base + off);
         }, idx * 32);
       });
     }
@@ -5833,7 +6160,7 @@
         const enemy = state.nearestEnemy;
         const dist = enemy ? Math.hypot(enemy.x - state.player.x, enemy.y - state.player.y) : Infinity;
         const dir = enemy && dist <= 220 ? computeAimAngle(state, s, enemy, 35) : state.mouse.angle;
-        protocol.selectSlot(ItemType.PRIMARY, false);
+        protocol.selectSlot(ItemSlot.PRIMARY, false);
         protocol.hit(dir);
       };
       swing();
@@ -5919,7 +6246,7 @@
             if (freeAngle !== null) {
               state.flags.autoMillCooldown = true;
               this.actionLock.lock(140);
-              protocol.place(ItemType.WINDMILL, freeAngle);
+              protocol.place(ItemSlot.WINDMILL, freeAngle);
               setTimeout(() => {
                 state.flags.autoMillCooldown = false;
               }, 450);
@@ -5984,7 +6311,7 @@
               protocol.equipHat(Hats.BERSERKER, true, false);
               this.services.hats.markTempSource("sync");
             }
-            protocol.place(enemyInMyTrap ? ItemType.SPIKE : ItemType.TRAP, nearAngle + freeOff);
+            protocol.place(enemyInMyTrap ? ItemSlot.SPIKE : ItemSlot.TRAP, nearAngle + freeOff);
             setTimeout(() => {
               state.flags.autoPlacerCooldown = false;
             }, Math.max(90, 1e3 / settings.combat.placementCps));
@@ -6001,11 +6328,11 @@
             }
             angles.forEach((a, idx) => {
               if (idx === 0) {
-                protocol.place(ItemType.SPIKE, a);
+                protocol.place(ItemSlot.SPIKE, a);
               } else {
                 setTimeout(() => {
                   if (state.player.alive && !this.services.isTrapped()) {
-                    protocol.place(ItemType.SPIKE, a);
+                    protocol.place(ItemSlot.SPIKE, a);
                   }
                 }, idx * 28);
               }
@@ -6022,11 +6349,11 @@
             if (angles.length > 0) {
               state.flags.autoPlacerCooldown = true;
               this.services.actionLock.lock(130);
-              protocol.place(ItemType.TRAP, angles[0]);
+              protocol.place(ItemSlot.TRAP, angles[0]);
               if (angles[1] !== void 0 && settings.combat.placementMode !== "standard") {
                 setTimeout(() => {
                   if (state.player.alive && !this.services.isTrapped()) {
-                    protocol.place(ItemType.TRAP, angles[1]);
+                    protocol.place(ItemSlot.TRAP, angles[1]);
                   }
                 }, 30);
               }
@@ -6044,7 +6371,7 @@
         if (angle !== null) {
           state.flags.autoTurretCooldown = true;
           this.services.actionLock.lock(150);
-          protocol.place(ItemType.TURRET, angle);
+          protocol.place(ItemSlot.TURRET, angle);
           setTimeout(() => {
             state.flags.autoTurretCooldown = false;
           }, 1800);
@@ -6062,7 +6389,7 @@
         return;
       }
       const enemyTrapped = isEnemyInAllyTrap(state, prevNearestEnemy);
-      const replaceItem = enemyTrapped && settings.combat.naginataSync ? ItemType.SPIKE : oldEntity.type === RawEntityType.SPIKE || oldEntity.type === RawEntityType.HARD_SPIKE || oldEntity.type === RawEntityType.WOOD_SPIKE ? ItemType.SPIKE : oldEntity.type === RawEntityType.TRAP ? ItemType.TRAP : null;
+      const replaceItem = enemyTrapped && settings.combat.naginataSync ? ItemSlot.SPIKE : oldEntity.type === RawEntityType.SPIKE || oldEntity.type === RawEntityType.HARD_SPIKE || oldEntity.type === RawEntityType.WOOD_SPIKE ? ItemSlot.SPIKE : oldEntity.type === RawEntityType.TRAP ? ItemSlot.TRAP : null;
       if (replaceItem === null) return;
       const replaceDist = Math.hypot(x - state.player.x, y - state.player.y);
       if (replaceDist <= 155) {
@@ -6157,7 +6484,7 @@
           const angle = findFreePlacementAngle(state, origin, origin.angleTo(enemy), 0.9);
           if (angle !== null) {
             state.flags.antiTrapRingCooldown = true;
-            const placeItem = isEnemyInAllyTrap(state, enemy) ? ItemType.SPIKE : ItemType.TRAP;
+            const placeItem = isEnemyInAllyTrap(state, enemy) ? ItemSlot.SPIKE : ItemSlot.TRAP;
             protocol.place(placeItem, angle);
             setTimeout(() => {
               state.flags.antiTrapRingCooldown = false;
@@ -6223,7 +6550,7 @@
             session.ringPlaced++;
             state.flags.antiTrapRingCooldown = true;
             this.actionLock.lock(85);
-            protocol.place(ItemType.TRAP, angle);
+            protocol.place(ItemSlot.TRAP, angle);
             this.holdingAttack = false;
             setTimeout(() => {
               state.flags.antiTrapRingCooldown = false;
@@ -6235,7 +6562,7 @@
               session.ringPlaced++;
               state.flags.antiTrapRingCooldown = true;
               this.actionLock.lock(85);
-              protocol.place(ItemType.SPIKE, spikeAngle);
+              protocol.place(ItemSlot.SPIKE, spikeAngle);
               this.holdingAttack = false;
               setTimeout(() => {
                 state.flags.antiTrapRingCooldown = false;
@@ -6249,7 +6576,7 @@
         }
       }
       const breakSlot = getBreakSlot(state, settings);
-      const breakId = breakSlot === ItemType.SECONDARY ? state.itemBar.secondary : state.itemBar.primary;
+      const breakId = breakSlot === ItemSlot.SECONDARY ? state.itemBar.secondary : state.itemBar.primary;
       if (state.keysDown.lmb || state.flags.fastBreaking) {
         if (state.player.weapon !== breakId) {
           protocol.selectSlot(breakSlot, true);
@@ -6343,7 +6670,7 @@
       opts.protocol.setAttackAnimationHandler((entityId) => {
         const now = performance.now();
         if (entityId === opts.state.player.id) {
-          const slot = opts.state.player.weapon === opts.state.itemBar.secondary ? ItemType.SECONDARY : ItemType.PRIMARY;
+          const slot = opts.state.player.weapon === opts.state.itemBar.secondary ? ItemSlot.SECONDARY : ItemSlot.PRIMARY;
           this.weapons.recordLocalSwing(slot, now);
         } else {
           this.weapons.recordEnemySwing(entityId, now);
@@ -8539,7 +8866,7 @@
         if (s.visuals.coordsHud) {
           if (!state.player.alive) r("coords").textContent = "spawn to track coords";
           else {
-            const biome = getBiomeName(state.player.y);
+            const biome = getBiomeAt(state.player.y);
             const zoom = s.visuals.smoothZoom ? ` \xB7 ${Math.round(state.zoom.current * 100)}%` : "";
             r("coords").textContent = s.misc.streamerMode ? `${biome}${zoom}` : `${Math.round(state.player.x)}, ${Math.round(state.player.y)} \xB7 ${biome}${zoom}`;
           }
@@ -8867,13 +9194,14 @@ _(truncated)_` : rawBody;
       ctx.notify("success", "Packet Dump", "Exported thalor-packet-dump.json", 2200);
     });
     self.addEventListener("click", () => {
-      const [lo, hi] = encodeAngle162(Math.PI / 2);
+      const [lo, hi] = encodeAngle16(Math.PI / 2);
       const decoded = (hi << 8 | lo) / 65535 * Math.PI * 2 - Math.PI;
       const angleOk = Math.abs(decoded - Math.PI / 2) < 0.01;
-      const apiOk = Boolean(ctx.api.stats && ctx.api.debugger && ctx.api.theme);
+      const report = ctx.api.selfTest();
+      const apiOk = Boolean(report && ctx.api.stats && ctx.api.debugger && ctx.api.theme);
       const results = [
         `Angle16: ${angleOk ? "PASS" : "FAIL"}`,
-        `API v2: ${apiOk ? "PASS" : "FAIL"}`,
+        `API v${report.version}: ${apiOk ? "PASS" : "FAIL"}`,
         `WS: ${ctx.protocol.isConnected() ? "CONNECTED" : "WAITING"}`,
         `ItemBar: ${ctx.state.itemBar.primary}/${ctx.state.itemBar.secondary}`
       ];
@@ -10848,6 +11176,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
     const api = createSploopAPI({
       namespace: STORAGE_NAMESPACE,
       packetFormat: "binary",
+      maxPps: 0,
       commandPrefix: "!",
       autoMountUi: false
     });
@@ -10955,7 +11284,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       void runUpdateCheck().then((res) => ui.showUpdateStatus(res));
     };
     const runCoordsCmd = () => {
-      const b = getBiomeName(state.player.y);
+      const b = getBiomeAt(state.player.y);
       notify("info", "Location", `x: ${Math.round(state.player.x)}, y: ${Math.round(state.player.y)} (${b})`, 3e3);
     };
     const runZoomCmd = (raw) => {
@@ -11096,46 +11425,46 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         }
       }
       if (code === kb2.primary) {
-        state.mainWeapon = ItemType.PRIMARY;
-        protocol.selectSlot(ItemType.PRIMARY, true);
+        state.mainWeapon = ItemSlot.PRIMARY;
+        protocol.selectSlot(ItemSlot.PRIMARY, true);
         return false;
       }
       if (code === kb2.secondary && hasSecondaryWeapon(state)) {
-        state.mainWeapon = ItemType.SECONDARY;
-        protocol.selectSlot(ItemType.SECONDARY, true);
+        state.mainWeapon = ItemSlot.SECONDARY;
+        protocol.selectSlot(ItemSlot.SECONDARY, true);
         return false;
       }
       let handled = false;
       if (code === kb2.spike) {
-        combat.startMacro("spike", () => protocol.place(ItemType.SPIKE), () => combat.getPlacementInterval());
+        combat.startMacro("spike", () => protocol.place(ItemSlot.SPIKE), () => combat.getPlacementInterval());
         handled = true;
       }
       if (code === kb2.trap) {
-        combat.startMacro("trap", () => protocol.place(ItemType.TRAP), () => combat.getPlacementInterval());
+        combat.startMacro("trap", () => protocol.place(ItemSlot.TRAP), () => combat.getPlacementInterval());
         handled = true;
       }
       if (code === kb2.windmill) {
-        combat.startMacro("windmill", () => protocol.place(ItemType.WINDMILL), () => combat.getPlacementInterval());
+        combat.startMacro("windmill", () => protocol.place(ItemSlot.WINDMILL), () => combat.getPlacementInterval());
         handled = true;
       }
       if (code === kb2.wall) {
-        combat.startMacro("wall", () => protocol.place(ItemType.WALL), () => combat.getPlacementInterval());
+        combat.startMacro("wall", () => protocol.place(ItemSlot.WALL), () => combat.getPlacementInterval());
         handled = true;
       }
       if (code === kb2.platform) {
-        combat.startMacro("platform", () => protocol.place(ItemType.PLATFORM), () => 80);
+        combat.startMacro("platform", () => protocol.place(ItemSlot.PLATFORM), () => 80);
         handled = true;
       }
       if (code === kb2.turret) {
-        combat.startMacro("turret", () => protocol.place(ItemType.TURRET), () => 120);
+        combat.startMacro("turret", () => protocol.place(ItemSlot.TURRET), () => 120);
         handled = true;
       }
       if (code === kb2.spawn) {
-        combat.startMacro("spawn", () => protocol.place(ItemType.SPAWN), () => 150);
+        combat.startMacro("spawn", () => protocol.place(ItemSlot.SPAWN), () => 150);
         handled = true;
       }
       if (code === kb2.heal) {
-        combat.startMacro("heal", () => protocol.place(ItemType.FOOD), () => 75);
+        combat.startMacro("heal", () => protocol.place(ItemSlot.FOOD), () => 75);
         handled = true;
       }
       if (handled) return true;
@@ -11143,7 +11472,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       if (code === kb2.fastBreak && !state.flags.fastBreaking) {
         state.flags.fastBreaking = true;
         protocol.equipHat(Hats.DEMOLIST, true, false);
-        const breakSlot = state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+        const breakSlot = state.itemBar.secondary === 15 ? ItemSlot.SECONDARY : ItemSlot.PRIMARY;
         protocol.selectSlot(breakSlot, true);
         protocol.attack(state.mouse.angle);
         return true;

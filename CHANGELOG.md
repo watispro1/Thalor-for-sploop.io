@@ -2,6 +2,7 @@
 
 ## 3.1.0 (2026-12-25)
 - Split combat into separate files under `src/combat/` (`aim`, `context`, `damage`, `defense`, `engine`, `finishers`, `geometry`, `hats`, `healing`, `macros`, `passive`, `placer`, `trapEscape`, `weapons`) and moved Auto Replacer out of `src/protocol.ts`.
+- Upgraded to `sploop.io-api` v3 (reusing its wire constants, angle/biome/socket helpers, and `api.selfTest()`).
 - Added weapon reload tracking and `ATTACK_ANIMATION` swing detection so finishers wait for your weapon to be ready.
 - Double Musket Sync now runs a Primary + Berserker + Musket swap combo in melee range instead of only widening the HP cutoff.
 - Auto Immunity now swaps in before a nearby heavy weapon or Berserker swing lands.

@@ -41,6 +41,7 @@ function bootstrap(): void {
   const api: SploopAPI = createSploopAPI({
     namespace: STORAGE_NAMESPACE,
     packetFormat: "binary",
+    maxPps: 0,
     commandPrefix: "!",
     autoMountUi: false,
   });
@@ -50,7 +51,7 @@ function bootstrap(): void {
   const getSettings = () => settings;
   const persist = () => saveSettings(api.storage, settings);
 
-  // Sync sploop.io-api v2 PacketDebugger with user settings
+  // Sync sploop.io-api v3 PacketDebugger with user settings
   if (settings.debug.logPackets) {
     api.debugger.start();
   }

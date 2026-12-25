@@ -1,6 +1,15 @@
+export {
+  Hats,
+  HAT_COOLDOWN_MS,
+  ItemSlot as ItemType,
+  PRIMARY_WEAPON_IDS,
+  RawEntityType,
+  SECONDARY_WEAPON_IDS,
+  UPGRADE_PATHS,
+} from "sploop.io-api";
+
 export const VERSION = "3.1.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
-export const HAT_COOLDOWN_MS = 1500;
 
 export interface ChangelogEntry {
   version: string;
@@ -14,6 +23,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: "2026-12-25",
     changes: [
       "Split all combat code into separate files under src/combat/ and moved Auto Replacer out of protocol.ts",
+      "Upgraded to sploop.io-api v3 (shared wire constants, angle/biome/socket helpers, and built-in self-test)",
       "Added weapon reload tracking and enemy swing detection so finishers don't fire mid-reload",
       "Double Musket Sync now does an actual Primary + Berserker + Musket combo in melee range",
       "Auto Immunity now swaps in before a nearby heavy or Berserker swing lands",
@@ -274,22 +284,6 @@ export const CLIENT_PACKET_NAMES: Record<number, string> = Object.fromEntries(
   Object.entries(ClientPacket).map(([k, v]) => [v, k]),
 );
 
-export const Hats = {
-  UNEQUIP: 0,
-  BUSH: 1,
-  BERSERKER: 2,
-  JUNGLE: 3,
-  CRYSTAL: 4,
-  SPIKE_GEAR: 5,
-  IMMUNITY: 6,
-  BOOST: 7,
-  APPLE: 8,
-  SCUBA: 9,
-  HOOD: 10,
-  DEMOLIST: 11,
-  PUMPKIN: 12,
-} as const;
-
 export const HAT_NAMES: Record<number, string> = {
   0: "None",
   1: "Bush Hat",
@@ -305,23 +299,6 @@ export const HAT_NAMES: Record<number, string> = {
   11: "Demolist",
   12: "Pumpkin Hat",
 };
-
-export const ItemType = {
-  PRIMARY: 0,
-  SECONDARY: 1,
-  FOOD: 2,
-  WALL: 3,
-  SPIKE: 4,
-  WINDMILL: 5,
-  FARM: 6,
-  TRAP: 7,
-  PLATFORM: 8,
-  SPAWN: 9,
-  TURRET: 10,
-} as const;
-
-export const PRIMARY_WEAPON_IDS = new Set<number>([0, 1, 2, 3, 13, 17, 28, 30, 31, 57]);
-export const SECONDARY_WEAPON_IDS = new Set<number>([4, 11, 15, 26, 27, 50]);
 
 export const WEAPON_NAMES: Record<number, string> = {
   0: "Tool Hammer",
@@ -341,22 +318,3 @@ export const WEAPON_NAMES: Record<number, string> = {
   50: "Pearl",
   57: "Scythe",
 };
-
-// Full age-by-age Sploop.io upgrade paths (weapons + utility/buildings so every age upgrades smoothly)
-// Common utility IDs: 6=Boost, 8=Platform, 9=Trap, 14=Windmill, 16=Cosy Bed, 19=Powermill, 48=Roof
-export const UPGRADE_PATHS: Record<string, number[]> = {
-  none: [],
-  katana_musket: [1, 17, 26, 27, 4, 9, 19, 8, 16],
-  katana_hammer: [1, 17, 15, 9, 19, 8, 16],
-  naginata_musket: [2, 28, 26, 27, 4, 9, 19, 8, 16],
-  stick_shield: [3, 13, 11, 6, 19, 8, 16],
-};
-
-export const RawEntityType = {
-  PLAYER: 0,
-  SPIKE: 2,
-  TRAP: 6,
-  HARD_SPIKE: 7,
-  WOOD_SPIKE: 17,
-  FIREBALL: 29,
-} as const;
