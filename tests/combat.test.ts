@@ -14,6 +14,8 @@ import { ActionLock, buildCombatTick } from "../src/combat/context.js";
 import { DamageTracker } from "../src/combat/damage.js";
 import { AimbotModule, computeAimAngle, predictTargetPosition } from "../src/combat/aim.js";
 import { HatArbiter } from "../src/combat/hats.js";
+import { getLoveyHealDelay, HealingModule } from "../src/combat/healing.js";
+import { TrapEscapeModule } from "../src/combat/trapEscape.js";
 
 function makeTestHarness() {
   const api = createSploopAPI({ autoMountUi: false });
@@ -190,5 +192,111 @@ describe("aim and hat arbiter modules", () => {
     expect(hats.getActiveSource()).toBe("trap");
     hats.evaluate(buildCombatTick(state, settings, t0 + 4100), false);
     expect(hats.getActiveSource()).toBe("none");
+  });
+});
+
+describe("healing and trap escape modules", () => {
+  it("paces AutoHeal safely, triggers Anti-Sync, and aborts pending timers on death", () => {
+    expect(getLoveyHealDelay(20)).toBe(20);
+    expect(getLoveyHealDelay(50)).toBe(77);
+    expect(getLoveyHealDelay(80)).toBe(110);
+
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    let healCallbacks = 0;
+
+    const healing = new HealingModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock, damage, hats, isTrapped: () => false, onHealPlaced: () => { healCallbacks++; } },
+    );
+
+    state.player.health = 60;
+    const antiSyncFired = healing.tick(buildCombatTick(state, settings));
+    expect(antiSyncFired).toBe(false);
+    // Must not eat at 0ms
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(false);
+    vi.advanceTimersByTime(220);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
+    expect(healCallbacks).toBeGreaterThan(0);
+
+    // Death aborts subsequent loop ticks cleanly
+    sent.length = 0;
+    state.player.alive = false;
+    healing.reset();
+    vi.advanceTimersByTime(500);
+    expect(sent.length).toBe(0);
+    vi.useRealTimers();
+  });
+
+  it("runs Anti-Sync with Crystal Gear unless Naginata finisher window is active", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const healing = new HealingModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock, damage, hats, isTrapped: () => false, onHealPlaced: () => {} },
+    );
+
+    state.player.lastHatEquipTime = -5000;
+    state.player.health = 60;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 28, hat: 0, team: 0, health: 50, alive: true,
+    };
+    settings.combat.naginataSync = true;
+    const fired = healing.tick(buildCombatTick(state, settings));
+    expect(fired).toBe(true);
+    // Finisher window (enemy <= 65 && hp >= 55) skips Crystal swap
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.CRYSTAL)).toBe(false);
+    state.player.alive = false;
+    healing.reset();
+  });
+
+  it("handles sticky trap detection, lethal spike priority, and Trap-After-Break", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const trapEscape = new TrapEscapeModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock },
+    );
+
+    settings.combat.autoBreakTrap = true;
+    settings.combat.autoBreakSpike = true;
+    settings.combat.trapAfterBreak = true;
+    settings.combat.antiTrapRing = false;
+
+    // Place hostile trap within 60px entry distance
+    state.entities.set(500, {
+      id: 500, sid: 99, type: RawEntityType.TRAP, x: 1020, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1160, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+
+    const tick1 = buildCombatTick(state, settings, 1000);
+    const det1 = trapEscape.updateDetection(tick1);
+    expect(det1.enemyTrap?.id).toBe(500);
+    trapEscape.tick(tick1, det1.enemyTrap!, det1.lethalSpike, det1.canAutoBreak);
+    expect(trapEscape.isTrapped()).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.ATTACK)).toBe(true);
+
+    // Hysteresis: moving to 80px (< 95px exit) stays trapped
+    state.player.x = 1100;
+    const tick2 = buildCombatTick(state, settings, 1100);
+    expect(trapEscape.updateDetection(tick2).enemyTrap?.id).toBe(500);
+
+    // Trap destroyed -> ends session and places Trap-After-Break
+    sent.length = 0;
+    state.entities.delete(500);
+    const tick3 = buildCombatTick(state, settings, 1200);
+    expect(trapEscape.updateDetection(tick3).enemyTrap).toBeNull();
+    expect(trapEscape.isTrapped()).toBe(false);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
   });
 });
