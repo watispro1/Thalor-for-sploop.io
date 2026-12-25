@@ -14,6 +14,7 @@ import {
   SploopProtocolAdapter,
 } from "../src/protocol.js";
 import { MultiboxManager } from "../src/multibox.js";
+import { ThalorOverlay } from "../src/overlay.js";
 import { checkForUpdates, compareSemver, parseUserscriptVersion } from "../src/updater.js";
 import { buildBugReportMarkdown, buildGitHubIssueUrl } from "../src/ui/index.js";
 import {
@@ -1583,5 +1584,46 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(adapter.shouldBlockOutgoingSend(cmdPkt)).toBe(true);
     expect(ran).toEqual(["//preset rage"]);
     expect(adapter.shouldBlockOutgoingSend(normalPkt)).toBe(false);
+  });
+
+  it("never shrinks #game-canvas below 100% zoom and resets hat state on SPAWN/DIED", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.visuals.smoothZoom = true;
+
+    // 1) SPAWN and DIED reset stale hat/currentHat
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    state.player.hat = Hats.BOOST;
+    state.player.currentHat = Hats.BOOST;
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.DIED]));
+    expect(state.player.hat).toBe(0);
+    expect(state.player.currentHat).toBe(0);
+
+    state.player.hat = Hats.BOOST;
+    state.player.currentHat = Hats.BOOST;
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.SPAWN, 42, "Me", 0, [0]]));
+    expect(state.player.hat).toBe(0);
+    expect(state.player.currentHat).toBe(0);
+
+    // 2) Overlay zoom must never shrink #game-canvas below scale(1)
+    const gameCanvas = document.createElement("canvas");
+    gameCanvas.id = "game-canvas";
+    document.body.appendChild(gameCanvas);
+    try {
+      const overlay = new ThalorOverlay(state, () => settings);
+      overlay.mount();
+      // Stub 2d context if happy-dom returns null
+      state.zoom.target = 0.65;
+      state.zoom.current = 0.65;
+      overlay.render();
+      expect(gameCanvas.style.transform).not.toContain("0.65");
+      expect(state.zoom.current).toBeGreaterThanOrEqual(1);
+    } finally {
+      gameCanvas.remove();
+      document.getElementById("thalor-overlay-canvas")?.remove();
+    }
   });
 });

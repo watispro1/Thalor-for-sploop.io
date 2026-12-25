@@ -869,6 +869,8 @@ export class SploopProtocolAdapter {
         const data = isString ? jsonArr! : bytes!;
         this.state.player.alive = true;
         this.state.player.health = 100;
+        this.state.player.hat = 0;
+        this.state.player.currentHat = 0;
         this.state.player.id = Number(data[1]) || 0;
         if (typeof data[2] === "string") this.state.player.name = data[2];
 
@@ -957,6 +959,8 @@ export class SploopProtocolAdapter {
 
       case ServerPacket.DIED: {
         this.state.player.alive = false;
+        this.state.player.hat = 0;
+        this.state.player.currentHat = 0;
         this.state.player.deaths++;
         this.state.player.kills = 0;
         this.state.player.age = 0;

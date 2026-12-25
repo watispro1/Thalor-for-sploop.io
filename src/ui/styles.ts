@@ -348,7 +348,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-guide-x { top: 0; bottom: 0; width: 1px; }
 .th-guide-y { left: 0; right: 0; height: 1px; }
 
-.th-hud-status { width: 218px; padding: 10px 12px; }
+.th-hud-status { width: 244px; padding: 10px 12px; }
 .th-hud-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .th-hud-brand { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 900; letter-spacing: 1.5px; color: #fff; }
 .th-hud-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--th-accent); box-shadow: 0 0 8px var(--th-accent); }
@@ -359,7 +359,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .th-metric { display: flex; flex-direction: column; padding: 4px 6px; border-radius: 7px; background: rgba(255,255,255,.035); min-width: 0; }
 .th-metric-k { font-size: 8.5px; font-weight: 800; letter-spacing: .7px; color: var(--th-muted); }
-.th-metric-v { font-size: 12px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-metric-v { font-size: 11.5px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .th-metric-v[data-tone="good"] { color: var(--th-good); }
 .th-metric-v[data-tone="warn"] { color: var(--th-warn); }
 .th-metric-v[data-tone="bad"] { color: var(--th-bad); }

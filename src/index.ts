@@ -182,7 +182,7 @@ function bootstrap(): void {
       state.zoom.target = 1;
     } else {
       const n = parseFloat(val);
-      if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
+      if (!Number.isNaN(n)) state.zoom.target = Math.max(1, Math.min(1.8, n));
     }
     notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2000);
   };
@@ -425,7 +425,7 @@ function bootstrap(): void {
         if (!settings.visuals.smoothZoom || state.menuOpen || isTyping() || isScrollableUiTarget(e)) return;
         const dir = settings.visuals.reverseZoom ? -1 : 1;
         const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
-        state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
+        state.zoom.target = Math.max(1, Math.min(1.8, state.zoom.target + delta));
       },
       { passive: true },
     );

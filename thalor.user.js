@@ -5188,6 +5188,8 @@
           const data = isString ? jsonArr : bytes;
           this.state.player.alive = true;
           this.state.player.health = 100;
+          this.state.player.hat = 0;
+          this.state.player.currentHat = 0;
           this.state.player.id = Number(data[1]) || 0;
           if (typeof data[2] === "string") this.state.player.name = data[2];
           this.state.itemBar.primary = 0;
@@ -5265,6 +5267,8 @@
         }
         case ServerPacket.DIED: {
           this.state.player.alive = false;
+          this.state.player.hat = 0;
+          this.state.player.currentHat = 0;
           this.state.player.deaths++;
           this.state.player.kills = 0;
           this.state.player.age = 0;
@@ -7042,30 +7046,34 @@
       window.addEventListener("resize", resize);
     }
     render() {
-      if (!this.ctx || !this.canvas || !this.renderer) return;
       const settings = this.getSettings();
       this.frameCounter++;
-      if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
-        return;
-      }
       if (!this.gameCanvasCache || !this.gameCanvasCache.isConnected) {
         this.gameCanvasCache = document.getElementById("game-canvas");
       }
       const gameCanvas = this.gameCanvasCache;
-      if (gameCanvas) {
-        if (settings.visuals.smoothZoom) {
-          const diff = this.state.zoom.target - this.state.zoom.current;
-          if (Math.abs(diff) > 1e-3) {
-            this.state.zoom.current += diff * 0.16;
-            const z = this.state.zoom.current;
-            gameCanvas.style.transform = Math.abs(z - 1) > 5e-3 ? `scale(${z.toFixed(3)})` : "";
-            gameCanvas.style.transformOrigin = "center center";
-          }
-        } else if (gameCanvas.style.transform) {
-          this.state.zoom.current = 1;
-          this.state.zoom.target = 1;
+      if (settings.visuals.smoothZoom) {
+        this.state.zoom.target = Math.max(1, Math.min(1.8, this.state.zoom.target));
+        this.state.zoom.current = Math.max(1, this.state.zoom.current);
+        const diff = this.state.zoom.target - this.state.zoom.current;
+        if (Math.abs(diff) > 1e-3) {
+          this.state.zoom.current = Math.max(1, this.state.zoom.current + diff * 0.16);
+        }
+        if (gameCanvas) {
+          const z2 = this.state.zoom.current;
+          gameCanvas.style.transform = z2 > 1.005 ? `scale(${z2.toFixed(3)})` : "";
+          gameCanvas.style.transformOrigin = "center center";
+        }
+      } else {
+        this.state.zoom.current = 1;
+        this.state.zoom.target = 1;
+        if (gameCanvas && gameCanvas.style.transform) {
           gameCanvas.style.transform = "";
         }
+      }
+      if (!this.ctx || !this.canvas || !this.renderer) return;
+      if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
+        return;
       }
       if (!this.state.player.alive) {
         if (this.wasAliveLastFrame) {
@@ -7080,6 +7088,7 @@
       this.renderer.clear();
       const cx = w / 2;
       const cy = h2 / 2;
+      const z = settings.visuals.smoothZoom ? Math.max(1, this.state.zoom.current) : 1;
       this.state.hslHue = (this.state.hslHue + 1.5) % 360;
       const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
       const theme = getTheme(settings.visuals.theme);
@@ -7153,9 +7162,9 @@
         this.ctx.restore();
       }
       if (settings.debug.showRangeRings) {
-        this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
-        this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
-        this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
+        this.renderer.drawRangeRing(cx, cy, 65 * z, "rgba(245, 158, 11, 0.7)");
+        this.renderer.drawRangeRing(cx, cy, 165 * z, "rgba(239, 68, 68, 0.65)");
+        this.renderer.drawRangeRing(cx, cy, 200 * z, "rgba(139, 92, 246, 0.55)");
       }
       if (!settings.visuals.performanceMode && !settings.combat.legitMode) {
         for (const ent of this.state.entities.values()) {
@@ -7164,15 +7173,15 @@
           const dy = ent.y - this.state.player.y;
           const dist = Math.hypot(dx, dy);
           if (dist > 360) continue;
-          const tx = cx + dx;
-          const ty = cy + dy;
+          const tx = cx + dx * z;
+          const ty = cy + dy * z;
           if (isAlly(this.state, ent)) {
             const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
             if (hasVictim) {
-              this.renderer.drawCircle(tx, ty, 36, { color: "#4ade80", lineWidth: 2.5 });
+              this.renderer.drawCircle(tx, ty, 36 * z, { color: "#4ade80", lineWidth: 2.5 });
             }
           } else if (dist <= 220) {
-            this.renderer.drawCircle(tx, ty, 34, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
+            this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
           }
         }
       }
@@ -7181,25 +7190,25 @@
         for (const enemy of this.state.enemiesList) {
           const dx = enemy.x - this.state.player.x;
           const dy = enemy.y - this.state.player.y;
-          const sx = cx + dx;
-          const sy = cy + dy;
+          const sx = cx + dx * z;
+          const sy = cy + dy * z;
           if (settings.visuals.enemyTracers) {
             this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
             if (settings.visuals.tracerInfo) {
               const dist = Math.round(Math.hypot(dx, dy));
               const hp = Math.round(enemy.health || 0);
-              this.renderer.drawLabel(cx + dx * 0.5, cy + dy * 0.5, `${dist}px | ${hp}HP`, {
+              this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${dist}px | ${hp}HP`, {
                 color: tracerColor,
                 font: "700 11px Inter, system-ui, sans-serif"
               });
             }
           }
           if (settings.debug.showHitboxes) {
-            this.renderer.drawHitbox(sx, sy, 32, "#ffd166");
-            this.renderer.drawHealthBar(sx, sy - 46, 54, 6, enemy.health, 100, "#4ade80");
+            this.renderer.drawHitbox(sx, sy, 32 * z, "#ffd166");
+            this.renderer.drawHealthBar(sx, sy - 46 * z, 54, 6, enemy.health, 100, "#4ade80");
           }
           if (settings.debug.showVelocityVectors) {
-            this.renderer.drawLine(sx, sy, sx + enemy.vx * 12, sy + enemy.vy * 12, {
+            this.renderer.drawLine(sx, sy, sx + enemy.vx * 12 * z, sy + enemy.vy * 12 * z, {
               color: "#38bdf8",
               lineWidth: 2
             });
@@ -7207,7 +7216,7 @@
           if (settings.debug.showEntityLabels) {
             this.renderer.drawLabel(
               sx,
-              sy + 48,
+              sy + 48 * z,
               `#${enemy.id} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
               { color: "#e5e7eb", font: "600 10.5px monospace" }
             );
@@ -7216,15 +7225,15 @@
       }
       if (settings.visuals.leadIndicator && this.state.nearestEnemy) {
         const pred = predictTargetPosition(this.state.player, this.state.nearestEnemy, 28);
-        const px = cx + (pred.x - this.state.player.x);
-        const py = cy + (pred.y - this.state.player.y);
+        const px = cx + (pred.x - this.state.player.x) * z;
+        const py = cy + (pred.y - this.state.player.y) * z;
         this.renderer.drawCircle(px, py, 6, { color: theme.hi, lineWidth: 2 });
         this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
       }
       if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
         const color2 = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
         for (const mate of this.state.teammatesList) {
-          this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x), cy + (mate.y - this.state.player.y), {
+          this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x) * z, cy + (mate.y - this.state.player.y) * z, {
             color: color2,
             lineWidth: 1.5,
             dash: [6, 4]
@@ -7252,9 +7261,10 @@
       }
     }
     renderRadar(ctx, screenW, screenH, size, range, accent, hi, performanceMode = false) {
-      const pad = 16;
-      const rx = screenW - size - pad;
-      const ry = screenH - size - pad;
+      const padX = 16;
+      const padBottom = 26;
+      const rx = screenW - size - padX;
+      const ry = screenH - size - padBottom;
       const centerX = rx + size / 2;
       const centerY = ry + size / 2;
       const radius = size / 2;
@@ -10731,7 +10741,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-guide-x { top: 0; bottom: 0; width: 1px; }
 .th-guide-y { left: 0; right: 0; height: 1px; }
 
-.th-hud-status { width: 218px; padding: 10px 12px; }
+.th-hud-status { width: 244px; padding: 10px 12px; }
 .th-hud-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 .th-hud-brand { display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 900; letter-spacing: 1.5px; color: #fff; }
 .th-hud-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--th-accent); box-shadow: 0 0 8px var(--th-accent); }
@@ -10742,7 +10752,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .th-metric { display: flex; flex-direction: column; padding: 4px 6px; border-radius: 7px; background: rgba(255,255,255,.035); min-width: 0; }
 .th-metric-k { font-size: 8.5px; font-weight: 800; letter-spacing: .7px; color: var(--th-muted); }
-.th-metric-v { font-size: 12px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.th-metric-v { font-size: 11.5px; font-weight: 800; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .th-metric-v[data-tone="good"] { color: var(--th-good); }
 .th-metric-v[data-tone="warn"] { color: var(--th-warn); }
 .th-metric-v[data-tone="bad"] { color: var(--th-bad); }
@@ -11293,7 +11303,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         state.zoom.target = 1;
       } else {
         const n = parseFloat(val);
-        if (!Number.isNaN(n)) state.zoom.target = Math.max(0.65, Math.min(1.6, n));
+        if (!Number.isNaN(n)) state.zoom.target = Math.max(1, Math.min(1.8, n));
       }
       notify("info", "Camera Zoom", `Target zoom: ${Math.round(state.zoom.target * 100)}%`, 2e3);
     };
@@ -11589,7 +11599,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
           if (!settings.visuals.smoothZoom || state.menuOpen || isTyping() || isScrollableUiTarget(e)) return;
           const dir = settings.visuals.reverseZoom ? -1 : 1;
           const delta = (e.deltaY > 0 ? -0.07 : 0.07) * dir;
-          state.zoom.target = Math.max(0.65, Math.min(1.6, state.zoom.target + delta));
+          state.zoom.target = Math.max(1, Math.min(1.8, state.zoom.target + delta));
         },
         { passive: true }
       );

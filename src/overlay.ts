@@ -99,34 +99,39 @@ export class ThalorOverlay {
   }
 
   render(): void {
-    if (!this.ctx || !this.canvas || !this.renderer) return;
     const settings = this.getSettings();
     this.frameCounter++;
 
-    // Performance Mode: skip alternate overlay frames (~30fps overlay while game stays 60+fps)
-    if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
-      return;
-    }
-
-    // Cached #game-canvas lookup for Smooth Camera Zoom
+    // Cached #game-canvas lookup for Smooth Camera Zoom (never shrink below 1.0 or it leaves empty borders)
     if (!this.gameCanvasCache || !this.gameCanvasCache.isConnected) {
       this.gameCanvasCache = document.getElementById("game-canvas");
     }
     const gameCanvas = this.gameCanvasCache;
-    if (gameCanvas) {
-      if (settings.visuals.smoothZoom) {
-        const diff = this.state.zoom.target - this.state.zoom.current;
-        if (Math.abs(diff) > 0.001) {
-          this.state.zoom.current += diff * 0.16;
-          const z = this.state.zoom.current;
-          gameCanvas.style.transform = Math.abs(z - 1) > 0.005 ? `scale(${z.toFixed(3)})` : "";
-          gameCanvas.style.transformOrigin = "center center";
-        }
-      } else if (gameCanvas.style.transform) {
-        this.state.zoom.current = 1;
-        this.state.zoom.target = 1;
+    if (settings.visuals.smoothZoom) {
+      this.state.zoom.target = Math.max(1, Math.min(1.8, this.state.zoom.target));
+      this.state.zoom.current = Math.max(1, this.state.zoom.current);
+      const diff = this.state.zoom.target - this.state.zoom.current;
+      if (Math.abs(diff) > 0.001) {
+        this.state.zoom.current = Math.max(1, this.state.zoom.current + diff * 0.16);
+      }
+      if (gameCanvas) {
+        const z = this.state.zoom.current;
+        gameCanvas.style.transform = z > 1.005 ? `scale(${z.toFixed(3)})` : "";
+        gameCanvas.style.transformOrigin = "center center";
+      }
+    } else {
+      this.state.zoom.current = 1;
+      this.state.zoom.target = 1;
+      if (gameCanvas && gameCanvas.style.transform) {
         gameCanvas.style.transform = "";
       }
+    }
+
+    if (!this.ctx || !this.canvas || !this.renderer) return;
+
+    // Performance Mode: skip alternate overlay frames (~30fps overlay while game stays 60+fps)
+    if (settings.visuals.performanceMode && (this.frameCounter & 1) === 1 && this.state.player.alive) {
+      return;
     }
 
     // Avoid redundant clearRect calls when dead
@@ -145,6 +150,7 @@ export class ThalorOverlay {
 
     const cx = w / 2;
     const cy = h / 2;
+    const z = settings.visuals.smoothZoom ? Math.max(1, this.state.zoom.current) : 1;
     this.state.hslHue = (this.state.hslHue + 1.5) % 360;
     const rainbowColor = `hsl(${this.state.hslHue}, 90%, 62%)`;
     const theme = getTheme(settings.visuals.theme);
@@ -169,7 +175,7 @@ export class ThalorOverlay {
       }
     }
 
-    // Kill Border Glow (Lovey Mod style, zero DOM overhead)
+    // Kill Border Glow (zero DOM overhead)
     if (settings.visuals.killEffect && performance.now() < this.state.flags.killFlashUntil) {
       const rem = (this.state.flags.killFlashUntil - performance.now()) / 1800;
       const grad = this.ctx.createRadialGradient(cx, cy, Math.min(w, h) * 0.32, cx, cy, Math.max(w, h) * 0.72);
@@ -232,11 +238,11 @@ export class ThalorOverlay {
       this.ctx.restore();
     }
 
-    // 1. Modder Debug Range Rings
+    // 1. Modder Debug Range Rings (scaled with zoom)
     if (settings.debug.showRangeRings) {
-      this.renderer.drawRangeRing(cx, cy, 65, "rgba(245, 158, 11, 0.7)");
-      this.renderer.drawRangeRing(cx, cy, 165, "rgba(239, 68, 68, 0.65)");
-      this.renderer.drawRangeRing(cx, cy, 200, "rgba(139, 92, 246, 0.55)");
+      this.renderer.drawRangeRing(cx, cy, 65 * z, "rgba(245, 158, 11, 0.7)");
+      this.renderer.drawRangeRing(cx, cy, 165 * z, "rgba(239, 68, 68, 0.65)");
+      this.renderer.drawRangeRing(cx, cy, 200 * z, "rgba(139, 92, 246, 0.55)");
     }
 
     // 1b. Trap Warning Rings (enemy traps within 220px + ally traps catching an enemy)
@@ -247,15 +253,15 @@ export class ThalorOverlay {
         const dy = ent.y - this.state.player.y;
         const dist = Math.hypot(dx, dy);
         if (dist > 360) continue;
-        const tx = cx + dx;
-        const ty = cy + dy;
+        const tx = cx + dx * z;
+        const ty = cy + dy * z;
         if (isAlly(this.state, ent)) {
           const hasVictim = this.state.enemiesList.some((e) => Math.hypot(e.x - ent.x, e.y - ent.y) < 62);
           if (hasVictim) {
-            this.renderer.drawCircle(tx, ty, 36, { color: "#4ade80", lineWidth: 2.5 });
+            this.renderer.drawCircle(tx, ty, 36 * z, { color: "#4ade80", lineWidth: 2.5 });
           }
         } else if (dist <= 220) {
-          this.renderer.drawCircle(tx, ty, 34, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
+          this.renderer.drawCircle(tx, ty, 34 * z, { color: "#f59e0b", lineWidth: 2, dash: [5, 4] });
         }
       }
     }
@@ -266,15 +272,15 @@ export class ThalorOverlay {
       for (const enemy of this.state.enemiesList) {
         const dx = enemy.x - this.state.player.x;
         const dy = enemy.y - this.state.player.y;
-        const sx = cx + dx;
-        const sy = cy + dy;
+        const sx = cx + dx * z;
+        const sy = cy + dy * z;
 
         if (settings.visuals.enemyTracers) {
           this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
           if (settings.visuals.tracerInfo) {
             const dist = Math.round(Math.hypot(dx, dy));
             const hp = Math.round(enemy.health || 0);
-            this.renderer.drawLabel(cx + dx * 0.5, cy + dy * 0.5, `${dist}px | ${hp}HP`, {
+            this.renderer.drawLabel(cx + dx * z * 0.5, cy + dy * z * 0.5, `${dist}px | ${hp}HP`, {
               color: tracerColor,
               font: "700 11px Inter, system-ui, sans-serif",
             });
@@ -282,12 +288,12 @@ export class ThalorOverlay {
         }
 
         if (settings.debug.showHitboxes) {
-          this.renderer.drawHitbox(sx, sy, 32, "#ffd166");
-          this.renderer.drawHealthBar(sx, sy - 46, 54, 6, enemy.health, 100, "#4ade80");
+          this.renderer.drawHitbox(sx, sy, 32 * z, "#ffd166");
+          this.renderer.drawHealthBar(sx, sy - 46 * z, 54, 6, enemy.health, 100, "#4ade80");
         }
 
         if (settings.debug.showVelocityVectors) {
-          this.renderer.drawLine(sx, sy, sx + enemy.vx * 12, sy + enemy.vy * 12, {
+          this.renderer.drawLine(sx, sy, sx + enemy.vx * 12 * z, sy + enemy.vy * 12 * z, {
             color: "#38bdf8",
             lineWidth: 2,
           });
@@ -296,7 +302,7 @@ export class ThalorOverlay {
         if (settings.debug.showEntityLabels) {
           this.renderer.drawLabel(
             sx,
-            sy + 48,
+            sy + 48 * z,
             `#${enemy.id} v(${enemy.vx.toFixed(1)},${enemy.vy.toFixed(1)})`,
             { color: "#e5e7eb", font: "600 10.5px monospace" },
           );
@@ -307,8 +313,8 @@ export class ThalorOverlay {
     // 3. Predictive Lead Dot on nearest enemy
     if (settings.visuals.leadIndicator && this.state.nearestEnemy) {
       const pred = predictTargetPosition(this.state.player, this.state.nearestEnemy, 28);
-      const px = cx + (pred.x - this.state.player.x);
-      const py = cy + (pred.y - this.state.player.y);
+      const px = cx + (pred.x - this.state.player.x) * z;
+      const py = cy + (pred.y - this.state.player.y) * z;
       this.renderer.drawCircle(px, py, 6, { color: theme.hi, lineWidth: 2 });
       this.renderer.drawCircle(px, py, 2.5, { color: theme.accent, fill: theme.accent, lineWidth: 1 });
     }
@@ -317,7 +323,7 @@ export class ThalorOverlay {
     if (settings.visuals.teammateTracers && this.state.teammatesList.length > 0) {
       const color = settings.visuals.rainbowTracers ? rainbowColor : settings.visuals.teammateColor;
       for (const mate of this.state.teammatesList) {
-        this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x), cy + (mate.y - this.state.player.y), {
+        this.renderer.drawLine(cx, cy, cx + (mate.x - this.state.player.x) * z, cy + (mate.y - this.state.player.y) * z, {
           color,
           lineWidth: 1.5,
           dash: [6, 4],
@@ -361,9 +367,10 @@ export class ThalorOverlay {
     hi: string,
     performanceMode = false,
   ): void {
-    const pad = 16;
-    const rx = screenW - size - pad;
-    const ry = screenH - size - pad;
+    const padX = 16;
+    const padBottom = 26;
+    const rx = screenW - size - padX;
+    const ry = screenH - size - padBottom;
     const centerX = rx + size / 2;
     const centerY = ry + size / 2;
     const radius = size / 2;
