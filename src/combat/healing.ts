@@ -14,9 +14,9 @@ export function getLoveyHealDelay(hp: number): number {
   return 110;
 }
 
-/** Trims scheduled heal wait slightly on moderate/high ping without crossing `minFloor`. */
+/** Trims scheduled heal wait slightly on moderate/high ping without crossing `minFloor` or increasing the delay. */
 export function applyPingAdjustment(delayMs: number, ping: number, minFloor: number): number {
-  if (!Number.isFinite(ping) || ping <= 40) return delayMs;
+  if (!Number.isFinite(ping) || ping <= 40 || delayMs <= minFloor) return delayMs;
   const trim = Math.min(25, Math.round((ping - 40) * 0.35));
   return Math.max(minFloor, delayMs - trim);
 }

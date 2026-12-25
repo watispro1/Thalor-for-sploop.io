@@ -5567,7 +5567,7 @@
     return 110;
   }
   function applyPingAdjustment(delayMs, ping, minFloor) {
-    if (!Number.isFinite(ping) || ping <= 40) return delayMs;
+    if (!Number.isFinite(ping) || ping <= 40 || delayMs <= minFloor) return delayMs;
     const trim = Math.min(25, Math.round((ping - 40) * 0.35));
     return Math.max(minFloor, delayMs - trim);
   }

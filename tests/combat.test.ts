@@ -708,6 +708,8 @@ describe("weapon reload and enemy swing tracking", () => {
     expect(applyPingAdjustment(140, 100, 115)).toBe(119);
     // Never drops below minFloor (TICK_SHAME_MS = 115)
     expect(applyPingAdjustment(120, 150, 115)).toBe(115);
+    // Never increases a delay that is already below minFloor
+    expect(applyPingAdjustment(80, 100, 115)).toBe(80);
 
     const { state, settings, protocol } = makeTestHarness();
     const combat = new CombatEngine({ state, getSettings: () => settings, protocol, notify: () => {} });
