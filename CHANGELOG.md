@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.3.0 (2026-12-25)
+- Ignore dead, despawned, and malformed targets before aim, finishers, or placement automation can act on them.
+- Anti-Fireball now ignores projectiles travelling away from you, avoiding wasted platform placements.
+- Clear defense and finisher cooldown timers immediately on combat reset, preventing delayed callbacks from crossing lives.
+
+## 3.2.0 (2026-12-25)
+- Hardened Multibox input handling: malformed or oversized cross-tab messages are ignored before they can reach game actions.
+- Made update version comparison SemVer 2.0 compliant, including prerelease ordering and build metadata support.
+- Added an 8-second updater timeout so a stalled network request cannot leave update checks hanging.
+
 ## 3.1.0 (2026-12-25)
 - Split combat into separate files under `src/combat/` (`aim`, `context`, `damage`, `defense`, `engine`, `finishers`, `geometry`, `hats`, `healing`, `macros`, `passive`, `placer`, `trapEscape`, `weapons`) and moved Auto Replacer out of `src/protocol.ts`.
 - Upgraded to `sploop.io-api` v3 (reusing its wire constants, angle/biome/socket helpers, and `api.selfTest()`).

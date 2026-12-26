@@ -25,7 +25,17 @@ export function buildCombatTick(
   settings: ThalorSettings,
   now = performance.now(),
 ): CombatTick {
-  const enemy = state.nearestEnemy;
+  // A world update can briefly retain a despawned/dead entity. Never feed that
+  // stale target into aim, finishers, or automated placement.
+  const candidate = state.nearestEnemy;
+  const enemy =
+    candidate &&
+    candidate.alive !== false &&
+    candidate.health > 0 &&
+    Number.isFinite(candidate.x) &&
+    Number.isFinite(candidate.y)
+      ? candidate
+      : null;
   const origin = new Vec2(state.player.x, state.player.y);
   const nearDist = enemy ? origin.distanceTo(enemy) : Infinity;
   const nearAngle = enemy ? origin.angleTo(enemy) : state.mouse.angle;

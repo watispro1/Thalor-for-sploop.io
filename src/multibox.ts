@@ -21,6 +21,34 @@ export interface MultiboxPeer {
   lastSeen: number;
 }
 
+/** Treat BroadcastChannel input as untrusted: any same-origin page can post to it. */
+export function isMultiboxMessage(value: unknown): value is MultiboxMessage {
+  if (!value || typeof value !== "object") return false;
+  const msg = value as Record<string, unknown>;
+  if (typeof msg.type !== "string" || typeof msg.senderId !== "string" || msg.senderId.length === 0 || msg.senderId.length > 80) return false;
+  const finite = (key: string) => typeof msg[key] === "number" && Number.isFinite(msg[key]);
+  switch (msg.type) {
+    case "heartbeat":
+      return (msg.role === "master" || msg.role === "slave") && finite("x") && finite("y") && finite("ts");
+    case "move":
+      return finite("mask") && Number.isInteger(msg.mask);
+    case "aim":
+      return finite("angle");
+    case "attack":
+      return finite("angle") && typeof msg.active === "boolean";
+    case "place":
+      return finite("itemType") && Number.isInteger(msg.itemType) && finite("angle");
+    case "hat":
+      return finite("hatId") && Number.isInteger(msg.hatId);
+    case "chat":
+      return typeof msg.text === "string" && msg.text.length <= 280;
+    case "ping":
+      return finite("ts");
+    default:
+      return false;
+  }
+}
+
 export class MultiboxManager {
   public readonly tabId: string;
   private channel: BroadcastChannel | null = null;
@@ -59,7 +87,7 @@ export class MultiboxManager {
 
     this.channelName = desired;
     this.channel = new BroadcastChannel(desired);
-    this.channel.onmessage = (ev: MessageEvent<MultiboxMessage>) => {
+    this.channel.onmessage = (ev: MessageEvent<unknown>) => {
       this.handleMessage(ev.data);
     };
 
@@ -178,8 +206,8 @@ export class MultiboxManager {
   }
 
   // Exposed for unit testing
-  handleMessage(msg: MultiboxMessage): void {
-    if (!msg || msg.senderId === this.tabId) return;
+  handleMessage(msg: unknown): void {
+    if (!isMultiboxMessage(msg) || msg.senderId === this.tabId) return;
     const mb = this.getSettings().multibox;
     if (!mb.enabled) return;
 
