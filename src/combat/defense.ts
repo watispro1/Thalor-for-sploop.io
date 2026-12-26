@@ -23,7 +23,7 @@ export class DefenseModule {
 
     if (settings.combat.antiFireball && !state.flags.antiFireballCooldown) {
       for (const ent of state.entities.values()) {
-        if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent)) {
+        if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent, settings.combat.antiFireballRange)) {
           const angle = findFreePlacementAngle(state, origin, origin.angleTo(ent), 0.8);
           if (angle === null) break;
           state.flags.antiFireballCooldown = true;
@@ -40,7 +40,7 @@ export class DefenseModule {
     if (
       settings.combat.antiBoost &&
       enemy &&
-      nearDist <= 340 &&
+      nearDist <= settings.combat.antiBoostRange &&
       nearDist >= 75 &&
       !state.flags.antiBoostCooldown
     ) {
@@ -68,11 +68,11 @@ export class DefenseModule {
   }
 
   /** Only spend a platform on a nearby projectile that is actually closing on us. */
-  private isIncomingFireball(origin: CombatTick["origin"], ent: { x: number; y: number; vx: number; vy: number }): boolean {
+  private isIncomingFireball(origin: CombatTick["origin"], ent: { x: number; y: number; vx: number; vy: number }, range: number): boolean {
     const dx = origin.x - ent.x;
     const dy = origin.y - ent.y;
     const distance = Math.hypot(dx, dy);
-    if (distance >= 170) return false;
+    if (distance >= range) return false;
     const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
     if (speed < 0.5) return distance < 105;
     return ((ent.vx || 0) * dx + (ent.vy || 0) * dy) / distance > 1;

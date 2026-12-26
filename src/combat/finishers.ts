@@ -39,8 +39,8 @@ export class FinishersModule {
       settings.combat.doubleMusketSync &&
       hasSecondaryWeapon(state) &&
       enemy &&
-      hp >= 55 &&
-      enemy.health <= 70 &&
+      hp >= settings.combat.minFinisherHealth &&
+      enemy.health <= settings.combat.doubleMusketSyncHealth &&
       nearDist <= 165 &&
       !state.flags.shotSyncCooldown &&
       primaryReady &&
@@ -70,8 +70,8 @@ export class FinishersModule {
     if (
       settings.combat.naginataSync &&
       enemy &&
-      hp >= 55 &&
-      enemy.health <= 65 &&
+      hp >= settings.combat.minFinisherHealth &&
+      enemy.health <= settings.combat.naginataSyncHealth &&
       nearDist <= 165 &&
       !state.flags.hitSyncCooldown &&
       primaryReady
@@ -94,8 +94,8 @@ export class FinishersModule {
       settings.combat.musketSync &&
       hasSecondaryWeapon(state) &&
       enemy &&
-      hp >= 55 &&
-      enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) &&
+      hp >= settings.combat.minFinisherHealth &&
+      enemy.health <= (settings.combat.doubleMusketSync ? settings.combat.doubleMusketSyncHealth : settings.combat.musketSyncHealth) &&
       nearDist <= 950 &&
       !state.flags.shotSyncCooldown &&
       secondaryReady

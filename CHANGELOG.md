@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.0.0 (2026-12-25)
+- Made Target Priority fully functional: choose **Nearest**, **Lowest HP**, or **Highest Threat** across aim, finishers, and automated placement.
+- Added configurable Target Max Range and Aimbot Range so automation cannot select or aim at targets beyond your preferred distance.
+- Added configurable self-health and target-health thresholds for Musket Sync, Double Musket Sync, and Naginata Sync.
+- Added configurable Anti-Boost and Anti-Fireball response ranges.
+- Added combat regression coverage for target priority and range limits.
+
 ## 3.3.0 (2026-12-25)
 - Ignore dead, despawned, and malformed targets before aim, finishers, or placement automation can act on them.
 - Anti-Fireball now ignores projectiles travelling away from you, avoiding wasted platform placements.

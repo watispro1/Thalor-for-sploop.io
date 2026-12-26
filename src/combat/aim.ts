@@ -51,7 +51,7 @@ export class AimbotModule {
 
   tick(tick: CombatTick, trapped: boolean): void {
     const { now, settings, enemy, nearDist, isLegit } = tick;
-    if (isLegit || !settings.combat.aimbot || !enemy || nearDist > 800 || trapped || this.state.flags.fastBreaking) {
+    if (isLegit || !settings.combat.aimbot || !enemy || nearDist > settings.combat.aimbotRange || trapped || this.state.flags.fastBreaking) {
       return;
     }
     const aim = computeAimAngle(this.state, settings, enemy, 28);

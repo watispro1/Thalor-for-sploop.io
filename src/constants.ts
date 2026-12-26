@@ -8,7 +8,7 @@ export {
   UPGRADE_PATHS,
 } from "sploop.io-api";
 
-export const VERSION = "3.3.0";
+export const VERSION = "4.0.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 
 export interface ChangelogEntry {
@@ -18,6 +18,17 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "4.0.0",
+    date: "2026-12-25",
+    changes: [
+      "Made Target Priority fully functional: choose nearest, lowest-health, or highest-threat targets consistently across combat automation",
+      "Added Target Max Range and Aimbot Range controls so automation stays inside the range you choose",
+      "Added editable target-health and self-health safety thresholds for Musket, Double Musket, and Naginata syncs",
+      "Added configurable Anti-Boost and Anti-Fireball response ranges",
+      "Expanded combat regression coverage for priority selection, range limits, and stale target safety",
+    ],
+  },
   {
     version: "3.3.0",
     date: "2026-12-25",

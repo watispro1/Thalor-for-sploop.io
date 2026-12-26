@@ -12,7 +12,7 @@ import {
   isInRiver,
   isPlacementFree,
 } from "../src/combat/geometry.js";
-import { ActionLock, buildCombatTick } from "../src/combat/context.js";
+import { ActionLock, buildCombatTick, selectCombatTarget } from "../src/combat/context.js";
 import { DamageTracker } from "../src/combat/damage.js";
 import { AimbotModule, computeAimAngle, predictTargetPosition } from "../src/combat/aim.js";
 import { HatArbiter } from "../src/combat/hats.js";
@@ -143,6 +143,26 @@ describe("combat foundation modules", () => {
     expect(dmg.getShameEstimate()).toBe(0);
     dmg.reset();
     expect(dmg.isUnderHitSpam(1500)).toBe(false);
+  });
+
+  it("selects a valid combat target from configured nearest, weak, and threat priorities", () => {
+    const state = createInitialState();
+    state.player.x = 1000;
+    state.player.y = 5000;
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const near = { id: 1, sid: 1, type: RawEntityType.PLAYER, x: 1120, y: 5000, vx: 0, vy: 0, dir: 0, weapon: 1, hat: 0, team: 0, health: 90, alive: true };
+    const weak = { id: 2, sid: 2, type: RawEntityType.PLAYER, x: 1500, y: 5000, vx: 0, vy: 0, dir: 0, weapon: 1, hat: 0, team: 0, health: 15, alive: true };
+    const threat = { id: 3, sid: 3, type: RawEntityType.PLAYER, x: 1450, y: 5000, vx: 0, vy: 0, dir: 0, weapon: 28, hat: Hats.BERSERKER, team: 0, health: 80, alive: true };
+    state.nearestEnemy = near;
+    state.enemiesList = [near, weak, threat];
+
+    expect(selectCombatTarget(state, settings)?.id).toBe(1);
+    settings.combat.targetPriority = "lowest-hp";
+    expect(selectCombatTarget(state, settings)?.id).toBe(2);
+    settings.combat.targetPriority = "threat";
+    expect(selectCombatTarget(state, settings)?.id).toBe(3);
+    settings.combat.targetMaxRange = 300;
+    expect(selectCombatTarget(state, settings)?.id).toBe(1);
   });
 });
 

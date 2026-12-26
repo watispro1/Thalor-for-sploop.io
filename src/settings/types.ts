@@ -55,8 +55,16 @@ export interface ThalorSettings {
     doubleMusketSync: boolean;
     naginataSync: boolean;
     aimbot: boolean;
+    aimbotRange: number;
     predictiveAim: boolean;
     targetPriority: TargetPriority;
+    targetMaxRange: number;
+    minFinisherHealth: number;
+    musketSyncHealth: number;
+    doubleMusketSyncHealth: number;
+    naginataSyncHealth: number;
+    antiFireballRange: number;
+    antiBoostRange: number;
     autoMill: boolean;
     autoBed: boolean;
     autoScuba: boolean;

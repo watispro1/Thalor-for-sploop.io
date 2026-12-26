@@ -42,8 +42,12 @@ describe("settings schema", () => {
     const v2 = cloneSettings(v2Defaults) as Record<string, Record<string, unknown>>;
     delete v2.visuals!.hudPos;
     delete v2.visuals!.targetPos;
+    const current = cloneSettings(DEFAULT_SETTINGS) as unknown as Record<string, Record<string, unknown>>;
+    for (const key of ["aimbotRange", "antiBoostRange", "antiFireballRange", "doubleMusketSyncHealth", "minFinisherHealth", "musketSyncHealth", "naginataSyncHealth", "targetMaxRange"]) {
+      delete current.combat![key];
+    }
     for (const section of ["keybinds", "combat", "visuals", "multibox", "debug", "misc"] as const) {
-      expect(DEFAULT_SETTINGS[section], section).toEqual(v2[section]);
+      expect(current[section], section).toEqual(v2[section]);
     }
   });
 

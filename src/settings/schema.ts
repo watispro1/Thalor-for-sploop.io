@@ -135,7 +135,9 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ], "Auto Break Weapon", "Which weapon is used to break traps.", { requires: "combat.autoBreakTrap", keywords: ["hammer"] }),
     toggle("combat.antiTrapRing", true, "Anti-Trap Defense Ring", "Places flanking traps around you while you are trapped."),
     toggle("combat.antiBoost", false, "Anti-Boost Trap", "Places a trap in the path of an enemy rushing at you."),
+    slider("combat.antiBoostRange", 340, { min: 180, max: 500, step: 10, unit: "px" }, "Anti-Boost Range", "Maximum distance at which a boost rush can trigger a defensive trap.", { requires: "combat.antiBoost", keywords: ["rush", "distance"] }),
     toggle("combat.antiFireball", false, "Anti-Fireball Platform", "Places a platform toward a nearby fireball."),
+    slider("combat.antiFireballRange", 170, { min: 100, max: 260, step: 5, unit: "px" }, "Fireball Block Range", "How close an incoming fireball must be before placing a platform.", { requires: "combat.antiFireball", keywords: ["distance", "platform"] }),
   ]),
   ...group("combat", "Placement", [
     toggle("combat.autoPlacer", false, "Auto Placer", "Places spikes/traps around nearby enemies automatically."),
@@ -157,15 +159,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
   ]),
   ...group("combat", "Syncs & Aim", [
     toggle("combat.musketSync", false, "Musket Sync", "Musket finisher timing on a weakened target."),
-    toggle("combat.doubleMusketSync", false, "Double Musket Sync (<=70 HP)", "Double musket finisher when the target is at or below 70 HP."),
+    slider("combat.musketSyncHealth", 49, { min: 20, max: 90, step: 1, unit: "HP" }, "Musket Sync Target HP", "Fire Musket Sync when the target is at or below this health.", { requires: "combat.musketSync", keywords: ["threshold", "finisher"] }),
+    toggle("combat.doubleMusketSync", false, "Double Musket Sync", "Primary + Berserker + Musket finisher at close range."),
+    slider("combat.doubleMusketSyncHealth", 70, { min: 30, max: 100, step: 1, unit: "HP" }, "Double Musket Target HP", "Fire Double Musket Sync when the target is at or below this health.", { requires: "combat.doubleMusketSync", keywords: ["threshold", "insta"] }),
     toggle("combat.naginataSync", false, "Naginata Sync", "Naginata finisher timing on a weakened target."),
+    slider("combat.naginataSyncHealth", 65, { min: 20, max: 100, step: 1, unit: "HP" }, "Naginata Target HP", "Fire Naginata Sync when the target is at or below this health.", { requires: "combat.naginataSync", keywords: ["threshold", "finisher"] }),
+    slider("combat.minFinisherHealth", 55, { min: 20, max: 100, step: 1, unit: "HP" }, "Minimum Own HP for Sync", "Never start a finisher below this health; survival remains priority.", { keywords: ["safety", "threshold"] }),
     toggle("combat.aimbot", false, "Aimbot (Auto Aim)", "Turns your aim toward the selected target."),
+    slider("combat.aimbotRange", 800, { min: 200, max: 1400, step: 25, unit: "px" }, "Aimbot Range", "Maximum target distance for automatic aiming.", { requires: "combat.aimbot", keywords: ["distance"] }),
     toggle("combat.predictiveAim", true, "Predictive Velocity Aim", "Leads moving targets based on their velocity."),
     select("combat.targetPriority", "nearest", [
       { value: "nearest", label: "Nearest Enemy" },
       { value: "lowest-hp", label: "Lowest HP" },
       { value: "threat", label: "Highest Threat (Berserker)" },
     ], "Target Priority", "Which enemy is treated as the current target."),
+    slider("combat.targetMaxRange", 1200, { min: 300, max: 2400, step: 50, unit: "px" }, "Target Max Range", "Ignore enemies beyond this distance when selecting an automated combat target.", { keywords: ["focus", "distance"] }),
   ]),
   ...group("combat", "Hats & Movement", [
     toggle("combat.autoScuba", false, "Auto Scuba (River)", "Wears Scuba Gear while you are in the river."),

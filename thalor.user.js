@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.3.0
+// @version      4.0.0
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4192,7 +4192,7 @@
     }
     tick(tick, trapped) {
       const { now, settings, enemy, nearDist, isLegit } = tick;
-      if (isLegit || !settings.combat.aimbot || !enemy || nearDist > 800 || trapped || this.state.flags.fastBreaking) {
+      if (isLegit || !settings.combat.aimbot || !enemy || nearDist > settings.combat.aimbotRange || trapped || this.state.flags.fastBreaking) {
         return;
       }
       const aim = computeAimAngle(this.state, settings, enemy, 28);
@@ -4226,91 +4226,21 @@
   var HIT_SPAM_WINDOW_MS = 900;
   var SHAME_DECAY_MS = 3e3;
 
-  // src/combat/context.ts
-  var ActionLock = class {
-    busyUntil = 0;
-    isLocked(now) {
-      return now < this.busyUntil;
-    }
-    lock(ms) {
-      this.busyUntil = Math.max(this.busyUntil, performance.now() + ms);
-    }
-    reset() {
-      this.busyUntil = 0;
-    }
-  };
-  function buildCombatTick(state, settings, now = performance.now()) {
-    const candidate = state.nearestEnemy;
-    const enemy = candidate && candidate.alive !== false && candidate.health > 0 && Number.isFinite(candidate.x) && Number.isFinite(candidate.y) ? candidate : null;
-    const origin = new Vec2(state.player.x, state.player.y);
-    const nearDist = enemy ? origin.distanceTo(enemy) : Infinity;
-    const nearAngle = enemy ? origin.angleTo(enemy) : state.mouse.angle;
-    return {
-      now,
-      settings,
-      origin,
-      enemy,
-      nearDist,
-      nearAngle,
-      hp: state.player.health,
-      isLegit: settings.combat.legitMode
-    };
-  }
-
-  // src/combat/damage.ts
-  var DamageTracker = class {
-    state;
-    shameEstimate = 0;
-    lastShameDecayAt = 0;
-    lastRecordedDmgAt = 0;
-    recentDamageTimes = [];
-    constructor(state) {
-      this.state = state;
-    }
-    recordDamageIfNew(now) {
-      const dmgAt = this.state.flags.lastDamageAt;
-      if (dmgAt > this.lastRecordedDmgAt) {
-        this.lastRecordedDmgAt = dmgAt;
-        this.recentDamageTimes.push(dmgAt);
-      }
-      const cutoff = now - HIT_SPAM_WINDOW_MS;
-      while (this.recentDamageTimes.length && this.recentDamageTimes[0] < cutoff) {
-        this.recentDamageTimes.shift();
-      }
-    }
-    isUnderHitSpam(now) {
-      this.recordDamageIfNew(now);
-      return this.recentDamageTimes.length >= 2;
-    }
-    getShameEstimate() {
-      return this.shameEstimate;
-    }
-    decayShame(now) {
-      if (this.shameEstimate > 0 && now - this.lastShameDecayAt > SHAME_DECAY_MS) {
-        this.shameEstimate--;
-        this.lastShameDecayAt = now;
-      }
-    }
-    noteHeal(now) {
-      if (now - this.state.flags.lastDamageAt < SHAME_GAP_MS) {
-        this.shameEstimate++;
-        this.lastShameDecayAt = now;
-      } else if (this.shameEstimate > 0) {
-        this.shameEstimate--;
-      }
-    }
-    reset() {
-      this.shameEstimate = 0;
-      this.lastShameDecayAt = 0;
-      this.lastRecordedDmgAt = 0;
-      this.recentDamageTimes.length = 0;
-    }
-  };
-
   // src/constants.ts
-  var VERSION = "3.3.0";
+  var VERSION = "4.0.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
+    {
+      version: "4.0.0",
+      date: "2026-12-25",
+      changes: [
+        "Made Target Priority fully functional: choose nearest, lowest-health, or highest-threat targets consistently across combat automation",
+        "Added Target Max Range and Aimbot Range controls so automation stays inside the range you choose",
+        "Added editable target-health and self-health safety thresholds for Musket, Double Musket, and Naginata syncs",
+        "Added configurable Anti-Boost and Anti-Fireball response ranges",
+        "Expanded combat regression coverage for priority selection, range limits, and stale target safety"
+      ]
+    },
     {
       version: "3.3.0",
       date: "2026-12-25",
@@ -4614,6 +4544,190 @@
     31: "Bat",
     50: "Pearl",
     57: "Scythe"
+  };
+
+  // src/combat/weapons.ts
+  var WEAPON_STATS = {
+    0: { reloadMs: 350, range: 100 },
+    // Tool Hammer
+    1: { reloadMs: 300, range: 120 },
+    // Stone Sword
+    2: { reloadMs: 380, range: 145 },
+    // Stone Spear
+    3: { reloadMs: 340, range: 115 },
+    // Stone Axe
+    4: { reloadMs: 1250, range: 950, heavy: true },
+    // Musket
+    11: { reloadMs: 400, range: 90 },
+    // Shield
+    13: { reloadMs: 240, range: 115 },
+    // Stick
+    15: { reloadMs: 350, range: 110 },
+    // Hammer
+    17: { reloadMs: 300, range: 130, heavy: true },
+    // Katana
+    26: { reloadMs: 600, range: 700 },
+    // Bow
+    27: { reloadMs: 700, range: 800 },
+    // Crossbow
+    28: { reloadMs: 400, range: 165, heavy: true },
+    // Naginata
+    30: { reloadMs: 360, range: 120, heavy: true },
+    // Great Axe
+    31: { reloadMs: 320, range: 115 },
+    // Bat
+    50: { reloadMs: 500, range: 500 },
+    // Pearl
+    57: { reloadMs: 350, range: 135, heavy: true }
+    // Scythe
+  };
+  function getWeaponReloadMs(weaponId) {
+    return WEAPON_STATS[weaponId]?.reloadMs ?? 320;
+  }
+  function isHeavyWeapon(weaponId) {
+    return Boolean(WEAPON_STATS[weaponId]?.heavy);
+  }
+  var WeaponTracker = class {
+    lastLocalSwingBySlot = /* @__PURE__ */ new Map();
+    lastEnemySwingById = /* @__PURE__ */ new Map();
+    recordLocalSwing(slot, now = performance.now()) {
+      this.lastLocalSwingBySlot.set(slot, now);
+    }
+    /** Uses an 85% reload threshold so high-ping players don't stall waiting for the exact ms. */
+    isSlotReady(slot, weaponId, now = performance.now()) {
+      const last = this.lastLocalSwingBySlot.get(slot);
+      if (last === void 0) return true;
+      return now - last >= getWeaponReloadMs(weaponId) * 0.85;
+    }
+    recordEnemySwing(entityId, now = performance.now()) {
+      this.lastEnemySwingById.set(entityId, now);
+      if (this.lastEnemySwingById.size > 64) {
+        for (const [id, ts] of this.lastEnemySwingById) {
+          if (now - ts > 1500) this.lastEnemySwingById.delete(id);
+        }
+      }
+    }
+    isEnemySwinging(entityId, now = performance.now(), windowMs = 280) {
+      const last = this.lastEnemySwingById.get(entityId);
+      return last !== void 0 && now - last <= windowMs;
+    }
+    reset() {
+      this.lastLocalSwingBySlot.clear();
+      this.lastEnemySwingById.clear();
+    }
+  };
+
+  // src/combat/context.ts
+  var ActionLock = class {
+    busyUntil = 0;
+    isLocked(now) {
+      return now < this.busyUntil;
+    }
+    lock(ms) {
+      this.busyUntil = Math.max(this.busyUntil, performance.now() + ms);
+    }
+    reset() {
+      this.busyUntil = 0;
+    }
+  };
+  function isUsableTarget(candidate) {
+    return Boolean(
+      candidate && candidate.alive !== false && candidate.health > 0 && Number.isFinite(candidate.x) && Number.isFinite(candidate.y)
+    );
+  }
+  function selectCombatTarget(state, settings) {
+    const origin = new Vec2(state.player.x, state.player.y);
+    const candidates = state.enemiesList.filter(
+      (candidate) => isUsableTarget(candidate) && origin.distanceTo(candidate) <= settings.combat.targetMaxRange
+    );
+    if (isUsableTarget(state.nearestEnemy) && origin.distanceTo(state.nearestEnemy) <= settings.combat.targetMaxRange) {
+      if (!candidates.some((candidate) => candidate.id === state.nearestEnemy.id)) candidates.push(state.nearestEnemy);
+    }
+    if (!candidates.length) return null;
+    if (settings.combat.targetPriority === "lowest-hp") {
+      return candidates.reduce(
+        (best, candidate) => candidate.health < best.health || candidate.health === best.health && origin.distanceTo(candidate) < origin.distanceTo(best) ? candidate : best
+      );
+    }
+    if (settings.combat.targetPriority === "threat") {
+      return candidates.reduce((best, candidate) => {
+        const score = (target) => {
+          const pressure = Math.max(0, 900 - origin.distanceTo(target));
+          const berserker = target.hat === Hats.BERSERKER ? 300 : 0;
+          const heavy = isHeavyWeapon(target.weapon) ? 160 : 0;
+          const weakBonus = Math.max(0, 100 - target.health) * 1.5;
+          return pressure + berserker + heavy + weakBonus;
+        };
+        return score(candidate) > score(best) ? candidate : best;
+      });
+    }
+    return candidates.reduce((best, candidate) => origin.distanceTo(candidate) < origin.distanceTo(best) ? candidate : best);
+  }
+  function buildCombatTick(state, settings, now = performance.now()) {
+    const enemy = selectCombatTarget(state, settings);
+    const origin = new Vec2(state.player.x, state.player.y);
+    const nearDist = enemy ? origin.distanceTo(enemy) : Infinity;
+    const nearAngle = enemy ? origin.angleTo(enemy) : state.mouse.angle;
+    return {
+      now,
+      settings,
+      origin,
+      enemy,
+      nearDist,
+      nearAngle,
+      hp: state.player.health,
+      isLegit: settings.combat.legitMode
+    };
+  }
+
+  // src/combat/damage.ts
+  var DamageTracker = class {
+    state;
+    shameEstimate = 0;
+    lastShameDecayAt = 0;
+    lastRecordedDmgAt = 0;
+    recentDamageTimes = [];
+    constructor(state) {
+      this.state = state;
+    }
+    recordDamageIfNew(now) {
+      const dmgAt = this.state.flags.lastDamageAt;
+      if (dmgAt > this.lastRecordedDmgAt) {
+        this.lastRecordedDmgAt = dmgAt;
+        this.recentDamageTimes.push(dmgAt);
+      }
+      const cutoff = now - HIT_SPAM_WINDOW_MS;
+      while (this.recentDamageTimes.length && this.recentDamageTimes[0] < cutoff) {
+        this.recentDamageTimes.shift();
+      }
+    }
+    isUnderHitSpam(now) {
+      this.recordDamageIfNew(now);
+      return this.recentDamageTimes.length >= 2;
+    }
+    getShameEstimate() {
+      return this.shameEstimate;
+    }
+    decayShame(now) {
+      if (this.shameEstimate > 0 && now - this.lastShameDecayAt > SHAME_DECAY_MS) {
+        this.shameEstimate--;
+        this.lastShameDecayAt = now;
+      }
+    }
+    noteHeal(now) {
+      if (now - this.state.flags.lastDamageAt < SHAME_GAP_MS) {
+        this.shameEstimate++;
+        this.lastShameDecayAt = now;
+      } else if (this.shameEstimate > 0) {
+        this.shameEstimate--;
+      }
+    }
+    reset() {
+      this.shameEstimate = 0;
+      this.lastShameDecayAt = 0;
+      this.lastRecordedDmgAt = 0;
+      this.recentDamageTimes.length = 0;
+    }
   };
 
   // src/protocol.ts
@@ -5645,7 +5759,7 @@
       const { settings, origin, enemy, nearDist } = tick;
       if (settings.combat.antiFireball && !state.flags.antiFireballCooldown) {
         for (const ent of state.entities.values()) {
-          if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent)) {
+          if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent, settings.combat.antiFireballRange)) {
             const angle = findFreePlacementAngle(state, origin, origin.angleTo(ent), 0.8);
             if (angle === null) break;
             state.flags.antiFireballCooldown = true;
@@ -5658,7 +5772,7 @@
           }
         }
       }
-      if (settings.combat.antiBoost && enemy && nearDist <= 340 && nearDist >= 75 && !state.flags.antiBoostCooldown) {
+      if (settings.combat.antiBoost && enemy && nearDist <= settings.combat.antiBoostRange && nearDist >= 75 && !state.flags.antiBoostCooldown) {
         const toMeX = (origin.x - enemy.x) / nearDist;
         const toMeY = (origin.y - enemy.y) / nearDist;
         const closingSpeed = (enemy.vx || 0) * toMeX + (enemy.vy || 0) * toMeY;
@@ -5681,11 +5795,11 @@
       return false;
     }
     /** Only spend a platform on a nearby projectile that is actually closing on us. */
-    isIncomingFireball(origin, ent) {
+    isIncomingFireball(origin, ent, range) {
       const dx = origin.x - ent.x;
       const dy = origin.y - ent.y;
       const distance = Math.hypot(dx, dy);
-      if (distance >= 170) return false;
+      if (distance >= range) return false;
       const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
       if (speed < 0.5) return distance < 105;
       return ((ent.vx || 0) * dx + (ent.vy || 0) * dy) / distance > 1;
@@ -5716,7 +5830,7 @@
       const weapons = this.services.weapons;
       const primaryReady = !weapons || weapons.isSlotReady(ItemSlot.PRIMARY, state.itemBar.primary, now);
       const secondaryReady = !weapons || weapons.isSlotReady(ItemSlot.SECONDARY, state.itemBar.secondary, now);
-      if (settings.combat.musketSync && settings.combat.doubleMusketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= 70 && nearDist <= 165 && !state.flags.shotSyncCooldown && primaryReady && secondaryReady) {
+      if (settings.combat.musketSync && settings.combat.doubleMusketSync && hasSecondaryWeapon(state) && enemy && hp >= settings.combat.minFinisherHealth && enemy.health <= settings.combat.doubleMusketSyncHealth && nearDist <= 165 && !state.flags.shotSyncCooldown && primaryReady && secondaryReady) {
         state.flags.shotSyncCooldown = true;
         this.services.actionLock.lock(200);
         if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
@@ -5735,7 +5849,7 @@
         this.clearCooldown("shot", 1400);
         return true;
       }
-      if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !state.flags.hitSyncCooldown && primaryReady) {
+      if (settings.combat.naginataSync && enemy && hp >= settings.combat.minFinisherHealth && enemy.health <= settings.combat.naginataSyncHealth && nearDist <= 165 && !state.flags.hitSyncCooldown && primaryReady) {
         state.flags.hitSyncCooldown = true;
         this.services.actionLock.lock(180);
         protocol.selectSlot(ItemSlot.PRIMARY, true);
@@ -5749,7 +5863,7 @@
         this.clearCooldown("hit", 750);
         return true;
       }
-      if (settings.combat.musketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) && nearDist <= 950 && !state.flags.shotSyncCooldown && secondaryReady) {
+      if (settings.combat.musketSync && hasSecondaryWeapon(state) && enemy && hp >= settings.combat.minFinisherHealth && enemy.health <= (settings.combat.doubleMusketSync ? settings.combat.doubleMusketSyncHealth : settings.combat.musketSyncHealth) && nearDist <= 950 && !state.flags.shotSyncCooldown && secondaryReady) {
         state.flags.shotSyncCooldown = true;
         this.services.actionLock.lock(160);
         const aimDir = computeAimAngle(state, settings, enemy, 28);
@@ -5777,77 +5891,6 @@
       this.cooldownTimers.clear();
       this.deps.state.flags.hitSyncCooldown = false;
       this.deps.state.flags.shotSyncCooldown = false;
-    }
-  };
-
-  // src/combat/weapons.ts
-  var WEAPON_STATS = {
-    0: { reloadMs: 350, range: 100 },
-    // Tool Hammer
-    1: { reloadMs: 300, range: 120 },
-    // Stone Sword
-    2: { reloadMs: 380, range: 145 },
-    // Stone Spear
-    3: { reloadMs: 340, range: 115 },
-    // Stone Axe
-    4: { reloadMs: 1250, range: 950, heavy: true },
-    // Musket
-    11: { reloadMs: 400, range: 90 },
-    // Shield
-    13: { reloadMs: 240, range: 115 },
-    // Stick
-    15: { reloadMs: 350, range: 110 },
-    // Hammer
-    17: { reloadMs: 300, range: 130, heavy: true },
-    // Katana
-    26: { reloadMs: 600, range: 700 },
-    // Bow
-    27: { reloadMs: 700, range: 800 },
-    // Crossbow
-    28: { reloadMs: 400, range: 165, heavy: true },
-    // Naginata
-    30: { reloadMs: 360, range: 120, heavy: true },
-    // Great Axe
-    31: { reloadMs: 320, range: 115 },
-    // Bat
-    50: { reloadMs: 500, range: 500 },
-    // Pearl
-    57: { reloadMs: 350, range: 135, heavy: true }
-    // Scythe
-  };
-  function getWeaponReloadMs(weaponId) {
-    return WEAPON_STATS[weaponId]?.reloadMs ?? 320;
-  }
-  function isHeavyWeapon(weaponId) {
-    return Boolean(WEAPON_STATS[weaponId]?.heavy);
-  }
-  var WeaponTracker = class {
-    lastLocalSwingBySlot = /* @__PURE__ */ new Map();
-    lastEnemySwingById = /* @__PURE__ */ new Map();
-    recordLocalSwing(slot, now = performance.now()) {
-      this.lastLocalSwingBySlot.set(slot, now);
-    }
-    /** Uses an 85% reload threshold so high-ping players don't stall waiting for the exact ms. */
-    isSlotReady(slot, weaponId, now = performance.now()) {
-      const last = this.lastLocalSwingBySlot.get(slot);
-      if (last === void 0) return true;
-      return now - last >= getWeaponReloadMs(weaponId) * 0.85;
-    }
-    recordEnemySwing(entityId, now = performance.now()) {
-      this.lastEnemySwingById.set(entityId, now);
-      if (this.lastEnemySwingById.size > 64) {
-        for (const [id, ts] of this.lastEnemySwingById) {
-          if (now - ts > 1500) this.lastEnemySwingById.delete(id);
-        }
-      }
-    }
-    isEnemySwinging(entityId, now = performance.now(), windowMs = 280) {
-      const last = this.lastEnemySwingById.get(entityId);
-      return last !== void 0 && now - last <= windowMs;
-    }
-    reset() {
-      this.lastLocalSwingBySlot.clear();
-      this.lastEnemySwingById.clear();
     }
   };
 
@@ -7501,7 +7544,9 @@
       ], "Auto Break Weapon", "Which weapon is used to break traps.", { requires: "combat.autoBreakTrap", keywords: ["hammer"] }),
       toggle("combat.antiTrapRing", true, "Anti-Trap Defense Ring", "Places flanking traps around you while you are trapped."),
       toggle("combat.antiBoost", false, "Anti-Boost Trap", "Places a trap in the path of an enemy rushing at you."),
-      toggle("combat.antiFireball", false, "Anti-Fireball Platform", "Places a platform toward a nearby fireball.")
+      slider("combat.antiBoostRange", 340, { min: 180, max: 500, step: 10, unit: "px" }, "Anti-Boost Range", "Maximum distance at which a boost rush can trigger a defensive trap.", { requires: "combat.antiBoost", keywords: ["rush", "distance"] }),
+      toggle("combat.antiFireball", false, "Anti-Fireball Platform", "Places a platform toward a nearby fireball."),
+      slider("combat.antiFireballRange", 170, { min: 100, max: 260, step: 5, unit: "px" }, "Fireball Block Range", "How close an incoming fireball must be before placing a platform.", { requires: "combat.antiFireball", keywords: ["distance", "platform"] })
     ]),
     ...group("combat", "Placement", [
       toggle("combat.autoPlacer", false, "Auto Placer", "Places spikes/traps around nearby enemies automatically."),
@@ -7523,15 +7568,21 @@
     ]),
     ...group("combat", "Syncs & Aim", [
       toggle("combat.musketSync", false, "Musket Sync", "Musket finisher timing on a weakened target."),
-      toggle("combat.doubleMusketSync", false, "Double Musket Sync (<=70 HP)", "Double musket finisher when the target is at or below 70 HP."),
+      slider("combat.musketSyncHealth", 49, { min: 20, max: 90, step: 1, unit: "HP" }, "Musket Sync Target HP", "Fire Musket Sync when the target is at or below this health.", { requires: "combat.musketSync", keywords: ["threshold", "finisher"] }),
+      toggle("combat.doubleMusketSync", false, "Double Musket Sync", "Primary + Berserker + Musket finisher at close range."),
+      slider("combat.doubleMusketSyncHealth", 70, { min: 30, max: 100, step: 1, unit: "HP" }, "Double Musket Target HP", "Fire Double Musket Sync when the target is at or below this health.", { requires: "combat.doubleMusketSync", keywords: ["threshold", "insta"] }),
       toggle("combat.naginataSync", false, "Naginata Sync", "Naginata finisher timing on a weakened target."),
+      slider("combat.naginataSyncHealth", 65, { min: 20, max: 100, step: 1, unit: "HP" }, "Naginata Target HP", "Fire Naginata Sync when the target is at or below this health.", { requires: "combat.naginataSync", keywords: ["threshold", "finisher"] }),
+      slider("combat.minFinisherHealth", 55, { min: 20, max: 100, step: 1, unit: "HP" }, "Minimum Own HP for Sync", "Never start a finisher below this health; survival remains priority.", { keywords: ["safety", "threshold"] }),
       toggle("combat.aimbot", false, "Aimbot (Auto Aim)", "Turns your aim toward the selected target."),
+      slider("combat.aimbotRange", 800, { min: 200, max: 1400, step: 25, unit: "px" }, "Aimbot Range", "Maximum target distance for automatic aiming.", { requires: "combat.aimbot", keywords: ["distance"] }),
       toggle("combat.predictiveAim", true, "Predictive Velocity Aim", "Leads moving targets based on their velocity."),
       select("combat.targetPriority", "nearest", [
         { value: "nearest", label: "Nearest Enemy" },
         { value: "lowest-hp", label: "Lowest HP" },
         { value: "threat", label: "Highest Threat (Berserker)" }
-      ], "Target Priority", "Which enemy is treated as the current target.")
+      ], "Target Priority", "Which enemy is treated as the current target."),
+      slider("combat.targetMaxRange", 1200, { min: 300, max: 2400, step: 50, unit: "px" }, "Target Max Range", "Ignore enemies beyond this distance when selecting an automated combat target.", { keywords: ["focus", "distance"] })
     ]),
     ...group("combat", "Hats & Movement", [
       toggle("combat.autoScuba", false, "Auto Scuba (River)", "Wears Scuba Gear while you are in the river."),
