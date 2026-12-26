@@ -77,6 +77,7 @@ export class MultiboxManager {
   private readonly bots = new Map<string, InternalHeadlessBot>();
   private readonly encoder = new TextEncoder();
   private botCounter = 0;
+  private lastBotNotice = "";
   private readonly state: ThalorState;
   private readonly getSettings: () => ThalorSettings;
   private readonly protocol: SploopProtocolAdapter;
@@ -179,6 +180,7 @@ export class MultiboxManager {
       lastHealAt: 0,
     };
     this.bots.set(id, bot);
+    this.lastBotNotice = "";
 
     const sendSpawn = () => {
       if (ws.readyState !== 1) return;
@@ -189,22 +191,47 @@ export class MultiboxManager {
       }
     };
 
+    const spawnTimeout = setTimeout(() => {
+      if (bot.status === "connecting") {
+        this.lastBotNotice = `${bot.name} did not receive SPAWN — this server may require human verification per tab (use 2-tab BroadcastChannel mode).`;
+        this.notify("warning", "Multibox Bot", this.lastBotNotice, 4500);
+        this.despawnBot(id);
+      }
+    }, 5000);
+
     ws.addEventListener("open", () => {
       sendSpawn();
-      this.notify("info", "Multibox Bot", `${bot.name} connected — spawning in-tab.`, 2200);
+      this.notify("info", "Multibox Bot", `${bot.name} connected — waiting for server spawn...`, 2200);
     });
 
     ws.addEventListener("message", (ev: MessageEvent) => {
       this.handleBotMessage(bot, ev.data);
+      if (bot.status === "alive") clearTimeout(spawnTimeout);
+    });
+
+    ws.addEventListener("error", () => {
+      clearTimeout(spawnTimeout);
+      this.lastBotNotice = `${bot.name} connection error — server rejected secondary WebSocket.`;
+      this.notify("warning", "Multibox Bot", this.lastBotNotice, 4000);
     });
 
     ws.addEventListener("close", (ev: CloseEvent) => {
+      clearTimeout(spawnTimeout);
+      const wasNeverAlive = bot.status === "connecting";
       bot.status = "closed";
       bot.closeReason = ev.reason || (ev.code ? `code ${ev.code}` : "disconnected");
       this.bots.delete(id);
+      if (wasNeverAlive) {
+        this.lastBotNotice = `${bot.name} closed (${bot.closeReason}) — official Sploop.io servers require human verification per tab; use 2-tab mode instead.`;
+        this.notify("warning", "Multibox Bot Rejected", this.lastBotNotice, 5000);
+      }
     });
 
     return this.toBotInfo(bot);
+  }
+
+  getLastBotNotice(): string {
+    return this.lastBotNotice;
   }
 
   despawnBot(botId: string): void {

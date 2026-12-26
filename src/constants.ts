@@ -8,7 +8,7 @@ export {
   UPGRADE_PATHS,
 } from "sploop.io-api";
 
-export const VERSION = "3.4.0";
+export const VERSION = "3.4.1";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 
 export interface ChangelogEntry {

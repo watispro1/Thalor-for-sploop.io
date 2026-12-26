@@ -1851,5 +1851,23 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     });
     combat.tick();
     expect(mainSent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+
+    // Server closing bot before SPAWN sets clear diagnostic notice
+    const listeners2 = new Map<string, Array<(ev: unknown) => void>>();
+    const closedWs = {
+      readyState: 1,
+      binaryType: "arraybuffer",
+      send: () => {},
+      close: () => {},
+      addEventListener: (ev: string, fn: (e: unknown) => void) => {
+        const list = listeners2.get(ev) || [];
+        list.push(fn);
+        listeners2.set(ev, list);
+      },
+    } as unknown as WebSocket;
+    mb.spawnBot("BotTwo", () => closedWs);
+    listeners2.get("close")?.forEach((fn) => fn({ code: 1006, reason: "" }));
+    expect(mb.getLastBotNotice()).toContain("BotTwo");
+    expect(mb.getLastBotNotice()).toContain("1006");
   });
 });

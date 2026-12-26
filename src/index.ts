@@ -88,7 +88,7 @@ function bootstrap(): void {
 
   // 3. Combat Engine, Overlay Renderer, and Shadow-DOM UI
   combat = new CombatEngine({ state, getSettings, protocol, notify });
-  const overlay = new ThalorOverlay(state, getSettings);
+  const overlay = new ThalorOverlay(state, getSettings, () => multibox.getBots());
   const runUpdateCheck = () => checkForUpdates(VERSION);
 
   ui = new ThalorUI({

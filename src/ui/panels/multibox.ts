@@ -18,6 +18,7 @@ export function describeMultiboxStatus(input: {
   channel: string;
   peers: ReadonlyArray<Pick<MultiboxPeer, "role">>;
   bots?: ReadonlyArray<Pick<HeadlessBotInfo, "status">>;
+  lastBotNotice?: string;
   supported: boolean;
 }): MultiboxStatus {
   const channel = input.channel.trim() || "default";
@@ -29,6 +30,9 @@ export function describeMultiboxStatus(input: {
       title: `In-Tab Bots · ${alive}/${botCount} active`,
       detail: `Running ${botCount} windowless bot${botCount === 1 ? "" : "s"} directly inside this tab.`,
     };
+  }
+  if (!input.enabled && input.lastBotNotice) {
+    return { level: "waiting", title: "Bot closed by server", detail: input.lastBotNotice };
   }
   if (!input.enabled) return { level: "off", title: "Off", detail: "Spawn an in-tab bot or enable Multibox below to link tabs." };
   if (!input.supported) return { level: "unsupported", title: "Unavailable", detail: "This browser has no BroadcastChannel support." };
@@ -88,6 +92,7 @@ export const multiboxStatusPanel: PanelFactory = (ctx) => {
         channel: s.channel,
         peers: list,
         bots,
+        lastBotNotice: ctx.multibox.getLastBotNotice(),
         supported: typeof BroadcastChannel !== "undefined",
       });
       dot.dataset.level = st.level;
@@ -105,10 +110,11 @@ export const multiboxStatusPanel: PanelFactory = (ctx) => {
         lastKey = key;
         peerList.textContent = "";
         for (const b of bots) {
+          const dist = Math.round(Math.hypot(b.x - ctx.state.player.x, b.y - ctx.state.player.y));
           peerList.append(
             h("span", {
               class: "th-chip th-chip-active",
-              text: `${b.name} · ${b.status}${b.status === "alive" ? ` · ${Math.round(b.health)}HP` : ""}`,
+              text: `${b.name} · ${b.status}${b.status === "alive" ? ` · ${Math.round(b.health)}HP · ${dist}px` : ""}`,
             }),
           );
         }

@@ -71,10 +71,16 @@ export class ThalorOverlay {
   private frameCounter = 0;
   private readonly state: ThalorState;
   private readonly getSettings: () => ThalorSettings;
+  private readonly getBots?: () => ReadonlyArray<{ name: string; status: string; x: number; y: number; health: number }>;
 
-  constructor(state: ThalorState, getSettings: () => ThalorSettings) {
+  constructor(
+    state: ThalorState,
+    getSettings: () => ThalorSettings,
+    getBots?: () => ReadonlyArray<{ name: string; status: string; x: number; y: number; health: number }>,
+  ) {
     this.state = state;
     this.getSettings = getSettings;
+    this.getBots = getBots;
   }
 
   mount(): void {
@@ -399,6 +405,26 @@ export class ThalorOverlay {
       }
     }
 
+    // 4b. Headless In-Tab Multibox Bot Tracers (clamped to screen edge so off-screen bots are always locatable)
+    const bots = this.getBots?.() ?? [];
+    for (const bot of bots) {
+      if (bot.status !== "alive") continue;
+      const dx = bot.x - this.state.player.x;
+      const dy = bot.y - this.state.player.y;
+      const dist = Math.hypot(dx, dy);
+      const bx = Math.max(40, Math.min(w - 40, cx + dx * z));
+      const by = Math.max(40, Math.min(h - 40, cy + dy * z));
+      this.renderer.drawLine(cx, cy, bx, by, {
+        color: "#22d3ee",
+        lineWidth: 1.8,
+        dash: [6, 4],
+      });
+      this.renderer.drawLabel(bx, by - 14, `${bot.name} · ${Math.round(dist)}px`, {
+        color: "#67e8f9",
+        font: "700 10.5px ui-monospace, monospace",
+      });
+    }
+
     // 5. Visual Aim Line
     if (settings.visuals.visualAim) {
       this.renderer.drawLine(
@@ -497,6 +523,22 @@ export class ThalorOverlay {
         ctx.fillStyle = isAlly(this.state, ent) ? "rgba(74,222,128,0.55)" : "rgba(248,113,113,0.55)";
         ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
       }
+    }
+
+    // In-tab bots on radar (cyan dots, clamped to radar rim if beyond range)
+    const radarBots = this.getBots?.() ?? [];
+    for (const bot of radarBots) {
+      if (bot.status !== "alive") continue;
+      const dx = bot.x - this.state.player.x;
+      const dy = bot.y - this.state.player.y;
+      const dist = Math.hypot(dx, dy);
+      const scale = dist > range ? (radius - 6) / dist : (radius - 6) / range;
+      const px = centerX + dx * scale;
+      const py = centerY + dy * scale;
+      ctx.fillStyle = "#22d3ee";
+      ctx.beginPath();
+      ctx.arc(px, py, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     ctx.strokeStyle = hi;

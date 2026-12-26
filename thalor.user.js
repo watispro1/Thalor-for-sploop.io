@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.4.0
+// @version      3.4.1
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4308,7 +4308,7 @@
   };
 
   // src/constants.ts
-  var VERSION = "3.4.0";
+  var VERSION = "3.4.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
     {
@@ -6918,6 +6918,7 @@
     bots = /* @__PURE__ */ new Map();
     encoder = new TextEncoder();
     botCounter = 0;
+    lastBotNotice = "";
     state;
     getSettings;
     protocol;
@@ -7004,6 +7005,7 @@
         lastHealAt: 0
       };
       this.bots.set(id, bot);
+      this.lastBotNotice = "";
       const sendSpawn = () => {
         if (ws.readyState !== 1) return;
         try {
@@ -7011,19 +7013,41 @@
         } catch {
         }
       };
+      const spawnTimeout = setTimeout(() => {
+        if (bot.status === "connecting") {
+          this.lastBotNotice = `${bot.name} did not receive SPAWN \u2014 this server may require human verification per tab (use 2-tab BroadcastChannel mode).`;
+          this.notify("warning", "Multibox Bot", this.lastBotNotice, 4500);
+          this.despawnBot(id);
+        }
+      }, 5e3);
       ws.addEventListener("open", () => {
         sendSpawn();
-        this.notify("info", "Multibox Bot", `${bot.name} connected \u2014 spawning in-tab.`, 2200);
+        this.notify("info", "Multibox Bot", `${bot.name} connected \u2014 waiting for server spawn...`, 2200);
       });
       ws.addEventListener("message", (ev) => {
         this.handleBotMessage(bot, ev.data);
+        if (bot.status === "alive") clearTimeout(spawnTimeout);
+      });
+      ws.addEventListener("error", () => {
+        clearTimeout(spawnTimeout);
+        this.lastBotNotice = `${bot.name} connection error \u2014 server rejected secondary WebSocket.`;
+        this.notify("warning", "Multibox Bot", this.lastBotNotice, 4e3);
       });
       ws.addEventListener("close", (ev) => {
+        clearTimeout(spawnTimeout);
+        const wasNeverAlive = bot.status === "connecting";
         bot.status = "closed";
         bot.closeReason = ev.reason || (ev.code ? `code ${ev.code}` : "disconnected");
         this.bots.delete(id);
+        if (wasNeverAlive) {
+          this.lastBotNotice = `${bot.name} closed (${bot.closeReason}) \u2014 official Sploop.io servers require human verification per tab; use 2-tab mode instead.`;
+          this.notify("warning", "Multibox Bot Rejected", this.lastBotNotice, 5e3);
+        }
       });
       return this.toBotInfo(bot);
+    }
+    getLastBotNotice() {
+      return this.lastBotNotice;
     }
     despawnBot(botId) {
       const bot = this.bots.get(botId);
@@ -7379,9 +7403,11 @@
     frameCounter = 0;
     state;
     getSettings;
-    constructor(state, getSettings) {
+    getBots;
+    constructor(state, getSettings, getBots) {
       this.state = state;
       this.getSettings = getSettings;
+      this.getBots = getBots;
     }
     mount() {
       if (typeof document === "undefined") return;
@@ -7656,6 +7682,24 @@
           }
         }
       }
+      const bots = this.getBots?.() ?? [];
+      for (const bot of bots) {
+        if (bot.status !== "alive") continue;
+        const dx = bot.x - this.state.player.x;
+        const dy = bot.y - this.state.player.y;
+        const dist = Math.hypot(dx, dy);
+        const bx = Math.max(40, Math.min(w - 40, cx + dx * z));
+        const by = Math.max(40, Math.min(h2 - 40, cy + dy * z));
+        this.renderer.drawLine(cx, cy, bx, by, {
+          color: "#22d3ee",
+          lineWidth: 1.8,
+          dash: [6, 4]
+        });
+        this.renderer.drawLabel(bx, by - 14, `${bot.name} \xB7 ${Math.round(dist)}px`, {
+          color: "#67e8f9",
+          font: "700 10.5px ui-monospace, monospace"
+        });
+      }
       if (settings.visuals.visualAim) {
         this.renderer.drawLine(
           cx,
@@ -7729,6 +7773,20 @@
           ctx.fillStyle = isAlly(this.state, ent) ? "rgba(74,222,128,0.55)" : "rgba(248,113,113,0.55)";
           ctx.fillRect(px - 1.5, py - 1.5, 3, 3);
         }
+      }
+      const radarBots = this.getBots?.() ?? [];
+      for (const bot of radarBots) {
+        if (bot.status !== "alive") continue;
+        const dx = bot.x - this.state.player.x;
+        const dy = bot.y - this.state.player.y;
+        const dist = Math.hypot(dx, dy);
+        const scale = dist > range ? (radius - 6) / dist : (radius - 6) / range;
+        const px = centerX + dx * scale;
+        const py = centerY + dy * scale;
+        ctx.fillStyle = "#22d3ee";
+        ctx.beginPath();
+        ctx.arc(px, py, 4, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.strokeStyle = hi;
       ctx.lineWidth = 1.5;
@@ -9779,6 +9837,9 @@ _(truncated)_` : rawBody;
         detail: `Running ${botCount} windowless bot${botCount === 1 ? "" : "s"} directly inside this tab.`
       };
     }
+    if (!input.enabled && input.lastBotNotice) {
+      return { level: "waiting", title: "Bot closed by server", detail: input.lastBotNotice };
+    }
     if (!input.enabled) return { level: "off", title: "Off", detail: "Spawn an in-tab bot or enable Multibox below to link tabs." };
     if (!input.supported) return { level: "unsupported", title: "Unavailable", detail: "This browser has no BroadcastChannel support." };
     const n = input.peers.length;
@@ -9834,6 +9895,7 @@ _(truncated)_` : rawBody;
           channel: s.channel,
           peers: list,
           bots,
+          lastBotNotice: ctx.multibox.getLastBotNotice(),
           supported: typeof BroadcastChannel !== "undefined"
         });
         dot.dataset.level = st.level;
@@ -9848,10 +9910,11 @@ _(truncated)_` : rawBody;
           lastKey = key;
           peerList.textContent = "";
           for (const b of bots) {
+            const dist = Math.round(Math.hypot(b.x - ctx.state.player.x, b.y - ctx.state.player.y));
             peerList.append(
               h("span", {
                 class: "th-chip th-chip-active",
-                text: `${b.name} \xB7 ${b.status}${b.status === "alive" ? ` \xB7 ${Math.round(b.health)}HP` : ""}`
+                text: `${b.name} \xB7 ${b.status}${b.status === "alive" ? ` \xB7 ${Math.round(b.health)}HP \xB7 ${dist}px` : ""}`
               })
             );
           }
@@ -11705,7 +11768,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       onChat: (text2) => multibox.broadcastChat(text2)
     });
     combat = new CombatEngine({ state, getSettings, protocol, notify });
-    const overlay = new ThalorOverlay(state, getSettings);
+    const overlay = new ThalorOverlay(state, getSettings, () => multibox.getBots());
     const runUpdateCheck = () => checkForUpdates(VERSION);
     ui = new ThalorUI({
       api,
