@@ -149,6 +149,8 @@ export class CombatEngine {
       this.weapons.reset();
       this.hats.reset();
       this.aimbot.reset();
+      this.defense.reset();
+      this.finishers.reset();
       this.actionLock.reset();
       return;
     }

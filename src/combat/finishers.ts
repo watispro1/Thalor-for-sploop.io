@@ -17,6 +17,7 @@ export interface FinishersServices {
 export class FinishersModule {
   private readonly deps: Pick<CombatDeps, "state" | "protocol">;
   private readonly services: FinishersServices;
+  private readonly cooldownTimers = new Map<"hit" | "shot", ReturnType<typeof setTimeout>>();
 
   constructor(deps: Pick<CombatDeps, "state" | "protocol">, services: FinishersServices) {
     this.deps = deps;
@@ -62,9 +63,7 @@ export class FinishersModule {
 
       protocol.restoreWeapon(true);
       protocol.resumeHeldAttack();
-      setTimeout(() => {
-        state.flags.shotSyncCooldown = false;
-      }, 1400);
+      this.clearCooldown("shot", 1400);
       return true;
     }
 
@@ -87,9 +86,7 @@ export class FinishersModule {
       protocol.hit(nearAngle);
       weapons?.recordLocalSwing(ItemType.PRIMARY, now);
       protocol.resumeHeldAttack();
-      setTimeout(() => {
-        state.flags.hitSyncCooldown = false;
-      }, 750);
+      this.clearCooldown("hit", 750);
       return true;
     }
 
@@ -111,12 +108,27 @@ export class FinishersModule {
       weapons?.recordLocalSwing(ItemType.SECONDARY, now);
       protocol.restoreWeapon(true);
       protocol.resumeHeldAttack();
-      setTimeout(() => {
-        state.flags.shotSyncCooldown = false;
-      }, 1400);
+      this.clearCooldown("shot", 1400);
       return true;
     }
 
     return false;
+  }
+
+  private clearCooldown(kind: "hit" | "shot", delay: number): void {
+    const existing = this.cooldownTimers.get(kind);
+    if (existing) clearTimeout(existing);
+    this.cooldownTimers.set(kind, setTimeout(() => {
+      if (kind === "hit") this.deps.state.flags.hitSyncCooldown = false;
+      else this.deps.state.flags.shotSyncCooldown = false;
+      this.cooldownTimers.delete(kind);
+    }, delay));
+  }
+
+  reset(): void {
+    for (const timer of this.cooldownTimers.values()) clearTimeout(timer);
+    this.cooldownTimers.clear();
+    this.deps.state.flags.hitSyncCooldown = false;
+    this.deps.state.flags.shotSyncCooldown = false;
   }
 }

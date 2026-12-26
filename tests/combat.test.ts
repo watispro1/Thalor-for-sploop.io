@@ -126,6 +126,12 @@ describe("combat foundation modules", () => {
     expect(tick.nearDist).toBe(Infinity);
     expect(tick.hp).toBe(80);
 
+    state.nearestEnemy = {
+      id: 9, sid: 9, type: RawEntityType.PLAYER, x: 120, y: 200,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 0, alive: false,
+    };
+    expect(buildCombatTick(state, cloneSettings(DEFAULT_SETTINGS), 1000).enemy).toBeNull();
+
     const dmg = new DamageTracker(state);
     state.flags.lastDamageAt = 1000;
     expect(dmg.isUnderHitSpam(1100)).toBe(false);
@@ -324,6 +330,13 @@ describe("defense, finishers, placer, and autoReplacer modules", () => {
     expect(defense.tick(buildCombatTick(state, settings))).toBe(true);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.PLATFORM)).toBe(true);
 
+    // A nearby projectile travelling away should not waste a defensive platform.
+    sent.length = 0;
+    state.flags.antiFireballCooldown = false;
+    state.entities.get(600)!.vx = 20;
+    expect(defense.tick(buildCombatTick(state, settings))).toBe(false);
+    expect(sent).toHaveLength(0);
+
     sent.length = 0;
     state.entities.delete(600);
     settings.combat.antiBoost = true;
@@ -333,6 +346,24 @@ describe("defense, finishers, placer, and autoReplacer modules", () => {
     };
     expect(defense.tick(buildCombatTick(state, settings))).toBe(true);
     expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+  });
+
+  it("clears defensive and finisher cooldowns immediately on reset", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol } = makeTestHarness();
+    const defense = new DefenseModule({ state, protocol }, new ActionLock());
+    settings.combat.antiFireball = true;
+    state.entities.set(600, {
+      id: 600, sid: 99, type: RawEntityType.FIREBALL, x: 1120, y: 5000,
+      vx: -20, vy: 0, dir: Math.PI, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    defense.tick(buildCombatTick(state, settings));
+    expect(state.flags.antiFireballCooldown).toBe(true);
+    defense.reset();
+    expect(state.flags.antiFireballCooldown).toBe(false);
+    vi.runAllTimers();
+    expect(state.flags.antiFireballCooldown).toBe(false);
+    vi.useRealTimers();
   });
 
   it("executes Naginata Sync and Double Musket Sync respecting bullspam and held LMB", () => {

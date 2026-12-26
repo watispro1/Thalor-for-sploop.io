@@ -3,7 +3,7 @@ import { defineConfig } from "tsup";
 const USERSCRIPT_BANNER = `// ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.2.0
+// @version      3.3.0
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*

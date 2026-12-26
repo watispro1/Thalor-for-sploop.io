@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.2.0
+// @version      3.3.0
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4240,7 +4240,8 @@
     }
   };
   function buildCombatTick(state, settings, now = performance.now()) {
-    const enemy = state.nearestEnemy;
+    const candidate = state.nearestEnemy;
+    const enemy = candidate && candidate.alive !== false && candidate.health > 0 && Number.isFinite(candidate.x) && Number.isFinite(candidate.y) ? candidate : null;
     const origin = new Vec2(state.player.x, state.player.y);
     const nearDist = enemy ? origin.distanceTo(enemy) : Infinity;
     const nearAngle = enemy ? origin.angleTo(enemy) : state.mouse.angle;
@@ -4307,9 +4308,18 @@
   };
 
   // src/constants.ts
-  var VERSION = "3.2.0";
+  var VERSION = "3.3.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
+    {
+      version: "3.3.0",
+      date: "2026-12-25",
+      changes: [
+        "Combat ticks now reject dead, despawned, and malformed targets before aim, finisher, or placement automation can use them",
+        "Anti-Fireball now ignores projectiles travelling away from you, reducing wasted defensive platform placements",
+        "Combat death/reset clears outstanding defense and finisher cooldowns immediately instead of letting delayed callbacks leak into the next life"
+      ]
+    },
     {
       version: "3.2.0",
       date: "2026-12-25",
@@ -5623,6 +5633,8 @@
   var DefenseModule = class {
     deps;
     actionLock;
+    fireballCooldownTimer = null;
+    boostCooldownTimer = null;
     constructor(deps, actionLock) {
       this.deps = deps;
       this.actionLock = actionLock;
@@ -5633,13 +5645,13 @@
       const { settings, origin, enemy, nearDist } = tick;
       if (settings.combat.antiFireball && !state.flags.antiFireballCooldown) {
         for (const ent of state.entities.values()) {
-          if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
+          if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent)) {
             const angle = findFreePlacementAngle(state, origin, origin.angleTo(ent), 0.8);
             if (angle === null) break;
             state.flags.antiFireballCooldown = true;
             this.actionLock.lock(120);
             protocol.place(ItemSlot.PLATFORM, angle);
-            setTimeout(() => {
+            this.fireballCooldownTimer = setTimeout(() => {
               state.flags.antiFireballCooldown = false;
             }, 420);
             return true;
@@ -5659,7 +5671,7 @@
             state.flags.antiBoostCooldown = true;
             this.actionLock.lock(130);
             protocol.place(ItemSlot.TRAP, freeAngle);
-            setTimeout(() => {
+            this.boostCooldownTimer = setTimeout(() => {
               state.flags.antiBoostCooldown = false;
             }, 520);
             return true;
@@ -5668,12 +5680,31 @@
       }
       return false;
     }
+    /** Only spend a platform on a nearby projectile that is actually closing on us. */
+    isIncomingFireball(origin, ent) {
+      const dx = origin.x - ent.x;
+      const dy = origin.y - ent.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= 170) return false;
+      const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
+      if (speed < 0.5) return distance < 105;
+      return ((ent.vx || 0) * dx + (ent.vy || 0) * dy) / distance > 1;
+    }
+    reset() {
+      if (this.fireballCooldownTimer) clearTimeout(this.fireballCooldownTimer);
+      if (this.boostCooldownTimer) clearTimeout(this.boostCooldownTimer);
+      this.fireballCooldownTimer = null;
+      this.boostCooldownTimer = null;
+      this.deps.state.flags.antiFireballCooldown = false;
+      this.deps.state.flags.antiBoostCooldown = false;
+    }
   };
 
   // src/combat/finishers.ts
   var FinishersModule = class {
     deps;
     services;
+    cooldownTimers = /* @__PURE__ */ new Map();
     constructor(deps, services) {
       this.deps = deps;
       this.services = services;
@@ -5701,9 +5732,7 @@
         weapons?.recordLocalSwing(ItemSlot.SECONDARY, now);
         protocol.restoreWeapon(true);
         protocol.resumeHeldAttack();
-        setTimeout(() => {
-          state.flags.shotSyncCooldown = false;
-        }, 1400);
+        this.clearCooldown("shot", 1400);
         return true;
       }
       if (settings.combat.naginataSync && enemy && hp >= 55 && enemy.health <= 65 && nearDist <= 165 && !state.flags.hitSyncCooldown && primaryReady) {
@@ -5717,9 +5746,7 @@
         protocol.hit(nearAngle);
         weapons?.recordLocalSwing(ItemSlot.PRIMARY, now);
         protocol.resumeHeldAttack();
-        setTimeout(() => {
-          state.flags.hitSyncCooldown = false;
-        }, 750);
+        this.clearCooldown("hit", 750);
         return true;
       }
       if (settings.combat.musketSync && hasSecondaryWeapon(state) && enemy && hp >= 55 && enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) && nearDist <= 950 && !state.flags.shotSyncCooldown && secondaryReady) {
@@ -5731,12 +5758,25 @@
         weapons?.recordLocalSwing(ItemSlot.SECONDARY, now);
         protocol.restoreWeapon(true);
         protocol.resumeHeldAttack();
-        setTimeout(() => {
-          state.flags.shotSyncCooldown = false;
-        }, 1400);
+        this.clearCooldown("shot", 1400);
         return true;
       }
       return false;
+    }
+    clearCooldown(kind, delay) {
+      const existing = this.cooldownTimers.get(kind);
+      if (existing) clearTimeout(existing);
+      this.cooldownTimers.set(kind, setTimeout(() => {
+        if (kind === "hit") this.deps.state.flags.hitSyncCooldown = false;
+        else this.deps.state.flags.shotSyncCooldown = false;
+        this.cooldownTimers.delete(kind);
+      }, delay));
+    }
+    reset() {
+      for (const timer of this.cooldownTimers.values()) clearTimeout(timer);
+      this.cooldownTimers.clear();
+      this.deps.state.flags.hitSyncCooldown = false;
+      this.deps.state.flags.shotSyncCooldown = false;
     }
   };
 
@@ -6721,6 +6761,8 @@
         this.weapons.reset();
         this.hats.reset();
         this.aimbot.reset();
+        this.defense.reset();
+        this.finishers.reset();
         this.actionLock.reset();
         return;
       }

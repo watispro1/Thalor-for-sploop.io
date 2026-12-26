@@ -8,6 +8,8 @@ import type { CombatDeps, CombatTick } from "./types.js";
 export class DefenseModule {
   private readonly deps: Pick<CombatDeps, "state" | "protocol">;
   private readonly actionLock: ActionLock;
+  private fireballCooldownTimer: ReturnType<typeof setTimeout> | null = null;
+  private boostCooldownTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(deps: Pick<CombatDeps, "state" | "protocol">, actionLock: ActionLock) {
     this.deps = deps;
@@ -21,13 +23,13 @@ export class DefenseModule {
 
     if (settings.combat.antiFireball && !state.flags.antiFireballCooldown) {
       for (const ent of state.entities.values()) {
-        if (ent.type === RawEntityType.FIREBALL && origin.distanceTo(ent) < 170) {
+        if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent)) {
           const angle = findFreePlacementAngle(state, origin, origin.angleTo(ent), 0.8);
           if (angle === null) break;
           state.flags.antiFireballCooldown = true;
           this.actionLock.lock(120);
           protocol.place(ItemType.PLATFORM, angle);
-          setTimeout(() => {
+          this.fireballCooldownTimer = setTimeout(() => {
             state.flags.antiFireballCooldown = false;
           }, 420);
           return true;
@@ -54,7 +56,7 @@ export class DefenseModule {
           state.flags.antiBoostCooldown = true;
           this.actionLock.lock(130);
           protocol.place(ItemType.TRAP, freeAngle);
-          setTimeout(() => {
+          this.boostCooldownTimer = setTimeout(() => {
             state.flags.antiBoostCooldown = false;
           }, 520);
           return true;
@@ -63,5 +65,25 @@ export class DefenseModule {
     }
 
     return false;
+  }
+
+  /** Only spend a platform on a nearby projectile that is actually closing on us. */
+  private isIncomingFireball(origin: CombatTick["origin"], ent: { x: number; y: number; vx: number; vy: number }): boolean {
+    const dx = origin.x - ent.x;
+    const dy = origin.y - ent.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance >= 170) return false;
+    const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
+    if (speed < 0.5) return distance < 105;
+    return ((ent.vx || 0) * dx + (ent.vy || 0) * dy) / distance > 1;
+  }
+
+  reset(): void {
+    if (this.fireballCooldownTimer) clearTimeout(this.fireballCooldownTimer);
+    if (this.boostCooldownTimer) clearTimeout(this.boostCooldownTimer);
+    this.fireballCooldownTimer = null;
+    this.boostCooldownTimer = null;
+    this.deps.state.flags.antiFireballCooldown = false;
+    this.deps.state.flags.antiBoostCooldown = false;
   }
 }

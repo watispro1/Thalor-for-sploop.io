@@ -8,7 +8,7 @@ export {
   UPGRADE_PATHS,
 } from "sploop.io-api";
 
-export const VERSION = "3.2.0";
+export const VERSION = "3.3.0";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 
 export interface ChangelogEntry {
@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "3.3.0",
+    date: "2026-12-25",
+    changes: [
+      "Combat ticks now reject dead, despawned, and malformed targets before aim, finisher, or placement automation can use them",
+      "Anti-Fireball now ignores projectiles travelling away from you, reducing wasted defensive platform placements",
+      "Combat death/reset clears outstanding defense and finisher cooldowns immediately instead of letting delayed callbacks leak into the next life",
+    ],
+  },
   {
     version: "3.2.0",
     date: "2026-12-25",
