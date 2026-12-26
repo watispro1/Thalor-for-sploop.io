@@ -1743,4 +1743,113 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 77, "gf"]));
     expect(state.chatLog[0]?.senderName).toBe("RivalPro");
   });
+
+  it("v3.4.0: spawns windowless in-tab multibox bot, follows master, auto-heals, mirrors actions, and guards against spike push", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    settings.multibox.followMaster = true;
+    settings.multibox.followDistance = 100;
+    settings.multibox.syncHats = true;
+    settings.multibox.syncAttack = true;
+    state.player.alive = true;
+    state.player.id = 42;
+    state.player.sid = 7;
+    state.player.name = "Master";
+    state.player.x = 1400;
+    state.player.y = 5000;
+
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+    vi.spyOn(adapter, "getGameServerUrl").mockReturnValue("wss://sfra2bis.sploop.io/ws");
+    const regSpy = vi.spyOn(adapter, "registerAuxSocket");
+
+    const mb = new MultiboxManager({
+      state, getSettings: () => settings, protocol: adapter, notify: () => {},
+    });
+
+    // Fake WebSocket for windowless in-tab bot
+    const botSent: unknown[] = [];
+    const listeners = new Map<string, Array<(ev: unknown) => void>>();
+    let fakeReady = 1;
+    const fakeWs = {
+      get readyState() { return fakeReady; },
+      binaryType: "arraybuffer",
+      send: (d: unknown) => { botSent.push(d); },
+      close: () => { fakeReady = 3; },
+      addEventListener: (ev: string, fn: (e: unknown) => void) => {
+        const list = listeners.get(ev) || [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+    } as unknown as WebSocket;
+
+    const info = mb.spawnBot("BotOne", () => fakeWs);
+    expect(info?.name).toBe("BotOne");
+    expect(regSpy).toHaveBeenCalledWith(fakeWs);
+    expect(mb.getBots().length).toBe(1);
+
+    // Trigger open -> sends LOGIN spawn JSON
+    listeners.get("open")?.forEach((fn) => fn({}));
+    expect(botSent.some((m) => typeof m === "string" && m.includes("BotOne"))).toBe(true);
+
+    // Server confirms bot SPAWN (id=101)
+    listeners.get("message")?.forEach((fn) => fn({ data: JSON.stringify([ServerPacket.SPAWN, 101, "BotOne"]) }));
+    expect(mb.getBots()[0]?.status).toBe("alive");
+
+    // Server MOVE_UPDATE with bot at x=1000, HP=50 -> triggers self auto-heal (FOOD)
+    botSent.length = 0;
+    const botUpdate = buildMoveUpdatePacket([
+      { type: RawEntityType.PLAYER, sid: 11, id: 101, x: 1000, y: 5000, hpByte: 128 },
+    ]);
+    listeners.get("message")?.forEach((fn) => fn({ data: botUpdate }));
+    expect(botSent.some((m) => m instanceof Uint8Array && m[0] === ClientPacket.SELECT_ITEM && m[1] === ItemType.FOOD)).toBe(true);
+
+    // tickSlaveFollow moves bot toward master (1400, 5000)
+    botSent.length = 0;
+    mb.tickSlaveFollow();
+    expect(botSent.some((m) => m instanceof Uint8Array && m[0] === ClientPacket.MOVE_ANGLE)).toBe(true);
+
+    // Hat broadcast mirrors to in-tab bot
+    botSent.length = 0;
+    mb.broadcastHat(Hats.BERSERKER);
+    expect(botSent.some((m) => m instanceof Uint8Array && m[0] === ClientPacket.HAT && m[1] === Hats.BERSERKER)).toBe(true);
+
+    // Despawn closes socket and clears bot list
+    mb.despawnAllBots();
+    expect(mb.getBots().length).toBe(0);
+    expect(fakeWs.readyState).toBe(3);
+
+    // DefenseModule Anti-Spike Push drops a defensive trap when an enemy spike is <= 115px away
+    const mainSent: Uint8Array[] = [];
+    vi.spyOn(api.socket, "isConnected").mockReturnValue(true);
+    vi.spyOn(api.socket, "sendRaw").mockImplementation((d) => {
+      if (d instanceof Uint8Array) mainSent.push(d);
+      return true;
+    });
+    const combatSettings = cloneSettings(DEFAULT_SETTINGS);
+    applyPreset(combatSettings, "rage");
+    combatSettings.combat.autoHeal = false;
+    combatSettings.combat.antiSync = false;
+    combatSettings.combat.autoPlacer = false;
+    combatSettings.combat.autoTurret = false;
+    combatSettings.combat.naginataSync = false;
+    combatSettings.combat.musketSync = false;
+    combatSettings.combat.antiBoost = true;
+    combatSettings.misc.autoChat = false;
+    const combat = new CombatEngine({ state, getSettings: () => combatSettings, protocol: adapter, notify: () => {} });
+    state.player.x = 1000;
+    state.player.y = 5000;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1180, y: 5000, vx: 0, vy: 0, dir: Math.PI,
+      weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    state.entities.set(2200, {
+      id: 2200, sid: 99, type: RawEntityType.SPIKE, x: 930, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    combat.tick();
+    expect(mainSent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.TRAP)).toBe(true);
+  });
 });

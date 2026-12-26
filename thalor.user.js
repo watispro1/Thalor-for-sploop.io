@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.3.1
+// @version      3.4.0
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4308,7 +4308,7 @@
   };
 
   // src/constants.ts
-  var VERSION = "3.3.1";
+  var VERSION = "3.4.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
     {
@@ -4763,6 +4763,7 @@
     gameWs = null;
     nativeSend = null;
     attachedSockets = /* @__PURE__ */ new WeakSet();
+    auxSockets = /* @__PURE__ */ new WeakSet();
     wsHooked = false;
     constructor(opts) {
       this.api = opts.api;
@@ -4808,6 +4809,17 @@
       if (this.gameWs && this.gameWs.readyState === 1) return true;
       return this.api.socket.isConnected();
     }
+    /** Returns the active Sploop.io game WebSocket URL, if connected. */
+    getGameServerUrl() {
+      if (this.gameWs && this.gameWs.url && isSploopGameSocketUrl(this.gameWs.url)) {
+        return this.gameWs.url;
+      }
+      return null;
+    }
+    /** Marks an auxiliary WebSocket (e.g. headless multibox bot) so hookPrototypeSend never hijacks gameWs. */
+    registerAuxSocket(ws) {
+      this.auxSockets.add(ws);
+    }
     hookPrototypeSend() {
       if (this.wsHooked || typeof WebSocket === "undefined") return;
       this.wsHooked = true;
@@ -4815,6 +4827,9 @@
       const origSend = WebSocket.prototype.send;
       this.nativeSend = origSend;
       WebSocket.prototype.send = function(data) {
+        if (adapter.auxSockets.has(this)) {
+          return origSend.call(this, data);
+        }
         if (this.readyState === 1) {
           const isSploopUrl = isSploopGameSocketUrl(this.url);
           if (isSploopUrl && !adapter.attachedSockets.has(this)) {
@@ -5645,6 +5660,7 @@
     actionLock;
     fireballCooldownTimer = null;
     boostCooldownTimer = null;
+    spikePushCooldownUntil = 0;
     constructor(deps, actionLock) {
       this.deps = deps;
       this.actionLock = actionLock;
@@ -5652,18 +5668,19 @@
     /** Returns true if a defensive counter acted on this tick. */
     tick(tick) {
       const { state, protocol } = this.deps;
-      const { settings, origin, enemy, nearDist } = tick;
+      const { now, settings, origin, enemy, nearDist, nearAngle } = tick;
       if (settings.combat.antiFireball && !state.flags.antiFireballCooldown) {
         for (const ent of state.entities.values()) {
           if (ent.type === RawEntityType.FIREBALL && this.isIncomingFireball(origin, ent)) {
-            const angle = findFreePlacementAngle(state, origin, origin.angleTo(ent), 0.8);
+            const fireballAngle = origin.angleTo(ent);
+            const angle = findFreePlacementAngle(state, origin, fireballAngle, 0.85);
             if (angle === null) break;
             state.flags.antiFireballCooldown = true;
-            this.actionLock.lock(120);
+            this.actionLock.lock(115);
             protocol.place(ItemSlot.PLATFORM, angle);
             this.fireballCooldownTimer = setTimeout(() => {
               state.flags.antiFireballCooldown = false;
-            }, 420);
+            }, 400);
             return true;
           }
         }
@@ -5672,21 +5689,65 @@
         const toMeX = (origin.x - enemy.x) / nearDist;
         const toMeY = (origin.y - enemy.y) / nearDist;
         const closingSpeed = (enemy.vx || 0) * toMeX + (enemy.vy || 0) * toMeY;
-        const isBoostRushing = closingSpeed >= 12 || enemy.hat === Hats.BOOST && nearDist <= 240;
-        if (isBoostRushing) {
+        const isBoostRushing = closingSpeed >= 12 || closingSpeed >= 10 && nearDist <= 260 || enemy.hat === Hats.BOOST && nearDist <= 280;
+        if (isBoostRushing && !this.hasAllyTrapToward(origin, nearAngle)) {
           const pred = predictTargetPosition(state.player, enemy, 24);
           const interceptAngle = origin.angleTo(pred);
-          const freeAngle = findFreePlacementAngle(state, origin, interceptAngle, 0.85);
-          if (freeAngle !== null) {
+          const freeTrapAngle = findFreePlacementAngle(state, origin, interceptAngle, 0.9);
+          if (freeTrapAngle !== null) {
             state.flags.antiBoostCooldown = true;
-            this.actionLock.lock(130);
-            protocol.place(ItemSlot.TRAP, freeAngle);
+            this.actionLock.lock(125);
+            protocol.place(ItemSlot.TRAP, freeTrapAngle);
             this.boostCooldownTimer = setTimeout(() => {
               state.flags.antiBoostCooldown = false;
-            }, 520);
+            }, 500);
+            return true;
+          }
+          if (nearDist <= 165) {
+            const spikeAngle = findFreePlacementAngle(state, origin, interceptAngle, 1.3);
+            if (spikeAngle !== null) {
+              state.flags.antiBoostCooldown = true;
+              this.actionLock.lock(120);
+              protocol.place(ItemSlot.SPIKE, spikeAngle);
+              this.boostCooldownTimer = setTimeout(() => {
+                state.flags.antiBoostCooldown = false;
+              }, 500);
+              return true;
+            }
+          }
+        }
+      }
+      if (settings.combat.antiBoost && enemy && nearDist <= 220 && nearDist >= 75 && now >= this.spikePushCooldownUntil && !this.hasAllyTrapToward(origin, nearAngle)) {
+        let dangerSpike = false;
+        for (const ent of state.entities.values()) {
+          if (ent.type !== RawEntityType.SPIKE && ent.type !== RawEntityType.HARD_SPIKE && ent.type !== RawEntityType.WOOD_SPIKE) continue;
+          if (isAlly(state, ent)) continue;
+          if (origin.distanceTo(ent) <= 115) {
+            dangerSpike = true;
+            break;
+          }
+        }
+        if (dangerSpike) {
+          const coverAngle = findFreePlacementAngle(state, origin, nearAngle, 0.85);
+          if (coverAngle !== null) {
+            this.spikePushCooldownUntil = now + 550;
+            this.actionLock.lock(115);
+            protocol.place(ItemSlot.TRAP, coverAngle);
             return true;
           }
         }
+      }
+      return false;
+    }
+    hasAllyTrapToward(origin, targetAngle) {
+      const { state } = this.deps;
+      for (const ent of state.entities.values()) {
+        if (ent.type !== RawEntityType.TRAP || !isAlly(state, ent)) continue;
+        if (origin.distanceTo(ent) > 145) continue;
+        const diff = Math.abs(
+          Math.atan2(Math.sin(origin.angleTo(ent) - targetAngle), Math.cos(origin.angleTo(ent) - targetAngle))
+        );
+        if (diff < 0.65) return true;
       }
       return false;
     }
@@ -5695,8 +5756,9 @@
       const dx = origin.x - ent.x;
       const dy = origin.y - ent.y;
       const distance = Math.hypot(dx, dy);
-      if (distance >= 170) return false;
       const speed = Math.hypot(ent.vx || 0, ent.vy || 0);
+      const maxRange = speed > 5 ? 195 : 170;
+      if (distance >= maxRange) return false;
       if (speed < 0.5) return distance < 105;
       return ((ent.vx || 0) * dx + (ent.vy || 0) * dy) / distance > 1;
     }
@@ -5705,6 +5767,7 @@
       if (this.boostCooldownTimer) clearTimeout(this.boostCooldownTimer);
       this.fireballCooldownTimer = null;
       this.boostCooldownTimer = null;
+      this.spikePushCooldownUntil = 0;
       this.deps.state.flags.antiFireballCooldown = false;
       this.deps.state.flags.antiBoostCooldown = false;
     }
@@ -6852,6 +6915,9 @@
     channelName = "";
     heartbeatTimer = null;
     peers = /* @__PURE__ */ new Map();
+    bots = /* @__PURE__ */ new Map();
+    encoder = new TextEncoder();
+    botCounter = 0;
     state;
     getSettings;
     protocol;
@@ -6902,6 +6968,144 @@
       }
       this.channelName = "";
       this.peers.clear();
+      this.despawnAllBots();
+    }
+    /** Spawns a headless in-tab bot on the same Sploop.io server without opening a second window. */
+    spawnBot(customName, wsFactory) {
+      const url = this.protocol.getGameServerUrl();
+      if (!url) {
+        this.notify("warning", "Multibox Bot", "Join a Sploop.io game server first before spawning a bot.", 2600);
+        return null;
+      }
+      if (this.bots.size >= 3) {
+        this.notify("warning", "Multibox Bot", "Max 3 in-tab bots active at once.", 2400);
+        return null;
+      }
+      const id = `bot_${++this.botCounter}`;
+      const name = (customName || `${this.state.player.name || "Thalor"}_${this.botCounter}`).slice(0, 15);
+      let ws;
+      try {
+        ws = wsFactory ? wsFactory(url) : new WebSocket(url);
+        ws.binaryType = "arraybuffer";
+        this.protocol.registerAuxSocket(ws);
+      } catch {
+        this.notify("error", "Multibox Bot", "Failed to open bot WebSocket connection.", 2600);
+        return null;
+      }
+      const bot = {
+        id,
+        name,
+        status: "connecting",
+        entityId: 0,
+        x: this.state.player.x,
+        y: this.state.player.y,
+        health: 100,
+        ws,
+        lastHealAt: 0
+      };
+      this.bots.set(id, bot);
+      const sendSpawn = () => {
+        if (ws.readyState !== 1) return;
+        try {
+          ws.send(JSON.stringify([ClientPacket.LOGIN, bot.name, 0, 0, 0]));
+        } catch {
+        }
+      };
+      ws.addEventListener("open", () => {
+        sendSpawn();
+        this.notify("info", "Multibox Bot", `${bot.name} connected \u2014 spawning in-tab.`, 2200);
+      });
+      ws.addEventListener("message", (ev) => {
+        this.handleBotMessage(bot, ev.data);
+      });
+      ws.addEventListener("close", (ev) => {
+        bot.status = "closed";
+        bot.closeReason = ev.reason || (ev.code ? `code ${ev.code}` : "disconnected");
+        this.bots.delete(id);
+      });
+      return this.toBotInfo(bot);
+    }
+    despawnBot(botId) {
+      const bot = this.bots.get(botId);
+      if (!bot) return;
+      this.bots.delete(botId);
+      try {
+        if (bot.ws.readyState === 0 || bot.ws.readyState === 1) bot.ws.close();
+      } catch {
+      }
+    }
+    despawnAllBots() {
+      for (const id of Array.from(this.bots.keys())) {
+        this.despawnBot(id);
+      }
+    }
+    getBots() {
+      return Array.from(this.bots.values(), (b) => this.toBotInfo(b));
+    }
+    toBotInfo(b) {
+      return {
+        id: b.id,
+        name: b.name,
+        status: b.status,
+        entityId: b.entityId,
+        x: b.x,
+        y: b.y,
+        health: b.health,
+        closeReason: b.closeReason
+      };
+    }
+    sendBotBytes(bot, bytes) {
+      if (bot.ws.readyState !== 1) return;
+      try {
+        bot.ws.send(new Uint8Array(bytes));
+      } catch {
+      }
+    }
+    handleBotMessage(bot, raw) {
+      if (typeof raw === "string") {
+        try {
+          const arr = JSON.parse(raw);
+          if (!Array.isArray(arr) || typeof arr[0] !== "number") return;
+          if (arr[0] === ServerPacket.SPAWN) {
+            bot.entityId = Number(arr[1]) || 0;
+            bot.status = "alive";
+            bot.health = 100;
+          } else if (arr[0] === ServerPacket.DIED) {
+            bot.status = "dead";
+            bot.health = 0;
+          }
+        } catch {
+        }
+        return;
+      }
+      const bytes = raw instanceof Uint8Array ? raw : raw instanceof ArrayBuffer ? new Uint8Array(raw) : null;
+      if (!bytes || bytes.length < 1) return;
+      const op = bytes[0];
+      if (op === ServerPacket.DIED) {
+        bot.status = "dead";
+        bot.health = 0;
+        return;
+      }
+      if (op === ServerPacket.MOVE_UPDATE && bot.entityId > 0) {
+        for (let i = 1; i + 18 < bytes.length; i += 19) {
+          const id = bytes[i + 2] | bytes[i + 3] << 8;
+          if (id !== bot.entityId) continue;
+          bot.x = bytes[i + 4] | bytes[i + 5] << 8;
+          bot.y = bytes[i + 6] | bytes[i + 7] << 8;
+          bot.health = bytes[i + 13] / 255 * 100;
+          bot.status = "alive";
+          const now = performance.now();
+          if (bot.health <= 75 && now - bot.lastHealAt >= 150) {
+            bot.lastHealAt = now;
+            const [lo, hi] = encodeAngle16(this.state.mouse.angle);
+            this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemSlot.FOOD]);
+            this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+            this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+            this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemSlot.PRIMARY]);
+          }
+          break;
+        }
+      }
     }
     post(msg) {
       try {
@@ -6927,31 +7131,82 @@
     }
     isMasterActive() {
       const mb = this.getSettings().multibox;
-      return mb.enabled && mb.role === "master" && this.channel !== null;
+      return mb.enabled && mb.role === "master" && this.channel !== null || this.bots.size > 0;
     }
     broadcastMove(mask) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncMove) return;
-      this.post({ type: "move", senderId: this.tabId, mask });
+      const mb = this.getSettings().multibox;
+      if (mb.syncMove) {
+        if (mb.enabled && mb.role === "master" && this.channel) {
+          this.post({ type: "move", senderId: this.tabId, mask });
+        }
+        if (!mb.followMaster) {
+          for (const bot of this.bots.values()) {
+            if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.MOVE, mask & 255]);
+          }
+        }
+      }
     }
     broadcastAim(angle) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncAttack) return;
-      this.post({ type: "aim", senderId: this.tabId, angle });
+      const mb = this.getSettings().multibox;
+      if (!mb.syncAttack) return;
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "aim", senderId: this.tabId, angle });
+      }
+      const [lo, hi] = encodeAngle16(angle);
+      for (const bot of this.bots.values()) {
+        if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.ANGLE, lo, hi]);
+      }
     }
     broadcastAttack(angle, active) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncAttack) return;
-      this.post({ type: "attack", senderId: this.tabId, angle, active });
+      const mb = this.getSettings().multibox;
+      if (!mb.syncAttack) return;
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "attack", senderId: this.tabId, angle, active });
+      }
+      const [lo, hi] = encodeAngle16(angle);
+      for (const bot of this.bots.values()) {
+        if (bot.status !== "alive") continue;
+        if (active) this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+        else this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+      }
     }
     broadcastPlace(itemType, angle) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncPlace) return;
-      this.post({ type: "place", senderId: this.tabId, itemType, angle });
+      const mb = this.getSettings().multibox;
+      if (!mb.syncPlace) return;
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "place", senderId: this.tabId, itemType, angle });
+      }
+      const [lo, hi] = encodeAngle16(angle);
+      for (const bot of this.bots.values()) {
+        if (bot.status !== "alive") continue;
+        this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, itemType]);
+        this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+        this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+        this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemSlot.PRIMARY]);
+      }
     }
     broadcastHat(hatId) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncHats) return;
-      this.post({ type: "hat", senderId: this.tabId, hatId });
+      const mb = this.getSettings().multibox;
+      if (!mb.syncHats) return;
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "hat", senderId: this.tabId, hatId });
+      }
+      for (const bot of this.bots.values()) {
+        if (bot.status !== "alive") continue;
+        this.sendBotBytes(bot, [ClientPacket.HAT, hatId]);
+        this.sendBotBytes(bot, [ClientPacket.HAT, hatId]);
+      }
     }
     broadcastChat(text2) {
-      if (!this.isMasterActive() || !this.getSettings().multibox.syncChat) return;
-      this.post({ type: "chat", senderId: this.tabId, text: text2 });
+      const mb = this.getSettings().multibox;
+      if (!mb.syncChat) return;
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "chat", senderId: this.tabId, text: text2 });
+      }
+      const encoded = this.encoder.encode(String(text2).slice(0, 35));
+      for (const bot of this.bots.values()) {
+        if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.CHAT, ...encoded]);
+      }
     }
     sendTestPing() {
       this.syncChannel();
@@ -6964,6 +7219,20 @@
     }
     tickSlaveFollow() {
       const mb = this.getSettings().multibox;
+      if (this.bots.size > 0 && mb.followMaster && this.state.player.alive) {
+        for (const bot of this.bots.values()) {
+          if (bot.status !== "alive") continue;
+          const dx2 = this.state.player.x - bot.x;
+          const dy2 = this.state.player.y - bot.y;
+          const dist2 = Math.hypot(dx2, dy2);
+          if (dist2 > mb.followDistance) {
+            const [lo, hi] = encodeAngle16(Math.atan2(dy2, dx2));
+            this.sendBotBytes(bot, [ClientPacket.MOVE_ANGLE, lo, hi]);
+          } else {
+            this.sendBotBytes(bot, [ClientPacket.MOVE, 0]);
+          }
+        }
+      }
       if (!mb.enabled || mb.role !== "slave" || !mb.followMaster || !this.state.player.alive) return;
       const master = this.getMasterPeer();
       if (!master) return;
@@ -9501,10 +9770,19 @@ _(truncated)_` : rawBody;
   // src/ui/panels/multibox.ts
   function describeMultiboxStatus(input) {
     const channel = input.channel.trim() || "default";
-    if (!input.enabled) return { level: "off", title: "Off", detail: "Enable Multibox below to link this tab." };
+    const botCount = input.bots?.length ?? 0;
+    if (botCount > 0) {
+      const alive = input.bots.filter((b) => b.status === "alive").length;
+      return {
+        level: "linked",
+        title: `In-Tab Bots \xB7 ${alive}/${botCount} active`,
+        detail: `Running ${botCount} windowless bot${botCount === 1 ? "" : "s"} directly inside this tab.`
+      };
+    }
+    if (!input.enabled) return { level: "off", title: "Off", detail: "Spawn an in-tab bot or enable Multibox below to link tabs." };
     if (!input.supported) return { level: "unsupported", title: "Unavailable", detail: "This browser has no BroadcastChannel support." };
     const n = input.peers.length;
-    if (n === 0) return { level: "waiting", title: "Waiting for tabs", detail: `Listening on \u201C${channel}\u201D. Open another tab on the same channel.` };
+    if (n === 0) return { level: "waiting", title: "Waiting for tabs", detail: `Listening on \u201C${channel}\u201D. Spawn an in-tab bot or open another tab.` };
     const masters = input.peers.filter((p) => p.role === "master").length;
     if (input.role === "slave" && masters === 0) {
       return { level: "no-master", title: "No master", detail: `${n} tab${n === 1 ? "" : "s"} on \u201C${channel}\u201D, but none is set to Master.` };
@@ -9518,19 +9796,30 @@ _(truncated)_` : rawBody;
     const head = h("div", { class: "th-mb-status" }, dot, h("div", {}, title, detail));
     const tab = stat("This tab");
     tab.value.textContent = ctx.multibox.tabId;
-    const role = stat("Role");
+    const role = stat("In-tab bots");
     const peers = stat("Linked tabs");
     const peerList = h("div", { class: "th-mb-peers" });
+    const spawnBtn = button("Spawn Bot (No Window)", "primary");
+    spawnBtn.addEventListener("click", () => ctx.multibox.spawnBot());
+    const despawnBtn = button("Despawn Bots", "danger");
+    despawnBtn.addEventListener("click", () => ctx.multibox.despawnAllBots());
     const ping = button("Send test ping", "secondary");
     ping.addEventListener("click", () => ctx.multibox.sendTestPing());
     const steps = h(
       "ol",
       { class: "th-steps" },
-      h("li", { text: "Open two or more Sploop.io tabs in this browser profile and join the same server." }),
-      h("li", { text: "Use the same Channel Name in every tab." }),
-      h("li", { text: "Set one tab to Master and the others to Follower." })
+      h("li", { text: "Join a Sploop.io server and click Spawn Bot \u2014 no extra browser window required." }),
+      h("li", { text: "The bot connects in-tab, follows you, auto-heals, and mirrors your actions (based on Sync Modules below)." }),
+      h("li", { text: "Or open multiple tabs on the same Channel Name to link full tabs via BroadcastChannel." })
     );
-    const c = card("Status", head, h("div", { class: "th-stats th-stats-3" }, tab.el, role.el, peers.el), peerList, h("div", { class: "th-actions" }, ping), steps);
+    const c = card(
+      "Status",
+      head,
+      h("div", { class: "th-stats th-stats-3" }, tab.el, role.el, peers.el),
+      peerList,
+      h("div", { class: "th-actions" }, spawnBtn, despawnBtn, ping),
+      steps
+    );
     c.el.classList.add("th-card-wide");
     let lastKey = "";
     return {
@@ -9538,23 +9827,34 @@ _(truncated)_` : rawBody;
       update: () => {
         const s = ctx.getSettings().multibox;
         const list = s.enabled ? ctx.multibox.getPeers() : [];
+        const bots = ctx.multibox.getBots();
         const st = describeMultiboxStatus({
           enabled: s.enabled,
           role: s.role,
           channel: s.channel,
           peers: list,
+          bots,
           supported: typeof BroadcastChannel !== "undefined"
         });
         dot.dataset.level = st.level;
         title.textContent = st.title;
         detail.textContent = st.detail;
-        role.value.textContent = s.enabled ? s.role === "master" ? "Master" : "Follower" : "Off";
+        role.value.textContent = String(bots.length);
         peers.value.textContent = String(list.length);
+        despawnBtn.disabled = bots.length === 0;
         ping.disabled = !s.enabled;
-        const key = list.map((p) => `${p.id}:${p.role}`).join("|");
+        const key = bots.map((b) => `${b.id}:${b.status}:${Math.round(b.health)}`).join(",") + "|" + list.map((p) => `${p.id}:${p.role}`).join("|");
         if (key !== lastKey) {
           lastKey = key;
           peerList.textContent = "";
+          for (const b of bots) {
+            peerList.append(
+              h("span", {
+                class: "th-chip th-chip-active",
+                text: `${b.name} \xB7 ${b.status}${b.status === "alive" ? ` \xB7 ${Math.round(b.health)}HP` : ""}`
+              })
+            );
+          }
           for (const p of list) {
             peerList.append(h("span", { class: `th-chip th-chip-${p.role}`, text: `${p.id} \xB7 ${p.role === "master" ? "Master" : "Follower"}` }));
           }
@@ -11524,12 +11824,22 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
       notify("info", `Thalor v${VERSION} (${mode})`, `FPS: ${state.stats.fps} \u2022 Ping: ${state.stats.ping}ms \u2022 PPS: ${state.stats.pps}`, 3500);
     };
+    const runBotCmd = (raw, name) => {
+      const sub = raw?.toLowerCase() || "spawn";
+      if (sub === "stop" || sub === "despawn" || sub === "clear") {
+        multibox.despawnAllBots();
+        notify("info", "Multibox Bot", "Despawned all in-tab bots.", 2e3);
+        return;
+      }
+      multibox.spawnBot(sub === "spawn" ? name : raw);
+    };
     const runHelpCmd = () => {
-      notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 5e3);
+      notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //bot | //update | //coords | //zoom | //debug | //bug", 5e3);
     };
     api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
     api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
     api.commands.register({ name: "multibox", permission: "self", description: "Control multibox", handler: ([a]) => runMultiboxCmd(a) });
+    api.commands.register({ name: "bot", permission: "self", description: "Spawn/despawn in-tab multibox bot", handler: ([a, b]) => runBotCmd(a, b) });
     api.commands.register({ name: "update", permission: "self", description: "Check updates", handler: () => runUpdateCmd() });
     api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
     api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
@@ -11554,6 +11864,10 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
       }
       if (cmd === "multibox") {
         runMultiboxCmd(args[0]);
+        return true;
+      }
+      if (cmd === "bot") {
+        runBotCmd(args[0], args[1]);
         return true;
       }
       if (cmd === "update") {

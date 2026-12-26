@@ -219,13 +219,23 @@ function bootstrap(): void {
     const mode = settings.combat.legitMode ? "LEGIT" : "RAGE";
     notify("info", `Thalor v${VERSION} (${mode})`, `FPS: ${state.stats.fps} • Ping: ${state.stats.ping}ms • PPS: ${state.stats.pps}`, 3500);
   };
+  const runBotCmd = (raw?: string, name?: string) => {
+    const sub = raw?.toLowerCase() || "spawn";
+    if (sub === "stop" || sub === "despawn" || sub === "clear") {
+      multibox.despawnAllBots();
+      notify("info", "Multibox Bot", "Despawned all in-tab bots.", 2000);
+      return;
+    }
+    multibox.spawnBot(sub === "spawn" ? name : raw);
+  };
   const runHelpCmd = () => {
-    notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //update | //coords | //zoom | //debug | //bug", 5000);
+    notify("info", "Thalor Commands", "//preset | //profile | //status | //theme | //multibox | //bot | //update | //coords | //zoom | //debug | //bug", 5000);
   };
 
   api.commands.register({ name: "preset", permission: "self", description: "Switch preset", handler: ([a]) => runPresetCmd(a) });
   api.commands.register({ name: "theme", permission: "self", description: "Switch theme", handler: ([a]) => runThemeCmd(a) });
   api.commands.register({ name: "multibox", permission: "self", description: "Control multibox", handler: ([a]) => runMultiboxCmd(a) });
+  api.commands.register({ name: "bot", permission: "self", description: "Spawn/despawn in-tab multibox bot", handler: ([a, b]) => runBotCmd(a, b) });
   api.commands.register({ name: "update", permission: "self", description: "Check updates", handler: () => runUpdateCmd() });
   api.commands.register({ name: "coords", permission: "self", description: "Show coords & biome", handler: () => runCoordsCmd() });
   api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
@@ -244,6 +254,7 @@ function bootstrap(): void {
     if (cmd === "preset") { runPresetCmd(args[0]); return true; }
     if (cmd === "theme") { runThemeCmd(args[0]); return true; }
     if (cmd === "multibox") { runMultiboxCmd(args[0]); return true; }
+    if (cmd === "bot") { runBotCmd(args[0], args[1]); return true; }
     if (cmd === "update") { runUpdateCmd(); return true; }
     if (cmd === "coords") { runCoordsCmd(); return true; }
     if (cmd === "zoom") { runZoomCmd(args[0]); return true; }

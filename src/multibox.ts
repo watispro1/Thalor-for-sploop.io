@@ -1,7 +1,26 @@
-import type { SploopProtocolAdapter, ThalorState } from "./protocol.js";
+import { ClientPacket, ItemType, ServerPacket } from "./constants.js";
+import { encodeAngle16, type SploopProtocolAdapter, type ThalorState } from "./protocol.js";
 import type { ThalorSettings } from "./settings/index.js";
 
 export type MultiboxRole = "master" | "slave";
+
+export type HeadlessBotStatus = "connecting" | "alive" | "dead" | "closed";
+
+export interface HeadlessBotInfo {
+  id: string;
+  name: string;
+  status: HeadlessBotStatus;
+  entityId: number;
+  x: number;
+  y: number;
+  health: number;
+  closeReason?: string;
+}
+
+interface InternalHeadlessBot extends HeadlessBotInfo {
+  ws: WebSocket;
+  lastHealAt: number;
+}
 
 export type MultiboxMessage =
   | { type: "heartbeat"; senderId: string; role: MultiboxRole; x: number; y: number; ts: number }
@@ -55,6 +74,9 @@ export class MultiboxManager {
   private channelName = "";
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private readonly peers = new Map<string, MultiboxPeer>();
+  private readonly bots = new Map<string, InternalHeadlessBot>();
+  private readonly encoder = new TextEncoder();
+  private botCounter = 0;
   private readonly state: ThalorState;
   private readonly getSettings: () => ThalorSettings;
   private readonly protocol: SploopProtocolAdapter;
@@ -116,6 +138,172 @@ export class MultiboxManager {
     }
     this.channelName = "";
     this.peers.clear();
+    this.despawnAllBots();
+  }
+
+  /** Spawns a headless in-tab bot on the same Sploop.io server without opening a second window. */
+  spawnBot(
+    customName?: string,
+    wsFactory?: (url: string) => WebSocket,
+  ): HeadlessBotInfo | null {
+    const url = this.protocol.getGameServerUrl();
+    if (!url) {
+      this.notify("warning", "Multibox Bot", "Join a Sploop.io game server first before spawning a bot.", 2600);
+      return null;
+    }
+    if (this.bots.size >= 3) {
+      this.notify("warning", "Multibox Bot", "Max 3 in-tab bots active at once.", 2400);
+      return null;
+    }
+    const id = `bot_${++this.botCounter}`;
+    const name = (customName || `${this.state.player.name || "Thalor"}_${this.botCounter}`).slice(0, 15);
+    let ws: WebSocket;
+    try {
+      ws = wsFactory ? wsFactory(url) : new WebSocket(url);
+      ws.binaryType = "arraybuffer";
+      this.protocol.registerAuxSocket(ws);
+    } catch {
+      this.notify("error", "Multibox Bot", "Failed to open bot WebSocket connection.", 2600);
+      return null;
+    }
+
+    const bot: InternalHeadlessBot = {
+      id,
+      name,
+      status: "connecting",
+      entityId: 0,
+      x: this.state.player.x,
+      y: this.state.player.y,
+      health: 100,
+      ws,
+      lastHealAt: 0,
+    };
+    this.bots.set(id, bot);
+
+    const sendSpawn = () => {
+      if (ws.readyState !== 1) return;
+      try {
+        ws.send(JSON.stringify([ClientPacket.LOGIN, bot.name, 0, 0, 0]));
+      } catch {
+        // Ignore send errors on closing socket
+      }
+    };
+
+    ws.addEventListener("open", () => {
+      sendSpawn();
+      this.notify("info", "Multibox Bot", `${bot.name} connected — spawning in-tab.`, 2200);
+    });
+
+    ws.addEventListener("message", (ev: MessageEvent) => {
+      this.handleBotMessage(bot, ev.data);
+    });
+
+    ws.addEventListener("close", (ev: CloseEvent) => {
+      bot.status = "closed";
+      bot.closeReason = ev.reason || (ev.code ? `code ${ev.code}` : "disconnected");
+      this.bots.delete(id);
+    });
+
+    return this.toBotInfo(bot);
+  }
+
+  despawnBot(botId: string): void {
+    const bot = this.bots.get(botId);
+    if (!bot) return;
+    this.bots.delete(botId);
+    try {
+      if (bot.ws.readyState === 0 || bot.ws.readyState === 1) bot.ws.close();
+    } catch {
+      // Ignore close errors
+    }
+  }
+
+  despawnAllBots(): void {
+    for (const id of Array.from(this.bots.keys())) {
+      this.despawnBot(id);
+    }
+  }
+
+  getBots(): HeadlessBotInfo[] {
+    return Array.from(this.bots.values(), (b) => this.toBotInfo(b));
+  }
+
+  private toBotInfo(b: InternalHeadlessBot): HeadlessBotInfo {
+    return {
+      id: b.id,
+      name: b.name,
+      status: b.status,
+      entityId: b.entityId,
+      x: b.x,
+      y: b.y,
+      health: b.health,
+      closeReason: b.closeReason,
+    };
+  }
+
+  private sendBotBytes(bot: InternalHeadlessBot, bytes: number[]): void {
+    if (bot.ws.readyState !== 1) return;
+    try {
+      bot.ws.send(new Uint8Array(bytes));
+    } catch {
+      // Ignore closed socket errors
+    }
+  }
+
+  private handleBotMessage(bot: InternalHeadlessBot, raw: unknown): void {
+    if (typeof raw === "string") {
+      try {
+        const arr = JSON.parse(raw);
+        if (!Array.isArray(arr) || typeof arr[0] !== "number") return;
+        if (arr[0] === ServerPacket.SPAWN) {
+          bot.entityId = Number(arr[1]) || 0;
+          bot.status = "alive";
+          bot.health = 100;
+        } else if (arr[0] === ServerPacket.DIED) {
+          bot.status = "dead";
+          bot.health = 0;
+        }
+      } catch {
+        // Ignore non-JSON strings
+      }
+      return;
+    }
+
+    const bytes =
+      raw instanceof Uint8Array
+        ? raw
+        : raw instanceof ArrayBuffer
+          ? new Uint8Array(raw)
+          : null;
+    if (!bytes || bytes.length < 1) return;
+
+    const op = bytes[0]!;
+    if (op === ServerPacket.DIED) {
+      bot.status = "dead";
+      bot.health = 0;
+      return;
+    }
+    if (op === ServerPacket.MOVE_UPDATE && bot.entityId > 0) {
+      for (let i = 1; i + 18 < bytes.length; i += 19) {
+        const id = bytes[i + 2]! | (bytes[i + 3]! << 8);
+        if (id !== bot.entityId) continue;
+        bot.x = bytes[i + 4]! | (bytes[i + 5]! << 8);
+        bot.y = bytes[i + 6]! | (bytes[i + 7]! << 8);
+        bot.health = (bytes[i + 13]! / 255) * 100;
+        bot.status = "alive";
+        // Self-preservation auto-heal for headless bots
+        const now = performance.now();
+        if (bot.health <= 75 && now - bot.lastHealAt >= 150) {
+          bot.lastHealAt = now;
+          const [lo, hi] = encodeAngle16(this.state.mouse.angle);
+          this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemType.FOOD]);
+          this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+          this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+          this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
+        }
+        break;
+      }
+    }
   }
 
   private post(msg: MultiboxMessage): void {
@@ -147,37 +335,88 @@ export class MultiboxManager {
 
   isMasterActive(): boolean {
     const mb = this.getSettings().multibox;
-    return mb.enabled && mb.role === "master" && this.channel !== null;
+    return (mb.enabled && mb.role === "master" && this.channel !== null) || this.bots.size > 0;
   }
 
   broadcastMove(mask: number): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncMove) return;
-    this.post({ type: "move", senderId: this.tabId, mask });
+    const mb = this.getSettings().multibox;
+    if (mb.syncMove) {
+      if (mb.enabled && mb.role === "master" && this.channel) {
+        this.post({ type: "move", senderId: this.tabId, mask });
+      }
+      if (!mb.followMaster) {
+        for (const bot of this.bots.values()) {
+          if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.MOVE, mask & 0xff]);
+        }
+      }
+    }
   }
 
   broadcastAim(angle: number): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncAttack) return;
-    this.post({ type: "aim", senderId: this.tabId, angle });
+    const mb = this.getSettings().multibox;
+    if (!mb.syncAttack) return;
+    if (mb.enabled && mb.role === "master" && this.channel) {
+      this.post({ type: "aim", senderId: this.tabId, angle });
+    }
+    const [lo, hi] = encodeAngle16(angle);
+    for (const bot of this.bots.values()) {
+      if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.ANGLE, lo, hi]);
+    }
   }
 
   broadcastAttack(angle: number, active: boolean): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncAttack) return;
-    this.post({ type: "attack", senderId: this.tabId, angle, active });
+    const mb = this.getSettings().multibox;
+    if (!mb.syncAttack) return;
+    if (mb.enabled && mb.role === "master" && this.channel) {
+      this.post({ type: "attack", senderId: this.tabId, angle, active });
+    }
+    const [lo, hi] = encodeAngle16(angle);
+    for (const bot of this.bots.values()) {
+      if (bot.status !== "alive") continue;
+      if (active) this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+      else this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+    }
   }
 
   broadcastPlace(itemType: number, angle: number): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncPlace) return;
-    this.post({ type: "place", senderId: this.tabId, itemType, angle });
+    const mb = this.getSettings().multibox;
+    if (!mb.syncPlace) return;
+    if (mb.enabled && mb.role === "master" && this.channel) {
+      this.post({ type: "place", senderId: this.tabId, itemType, angle });
+    }
+    const [lo, hi] = encodeAngle16(angle);
+    for (const bot of this.bots.values()) {
+      if (bot.status !== "alive") continue;
+      this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, itemType]);
+      this.sendBotBytes(bot, [ClientPacket.ATTACK, lo, hi]);
+      this.sendBotBytes(bot, [ClientPacket.STOP_ATTACK]);
+      this.sendBotBytes(bot, [ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
+    }
   }
 
   broadcastHat(hatId: number): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncHats) return;
-    this.post({ type: "hat", senderId: this.tabId, hatId });
+    const mb = this.getSettings().multibox;
+    if (!mb.syncHats) return;
+    if (mb.enabled && mb.role === "master" && this.channel) {
+      this.post({ type: "hat", senderId: this.tabId, hatId });
+    }
+    for (const bot of this.bots.values()) {
+      if (bot.status !== "alive") continue;
+      this.sendBotBytes(bot, [ClientPacket.HAT, hatId]);
+      this.sendBotBytes(bot, [ClientPacket.HAT, hatId]);
+    }
   }
 
   broadcastChat(text: string): void {
-    if (!this.isMasterActive() || !this.getSettings().multibox.syncChat) return;
-    this.post({ type: "chat", senderId: this.tabId, text });
+    const mb = this.getSettings().multibox;
+    if (!mb.syncChat) return;
+    if (mb.enabled && mb.role === "master" && this.channel) {
+      this.post({ type: "chat", senderId: this.tabId, text });
+    }
+    const encoded = this.encoder.encode(String(text).slice(0, 35));
+    for (const bot of this.bots.values()) {
+      if (bot.status === "alive") this.sendBotBytes(bot, [ClientPacket.CHAT, ...encoded]);
+    }
   }
 
   sendTestPing(): void {
@@ -192,6 +431,22 @@ export class MultiboxManager {
 
   tickSlaveFollow(): void {
     const mb = this.getSettings().multibox;
+    // Drive headless in-tab bots to follow our main player when followMaster is enabled
+    if (this.bots.size > 0 && mb.followMaster && this.state.player.alive) {
+      for (const bot of this.bots.values()) {
+        if (bot.status !== "alive") continue;
+        const dx = this.state.player.x - bot.x;
+        const dy = this.state.player.y - bot.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > mb.followDistance) {
+          const [lo, hi] = encodeAngle16(Math.atan2(dy, dx));
+          this.sendBotBytes(bot, [ClientPacket.MOVE_ANGLE, lo, hi]);
+        } else {
+          this.sendBotBytes(bot, [ClientPacket.MOVE, 0]);
+        }
+      }
+    }
+
     if (!mb.enabled || mb.role !== "slave" || !mb.followMaster || !this.state.player.alive) return;
     const master = this.getMasterPeer();
     if (!master) return;

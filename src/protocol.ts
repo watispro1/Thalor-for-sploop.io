@@ -325,6 +325,7 @@ export class SploopProtocolAdapter {
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
   private readonly attachedSockets = new WeakSet<WebSocket>();
+  private readonly auxSockets = new WeakSet<WebSocket>();
   private wsHooked = false;
 
   constructor(opts: {
@@ -388,6 +389,19 @@ export class SploopProtocolAdapter {
     return this.api.socket.isConnected();
   }
 
+  /** Returns the active Sploop.io game WebSocket URL, if connected. */
+  getGameServerUrl(): string | null {
+    if (this.gameWs && this.gameWs.url && isSploopGameSocketUrl(this.gameWs.url)) {
+      return this.gameWs.url;
+    }
+    return null;
+  }
+
+  /** Marks an auxiliary WebSocket (e.g. headless multibox bot) so hookPrototypeSend never hijacks gameWs. */
+  registerAuxSocket(ws: WebSocket): void {
+    this.auxSockets.add(ws);
+  }
+
   private hookPrototypeSend(): void {
     if (this.wsHooked || typeof WebSocket === "undefined") return;
     this.wsHooked = true;
@@ -399,6 +413,9 @@ export class SploopProtocolAdapter {
       this: WebSocket,
       data: string | ArrayBufferLike | Blob | ArrayBufferView,
     ): void {
+      if (adapter.auxSockets.has(this)) {
+        return origSend.call(this, data);
+      }
       if (this.readyState === 1) {
         const isSploopUrl = isSploopGameSocketUrl(this.url);
         if (isSploopUrl && !adapter.attachedSockets.has(this)) {
