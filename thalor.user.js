@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.1.0
+// @version      3.2.0
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4307,9 +4307,18 @@
   };
 
   // src/constants.ts
-  var VERSION = "3.1.0";
+  var VERSION = "3.2.0";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
+    {
+      version: "3.2.0",
+      date: "2026-12-25",
+      changes: [
+        "Hardened Multibox message handling: malformed cross-tab messages are now ignored before they can reach game actions",
+        "Made the updater SemVer 2.0 compliant, including correct prerelease ordering and build metadata support",
+        "Added an 8-second updater timeout so a stalled network request cannot leave the update check hanging"
+      ]
+    },
     {
       version: "3.1.0",
       date: "2026-12-25",
@@ -6759,6 +6768,32 @@
   };
 
   // src/multibox.ts
+  function isMultiboxMessage(value) {
+    if (!value || typeof value !== "object") return false;
+    const msg = value;
+    if (typeof msg.type !== "string" || typeof msg.senderId !== "string" || msg.senderId.length === 0 || msg.senderId.length > 80) return false;
+    const finite = (key) => typeof msg[key] === "number" && Number.isFinite(msg[key]);
+    switch (msg.type) {
+      case "heartbeat":
+        return (msg.role === "master" || msg.role === "slave") && finite("x") && finite("y") && finite("ts");
+      case "move":
+        return finite("mask") && Number.isInteger(msg.mask);
+      case "aim":
+        return finite("angle");
+      case "attack":
+        return finite("angle") && typeof msg.active === "boolean";
+      case "place":
+        return finite("itemType") && Number.isInteger(msg.itemType) && finite("angle");
+      case "hat":
+        return finite("hatId") && Number.isInteger(msg.hatId);
+      case "chat":
+        return typeof msg.text === "string" && msg.text.length <= 280;
+      case "ping":
+        return finite("ts");
+      default:
+        return false;
+    }
+  }
   var MultiboxManager = class {
     tabId;
     channel = null;
@@ -6891,7 +6926,7 @@
     }
     // Exposed for unit testing
     handleMessage(msg) {
-      if (!msg || msg.senderId === this.tabId) return;
+      if (!isMultiboxMessage(msg) || msg.senderId === this.tabId) return;
       const mb = this.getSettings().multibox;
       if (!mb.enabled) return;
       if (msg.type === "heartbeat") {
@@ -11150,26 +11185,51 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   // src/updater.ts
   var UPDATE_RAW_URL = "https://raw.githubusercontent.com/watispro1/Thalor-for-sploop.io/main/thalor.user.js";
   function parseUserscriptVersion(source) {
-    const match = source.match(/\/\/\s*@version\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)/);
+    const match = source.match(/\/\/\s*@version\s+([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\+[0-9A-Za-z.-]+)?\s*$/m);
     return match ? match[1] : null;
   }
+  function parseSemver(version) {
+    const identifier = "(?:0|[1-9]\\d*|(?=[0-9A-Za-z-]*[A-Za-z-])[0-9A-Za-z-]+)";
+    const match = version.match(new RegExp(`^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)(?:-(${identifier}(?:\\.${identifier})*))?(?:\\+[0-9A-Za-z.-]+)?$`));
+    if (!match) return null;
+    return {
+      major: Number(match[1]),
+      minor: Number(match[2]),
+      patch: Number(match[3]),
+      prerelease: match[4]?.split(".") ?? []
+    };
+  }
   function compareSemver(a, b) {
-    const clean = (v) => v.split("-")[0].split(".").map((n) => parseInt(n, 10) || 0);
-    const pa = clean(a);
-    const pb = clean(b);
-    const len = Math.max(pa.length, pb.length);
+    const left = parseSemver(a);
+    const right = parseSemver(b);
+    if (!left || !right) return 0;
+    for (const key of ["major", "minor", "patch"]) {
+      if (left[key] !== right[key]) return left[key] > right[key] ? 1 : -1;
+    }
+    if (left.prerelease.length === 0 || right.prerelease.length === 0) {
+      if (left.prerelease.length !== right.prerelease.length) return left.prerelease.length === 0 ? 1 : -1;
+      return 0;
+    }
+    const len = Math.max(left.prerelease.length, right.prerelease.length);
     for (let i = 0; i < len; i++) {
-      const da = pa[i] ?? 0;
-      const db = pb[i] ?? 0;
-      if (da > db) return 1;
-      if (da < db) return -1;
+      const l = left.prerelease[i];
+      const r = right.prerelease[i];
+      if (l === void 0 || r === void 0) return l === void 0 ? -1 : 1;
+      if (l === r) continue;
+      const lNumeric = /^\d+$/.test(l);
+      const rNumeric = /^\d+$/.test(r);
+      if (lNumeric && rNumeric) return Number(l) > Number(r) ? 1 : -1;
+      if (lNumeric !== rNumeric) return lNumeric ? -1 : 1;
+      return l > r ? 1 : -1;
     }
     return 0;
   }
   async function checkForUpdates(currentVersion, fetchImpl = fetch) {
     const checkedAt = Date.now();
+    const controller = typeof AbortController === "undefined" ? null : new AbortController();
+    const timeout = controller ? setTimeout(() => controller.abort(), 8e3) : null;
     try {
-      const res = await fetchImpl(`${UPDATE_RAW_URL}?t=${checkedAt}`, { cache: "no-store" });
+      const res = await fetchImpl(`${UPDATE_RAW_URL}?t=${checkedAt}`, { cache: "no-store", signal: controller?.signal });
       if (!res.ok) {
         return {
           checkedAt,
@@ -11208,6 +11268,8 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
         downloadUrl: UPDATE_RAW_URL,
         error: err instanceof Error ? err.message : "Network error"
       };
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }
 

@@ -245,6 +245,10 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(compareSemver("2.2.0", "2.1.0")).toBe(1);
     expect(compareSemver("2.1.0", "2.1.0")).toBe(0);
     expect(compareSemver("2.0.9", "2.1.0")).toBe(-1);
+    expect(compareSemver("3.2.0", "3.2.0-rc.1")).toBe(1);
+    expect(compareSemver("3.2.0-beta.11", "3.2.0-beta.2")).toBe(1);
+    expect(compareSemver("3.2.0+build.2", "3.2.0+build.1")).toBe(0);
+    expect(compareSemver("3.2.0-01", "3.2.0")).toBe(0);
 
     const mockFetch = vi.fn().mockResolvedValue({
       ok: true,
@@ -298,6 +302,9 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
 
     mb.handleMessage({ type: "hat", senderId: "tab_master", hatId: Hats.BERSERKER });
     expect(equipSpy).toHaveBeenCalledWith(Hats.BERSERKER, true);
+    mb.handleMessage({ type: "hat", senderId: "tab_master", hatId: Number.NaN });
+    mb.handleMessage({ type: "chat", senderId: "tab_master", text: "x".repeat(281) });
+    expect(equipSpy).toHaveBeenCalledTimes(1);
   });
 
   it("integrates sploop.io-api v2 StatsTracker and PacketDebugger", () => {
