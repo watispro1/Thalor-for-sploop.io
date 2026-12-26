@@ -64,6 +64,7 @@ export interface ThalorState {
   enemiesList: TrackedEntity[];
   teammatesList: TrackedEntity[];
   clanMembers: Set<number>;
+  sidToName: Map<number, string>;
   mainWeapon: number;
   itemBar: {
     primary: number;
@@ -162,6 +163,7 @@ export function createInitialState(): ThalorState {
     enemiesList: [],
     teammatesList: [],
     clanMembers: new Set(),
+    sidToName: new Map(),
     mainWeapon: ItemType.PRIMARY,
     itemBar: { primary: 0, secondary: -1 },
     player: {
@@ -272,16 +274,16 @@ export function hasSecondaryWeapon(state: ThalorState): boolean {
 export function isAlly(state: ThalorState, entity: TrackedEntity | null | undefined): boolean {
   if (!entity) return false;
   if (entity.id === state.player.id) return true;
-  // Buildings carry their owner's sid: our own traps/spikes are never hostile
+  // Buildings carry their owner's SID (1..255). Require sid > 0 so neutral/pre-init sid=0 never false-matches.
   if (
     entity.type !== RawEntityType.PLAYER &&
-    state.player.id !== 0 &&
+    state.player.sid > 0 &&
     entity.sid === state.player.sid
   ) {
     return true;
   }
   if (state.player.team && entity.team && entity.team === state.player.team) return true;
-  if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
+  if ((entity.sid > 0 && state.clanMembers.has(entity.sid)) || state.clanMembers.has(entity.id)) return true;
   return false;
 }
 
@@ -756,9 +758,10 @@ export class SploopProtocolAdapter {
       return;
     }
     const tracked = this.state.entities.get(senderId);
+    const resolvedBySid = senderId > 0 ? this.state.sidToName.get(senderId) : undefined;
     const senderName = isSelf
       ? this.state.player.name || "You"
-      : tracked?.name || (senderId > 0 ? `Player #${senderId}` : "Player");
+      : tracked?.name || resolvedBySid || (senderId > 0 ? `Player #${senderId}` : "Player");
     this.state.chatLog.push({ time: now, senderId, senderName, text: clean, isSelf });
     if (this.state.chatLog.length > 100) {
       this.state.chatLog.shift();
@@ -872,6 +875,7 @@ export class SploopProtocolAdapter {
         this.state.player.hat = 0;
         this.state.player.currentHat = 0;
         this.state.player.id = Number(data[1]) || 0;
+        this.state.player.sid = 0; // populated on first MOVE_UPDATE
         if (typeof data[2] === "string") this.state.player.name = data[2];
 
         this.state.itemBar.primary = 0;
@@ -959,6 +963,7 @@ export class SploopProtocolAdapter {
 
       case ServerPacket.DIED: {
         this.state.player.alive = false;
+        this.state.player.sid = 0;
         this.state.player.hat = 0;
         this.state.player.currentHat = 0;
         this.state.player.deaths++;
@@ -1189,6 +1194,9 @@ export class SploopProtocolAdapter {
         this.state.player.team = team;
         this.state.player.health = health;
         this.state.player.sid = sid;
+        if (sid > 0 && this.state.player.name) {
+          this.state.sidToName.set(sid, this.state.player.name);
+        }
         this.api.world.setLocalPlayer({
           x,
           y,
@@ -1199,6 +1207,9 @@ export class SploopProtocolAdapter {
           clanId: team ? String(team) : null,
         });
       } else if (entityType === RawEntityType.PLAYER) {
+        if (sid > 0 && updated.name) {
+          this.state.sidToName.set(sid, updated.name);
+        }
         if (isAlly(this.state, updated)) {
           this.state.teammatesList.push(updated);
         } else {

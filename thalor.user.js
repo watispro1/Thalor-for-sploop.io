@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Thalor [Sploop.io]
 // @namespace    https://github.com/watispro1/Thalor-for-sploop.io
-// @version      3.3.0
+// @version      3.3.1
 // @description  Thalor client for Sploop.io (combat, HUD, multibox, and debug tools)
 // @author       watispro1
 // @match        *://sploop.io/*
@@ -4308,7 +4308,7 @@
   };
 
   // src/constants.ts
-  var VERSION = "3.3.0";
+  var VERSION = "3.3.1";
   var STORAGE_NAMESPACE = "thalor_sploop_v2";
   var CHANGELOG = [
     {
@@ -4624,6 +4624,7 @@
       enemiesList: [],
       teammatesList: [],
       clanMembers: /* @__PURE__ */ new Set(),
+      sidToName: /* @__PURE__ */ new Map(),
       mainWeapon: ItemSlot.PRIMARY,
       itemBar: { primary: 0, secondary: -1 },
       player: {
@@ -4729,11 +4730,11 @@
   function isAlly(state, entity) {
     if (!entity) return false;
     if (entity.id === state.player.id) return true;
-    if (entity.type !== RawEntityType.PLAYER && state.player.id !== 0 && entity.sid === state.player.sid) {
+    if (entity.type !== RawEntityType.PLAYER && state.player.sid > 0 && entity.sid === state.player.sid) {
       return true;
     }
     if (state.player.team && entity.team && entity.team === state.player.team) return true;
-    if (state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
+    if (entity.sid > 0 && state.clanMembers.has(entity.sid) || state.clanMembers.has(entity.id)) return true;
     return false;
   }
   function isEnemyInAllyTrap(state, enemy) {
@@ -5123,7 +5124,8 @@
         return;
       }
       const tracked = this.state.entities.get(senderId);
-      const senderName = isSelf ? this.state.player.name || "You" : tracked?.name || (senderId > 0 ? `Player #${senderId}` : "Player");
+      const resolvedBySid = senderId > 0 ? this.state.sidToName.get(senderId) : void 0;
+      const senderName = isSelf ? this.state.player.name || "You" : tracked?.name || resolvedBySid || (senderId > 0 ? `Player #${senderId}` : "Player");
       this.state.chatLog.push({ time: now, senderId, senderName, text: clean, isSelf });
       if (this.state.chatLog.length > 100) {
         this.state.chatLog.shift();
@@ -5210,6 +5212,7 @@
           this.state.player.hat = 0;
           this.state.player.currentHat = 0;
           this.state.player.id = Number(data[1]) || 0;
+          this.state.player.sid = 0;
           if (typeof data[2] === "string") this.state.player.name = data[2];
           this.state.itemBar.primary = 0;
           this.state.itemBar.secondary = -1;
@@ -5286,6 +5289,7 @@
         }
         case ServerPacket.DIED: {
           this.state.player.alive = false;
+          this.state.player.sid = 0;
           this.state.player.hat = 0;
           this.state.player.currentHat = 0;
           this.state.player.deaths++;
@@ -5492,6 +5496,9 @@
           this.state.player.team = team;
           this.state.player.health = health;
           this.state.player.sid = sid;
+          if (sid > 0 && this.state.player.name) {
+            this.state.sidToName.set(sid, this.state.player.name);
+          }
           this.api.world.setLocalPlayer({
             x,
             y,
@@ -5502,6 +5509,9 @@
             clanId: team ? String(team) : null
           });
         } else if (entityType === RawEntityType.PLAYER) {
+          if (sid > 0 && updated.name) {
+            this.state.sidToName.set(sid, updated.name);
+          }
           if (isAlly(this.state, updated)) {
             this.state.teammatesList.push(updated);
           } else {
@@ -7122,6 +7132,35 @@
       resize();
       window.addEventListener("resize", resize);
     }
+    drawSidBadge(x, y, sid, color2) {
+      const label = `SID:${sid}`;
+      if (this.ctx) {
+        this.ctx.save();
+        this.ctx.font = "700 10px ui-monospace, monospace";
+        const tw = this.ctx.measureText(label).width;
+        const bw = tw + 10;
+        const bh = 16;
+        const bx = x - bw / 2;
+        const by = y - bh / 2;
+        this.ctx.fillStyle = "rgba(10, 10, 18, 0.78)";
+        this.ctx.strokeStyle = color2;
+        this.ctx.lineWidth = 1;
+        if (typeof this.ctx.roundRect === "function") {
+          this.ctx.beginPath();
+          this.ctx.roundRect(bx, by, bw, bh, 5);
+          this.ctx.fill();
+          this.ctx.stroke();
+        } else if (typeof this.ctx.fillRect === "function" && typeof this.ctx.strokeRect === "function") {
+          this.ctx.fillRect(bx, by, bw, bh);
+          this.ctx.strokeRect(bx, by, bw, bh);
+        }
+        this.ctx.restore();
+      }
+      this.renderer?.drawLabel(x, y, label, {
+        color: color2,
+        font: "700 10px ui-monospace, monospace"
+      });
+    }
     render() {
       const settings = this.getSettings();
       this.frameCounter++;
@@ -7277,10 +7316,7 @@
           }
           if (ent.sid > 0) {
             const sidColor = ally ? "#4ade80" : isSpike ? "#fca5a5" : isTrap ? "#fde68a" : "#cbd5e1";
-            this.renderer.drawLabel(tx, ty + 20 * z, `SID:${ent.sid}`, {
-              color: sidColor,
-              font: "700 10px ui-monospace, monospace"
-            });
+            this.drawSidBadge(tx, ty + 20 * z, ent.sid, sidColor);
           }
         }
       }
@@ -7293,10 +7329,7 @@
           const sx = cx + dx * z;
           const sy = cy + dy * z;
           if (!settings.visuals.performanceMode && !settings.combat.legitMode && enemy.sid > 0 && dist <= 480) {
-            this.renderer.drawLabel(sx, sy + 36 * z, `SID:${enemy.sid}`, {
-              color: "#fda4af",
-              font: "700 10px ui-monospace, monospace"
-            });
+            this.drawSidBadge(sx, sy + 36 * z, enemy.sid, "#fda4af");
           }
           if (settings.visuals.enemyTracers) {
             this.renderer.drawTracer(cx, cy, sx, sy, tracerColor, 2);
@@ -7350,10 +7383,7 @@
             });
           }
           if (!settings.visuals.performanceMode && !settings.combat.legitMode && mate.sid > 0 && Math.hypot(dx, dy) <= 480) {
-            this.renderer.drawLabel(mx, my + 36 * z, `SID:${mate.sid}`, {
-              color: "#4ade80",
-              font: "700 10px ui-monospace, monospace"
-            });
+            this.drawSidBadge(mx, my + 36 * z, mate.sid, "#4ade80");
           }
         }
       }
@@ -10553,9 +10583,15 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-window { position: absolute; transform-origin: top left; min-width: 0; }
 .th-panel {
   width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden;
-  background: linear-gradient(170deg, rgba(19,19,30,.985), rgba(10,10,16,.99));
-  border: 1px solid var(--th-border); border-radius: 16px;
-  box-shadow: 0 30px 90px rgba(0,0,0,.7), 0 0 0 1px rgba(255,255,255,.03) inset, 0 0 60px rgba(var(--th-accent-rgb), .08);
+  background:
+    radial-gradient(640px 260px at 0% 0%, rgba(var(--th-accent-rgb), .14), transparent 65%),
+    linear-gradient(170deg, rgba(20,20,33,.985), rgba(9,9,15,.995));
+  border: 1px solid var(--th-border); border-radius: 18px;
+  box-shadow:
+    0 34px 96px rgba(0,0,0,.76),
+    0 1px 0 rgba(255,255,255,.09) inset,
+    0 0 0 1px rgba(255,255,255,.035) inset,
+    0 0 70px rgba(var(--th-accent-rgb), .10);
   opacity: 0; transform: translateY(10px) scale(.975);
   transition: opacity .2s var(--th-ease), transform .24s var(--th-ease);
   user-select: none;
@@ -10573,7 +10609,8 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-grip svg { width: 12px; height: 12px; }
 
 /* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Header \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
-.th-header { display: flex; align-items: center; gap: 14px; padding: 12px 14px 12px 18px; border-bottom: 1px solid var(--th-line); background: rgba(255,255,255,.015); cursor: grab; flex-shrink: 0; }
+.th-header { position: relative; display: flex; align-items: center; gap: 14px; padding: 13px 16px 13px 20px; border-bottom: 1px solid var(--th-line); background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.01)); cursor: grab; flex-shrink: 0; }
+.th-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px; background: linear-gradient(90deg, transparent, rgba(var(--th-accent-rgb), .38), transparent); pointer-events: none; }
 .th-window.moving .th-header { cursor: grabbing; }
 .th-brand { display: flex; align-items: center; gap: 10px; }
 .th-logo { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--th-accent), rgba(var(--th-accent-rgb), .35)); box-shadow: 0 0 18px rgba(var(--th-accent-rgb), .45); }
@@ -10619,10 +10656,10 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-nav::-webkit-scrollbar { width: 0; }
 .th-nav-section { font-size: 9.5px; font-weight: 800; letter-spacing: 1.2px; text-transform: uppercase; color: #5f6478; padding: 8px 10px 3px; }
 .th-nav-section:first-child { padding-top: 2px; }
-.th-nav-btn { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 6px 10px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--th-muted); font-size: 12.5px; font-weight: 650; text-align: left; cursor: pointer; transition: background .15s, color .15s; outline: none; }
-.th-nav-btn:hover { background: rgba(255,255,255,.04); color: #fff; }
+.th-nav-btn { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 11px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--th-muted); font-size: 12.5px; font-weight: 650; text-align: left; cursor: pointer; transition: background .15s, color .15s, border-color .15s; outline: none; }
+.th-nav-btn:hover { background: rgba(255,255,255,.045); color: #fff; }
 .th-nav-btn:focus-visible { border-color: var(--th-border); }
-.th-nav-btn.active { color: #fff; background: linear-gradient(90deg, rgba(var(--th-accent-rgb), .22), rgba(var(--th-accent-rgb), .04)); }
+.th-nav-btn.active { color: #fff; border-color: rgba(var(--th-accent-rgb), .24); background: linear-gradient(90deg, rgba(var(--th-accent-rgb), .24), rgba(var(--th-accent-rgb), .05)); box-shadow: 0 4px 14px rgba(0,0,0,.22); }
 .th-nav-btn.active::before { content: ""; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--th-accent); box-shadow: 0 0 10px var(--th-accent); }
 .th-nav-icon { display: flex; }
 .th-nav-btn.active .th-nav-icon { color: var(--th-accent-hi); }
@@ -10653,8 +10690,8 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-card-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
 
 /* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 Cards \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
-.th-card { background: var(--th-surface-2); border: 1px solid var(--th-line); border-radius: var(--th-radius); padding: 12px 14px 8px; transition: border-color .2s; display: block; }
-.th-card:hover { border-color: var(--th-line-2); }
+.th-card { background: linear-gradient(180deg, rgba(28, 28, 43, .88), rgba(20, 20, 32, .94)); border: 1px solid var(--th-line); border-radius: 13px; padding: 13px 15px 9px; box-shadow: 0 1px 0 rgba(255,255,255,.045) inset, 0 8px 22px rgba(0,0,0,.22); transition: border-color .2s, box-shadow .2s; display: block; }
+.th-card:hover { border-color: rgba(var(--th-accent-rgb), .28); }
 .th-card-wide { padding-bottom: 14px; }
 .th-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; min-height: 22px; }
 .th-card-title { font-size: 10.5px; font-weight: 850; letter-spacing: 1px; text-transform: uppercase; color: var(--th-accent-hi); }
@@ -10771,7 +10808,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .th-stats { display: grid; gap: 8px; }
 .th-stats-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .th-stats-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.th-stat { background: var(--th-bg); border: 1px solid var(--th-line); border-radius: 10px; padding: 9px 11px; min-width: 0; }
+.th-stat { background: linear-gradient(180deg, rgba(255,255,255,.025), rgba(0,0,0,.15)); border: 1px solid var(--th-line); border-radius: 10px; padding: 9px 11px; min-width: 0; box-shadow: 0 1px 0 rgba(255,255,255,.04) inset; }
 .th-stat-k { font-size: 9.5px; font-weight: 750; letter-spacing: .6px; text-transform: uppercase; color: var(--th-muted); margin-bottom: 3px; }
 .th-stat-v { font-size: 14px; font-weight: 800; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .th-mono .th-stat-v { font-family: ui-monospace, monospace; font-size: 12px; color: var(--th-accent-hi); }
@@ -10852,7 +10889,7 @@ kbd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 
 /* \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 HUD \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 */
 .th-hud-layer { position: fixed; inset: 0; pointer-events: none; z-index: 99995; }
-.th-hud { position: fixed; top: 0; left: 0; transform-origin: top left; pointer-events: none; color: var(--th-text); background: var(--th-hud-bg); border: 1px solid var(--th-border); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.42); backdrop-filter: blur(10px); }
+.th-hud { position: fixed; top: 0; left: 0; transform-origin: top left; pointer-events: none; color: var(--th-text); background: var(--th-hud-bg); border: 1px solid var(--th-border); border-radius: 13px; box-shadow: 0 12px 32px rgba(0,0,0,.46), 0 1px 0 rgba(255,255,255,.08) inset; backdrop-filter: blur(12px); }
 .th-hud.hidden { display: none; }
 .th-hud-layer.editing .th-hud { pointer-events: auto; cursor: grab; outline: 1px dashed rgba(var(--th-accent-rgb), .8); outline-offset: 3px; }
 .th-hud-layer.editing .th-hud::after { content: attr(data-label); position: absolute; left: 10px; top: -8px; font-size: 9.5px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; padding: 2px 6px; border-radius: 5px; background: var(--th-accent); color: #fff; white-space: nowrap; }

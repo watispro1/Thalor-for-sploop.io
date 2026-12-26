@@ -98,6 +98,36 @@ export class ThalorOverlay {
     window.addEventListener("resize", resize);
   }
 
+  private drawSidBadge(x: number, y: number, sid: number, color: string): void {
+    const label = `SID:${sid}`;
+    if (this.ctx) {
+      this.ctx.save();
+      this.ctx.font = "700 10px ui-monospace, monospace";
+      const tw = this.ctx.measureText(label).width;
+      const bw = tw + 10;
+      const bh = 16;
+      const bx = x - bw / 2;
+      const by = y - bh / 2;
+      this.ctx.fillStyle = "rgba(10, 10, 18, 0.78)";
+      this.ctx.strokeStyle = color;
+      this.ctx.lineWidth = 1;
+      if (typeof this.ctx.roundRect === "function") {
+        this.ctx.beginPath();
+        this.ctx.roundRect(bx, by, bw, bh, 5);
+        this.ctx.fill();
+        this.ctx.stroke();
+      } else if (typeof this.ctx.fillRect === "function" && typeof this.ctx.strokeRect === "function") {
+        this.ctx.fillRect(bx, by, bw, bh);
+        this.ctx.strokeRect(bx, by, bw, bh);
+      }
+      this.ctx.restore();
+    }
+    this.renderer?.drawLabel(x, y, label, {
+      color,
+      font: "700 10px ui-monospace, monospace",
+    });
+  }
+
   render(): void {
     const settings = this.getSettings();
     this.frameCounter++;
@@ -286,10 +316,7 @@ export class ThalorOverlay {
 
         if (ent.sid > 0) {
           const sidColor = ally ? "#4ade80" : isSpike ? "#fca5a5" : isTrap ? "#fde68a" : "#cbd5e1";
-          this.renderer.drawLabel(tx, ty + 20 * z, `SID:${ent.sid}`, {
-            color: sidColor,
-            font: "700 10px ui-monospace, monospace",
-          });
+          this.drawSidBadge(tx, ty + 20 * z, ent.sid, sidColor);
         }
       }
     }
@@ -305,10 +332,7 @@ export class ThalorOverlay {
         const sy = cy + dy * z;
 
         if (!settings.visuals.performanceMode && !settings.combat.legitMode && enemy.sid > 0 && dist <= 480) {
-          this.renderer.drawLabel(sx, sy + 36 * z, `SID:${enemy.sid}`, {
-            color: "#fda4af",
-            font: "700 10px ui-monospace, monospace",
-          });
+          this.drawSidBadge(sx, sy + 36 * z, enemy.sid, "#fda4af");
         }
 
         if (settings.visuals.enemyTracers) {
@@ -370,10 +394,7 @@ export class ThalorOverlay {
           });
         }
         if (!settings.visuals.performanceMode && !settings.combat.legitMode && mate.sid > 0 && Math.hypot(dx, dy) <= 480) {
-          this.renderer.drawLabel(mx, my + 36 * z, `SID:${mate.sid}`, {
-            color: "#4ade80",
-            font: "700 10px ui-monospace, monospace",
-          });
+          this.drawSidBadge(mx, my + 36 * z, mate.sid, "#4ade80");
         }
       }
     }

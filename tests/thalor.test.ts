@@ -8,6 +8,7 @@ import {
   encodeAngle16,
   getBiomeName,
   hasSecondaryWeapon,
+  isAlly,
   isEnemyInAllyTrap,
   isSploopGameSocketUrl,
   recordOwnedWeapon,
@@ -1713,5 +1714,33 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
       getCtxSpy.mockRestore();
       document.getElementById("thalor-overlay-canvas")?.remove();
     }
+  });
+
+  it("v3.3.1: guards SID=0 false allies and resolves player names by SID in chat log", () => {
+    const api = createSploopAPI({ autoMountUi: false });
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const adapter = new SploopProtocolAdapter({
+      api, state, getSettings: () => settings, notify: () => {}, onCombatTick: () => {},
+    });
+
+    // Pre-init sid=0 must NOT match a neutral/unowned trap (sid=0) as an ally
+    state.player.id = 42;
+    state.player.sid = 0;
+    const neutralTrap = {
+      id: 2001, sid: 0, type: RawEntityType.TRAP, x: 1000, y: 5000, vx: 0, vy: 0, dir: 0,
+      weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    };
+    expect(isAlly(state, neutralTrap)).toBe(false);
+
+    // Once player.sid > 0 matches entity.sid, own trap IS an ally
+    state.player.sid = 12;
+    expect(isAlly(state, { ...neutralTrap, sid: 12 })).toBe(true);
+    expect(isAlly(state, { ...neutralTrap, sid: 13 })).toBe(false);
+
+    // sidToName resolves chat sender name cleanly
+    state.sidToName.set(77, "RivalPro");
+    adapter.handleIncomingRaw(JSON.stringify([ServerPacket.ENTITY_CHAT, 77, "gf"]));
+    expect(state.chatLog[0]?.senderName).toBe("RivalPro");
   });
 });
