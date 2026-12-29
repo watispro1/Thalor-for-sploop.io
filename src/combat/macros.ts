@@ -57,6 +57,7 @@ export class MacroManager {
     protocol.selectSlot(ItemType.PRIMARY, true);
     protocol.hit(dir);
     setTimeout(() => {
+      if (!state.player.alive || this.services.isTrapped()) return;
       protocol.place(ItemType.SPIKE, dir);
     }, 55);
   }
@@ -74,6 +75,7 @@ export class MacroManager {
     const valid = offsets.filter((off) => isPlacementFree(state, origin, base + off));
     valid.forEach((off, idx) => {
       setTimeout(() => {
+        if (!state.player.alive || this.services.isTrapped()) return;
         protocol.place(ItemType.SPIKE, base + off);
       }, idx * 32);
     });
@@ -118,7 +120,9 @@ export class MacroManager {
     if (!this.activeMacros.has("bullspam")) return;
     const { state, protocol } = this.deps;
     this.stopMacro("bullspam");
-    protocol.stopAttack();
+    if (!state.keysDown.lmb) {
+      protocol.stopAttack();
+    }
     if (state.player.alive && !this.services.isTrapped() && !state.flags.fastBreaking) {
       protocol.restoreWeapon(false);
     }

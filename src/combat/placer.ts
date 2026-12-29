@@ -35,7 +35,12 @@ export class PlacerModule {
   /** Returns true if Auto Placer or Auto Turret acted on this tick. */
   tick(tick: CombatTick): boolean {
     const { state, protocol } = this.deps;
-    const { settings, origin, enemy, hp, nearDist, nearAngle } = tick;
+    const { now, settings, origin, enemy, hp, nearDist, nearAngle } = tick;
+    const canBerserk =
+      protocol.hatReady() &&
+      !this.services.isBullspamming() &&
+      !this.services.hats.isProtected(now) &&
+      state.player.hat !== Hats.BERSERKER;
 
     if (
       settings.combat.autoPlacer &&
@@ -52,12 +57,7 @@ export class PlacerModule {
         if (freeOff !== undefined) {
           state.flags.autoPlacerCooldown = true;
           this.services.actionLock.lock(120);
-          if (
-            enemyInMyTrap &&
-            protocol.hatReady() &&
-            !this.services.isBullspamming() &&
-            state.player.hat !== Hats.BERSERKER
-          ) {
+          if (enemyInMyTrap && canBerserk) {
             protocol.equipHat(Hats.BERSERKER, true, false);
             this.services.hats.markTempSource("sync");
           }
@@ -72,7 +72,7 @@ export class PlacerModule {
         if (angles.length > 0) {
           state.flags.autoPlacerCooldown = true;
           this.services.actionLock.lock(150);
-          if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
+          if (canBerserk) {
             protocol.equipHat(Hats.BERSERKER, true, false);
             this.services.hats.markTempSource("sync");
           }
@@ -145,9 +145,11 @@ export class PlacerModule {
     const settings = getSettings();
     const { entity: oldEntity, x, y, prevNearestEnemy } = ev;
     if (
+      !state.player.alive ||
       !settings.combat.autoReplacer ||
       settings.combat.legitMode ||
       state.flags.breakingTrap ||
+      this.services.isTrapped() ||
       oldEntity.type === RawEntityType.PLAYER ||
       oldEntity.type === RawEntityType.FIREBALL ||
       !isAlly(state, oldEntity) ||
@@ -172,6 +174,10 @@ export class PlacerModule {
 
     const replaceDist = Math.hypot(x - state.player.x, y - state.player.y);
     if (replaceDist <= 155) {
+      for (const ent of state.entities.values()) {
+        if (ent.type === RawEntityType.PLAYER || ent.type === RawEntityType.FIREBALL) continue;
+        if (Math.hypot(ent.x - x, ent.y - y) < 28) return;
+      }
       const replaceAngle = Math.atan2(y - state.player.y, x - state.player.x);
       protocol.place(replaceItem, replaceAngle);
     }

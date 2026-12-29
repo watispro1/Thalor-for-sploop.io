@@ -35,6 +35,15 @@ export class HatArbiter {
     return now < this.manualHatLockUntil;
   }
 
+  /** True when a manual hat lock, Scuba, or Immunity owns the hat slot. */
+  isProtected(now: number): boolean {
+    return (
+      this.isManualLocked(now) ||
+      this.activeAutoHatSource === "scuba" ||
+      this.activeAutoHatSource === "immunity"
+    );
+  }
+
   getActiveSource(): HatSource {
     return this.activeAutoHatSource;
   }
@@ -98,12 +107,12 @@ export class HatArbiter {
 
     if (desiredHat !== null) {
       this.autoHatRestoreSince = 0;
-      if (this.state.player.hat !== desiredHat) {
-        if (this.protocol.hatReady()) {
-          this.protocol.equipHat(desiredHat, true, false);
-        }
+      if (this.state.player.hat === desiredHat) {
+        this.activeAutoHatSource = desiredSource;
+      } else if (this.protocol.hatReady()) {
+        this.protocol.equipHat(desiredHat, true, false);
+        this.activeAutoHatSource = desiredSource;
       }
-      this.activeAutoHatSource = desiredSource;
       return;
     }
 

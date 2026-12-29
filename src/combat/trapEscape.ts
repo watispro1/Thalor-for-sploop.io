@@ -44,7 +44,8 @@ export class TrapEscapeModule {
   }
 
   isTrapped(): boolean {
-    return this.trapSession !== null || this.detectedTrapId !== null;
+    const id = this.trapSession?.id ?? this.detectedTrapId;
+    return id !== null && this.deps.state.entities.has(id);
   }
 
   hasLethalSpike(): boolean {

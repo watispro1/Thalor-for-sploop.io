@@ -907,3 +907,170 @@ describe("healing lifecycle, Anti-Sync timing, and first-tick trap detection", (
   });
 });
 
+describe("finishers, hat arbiter, placer, weapon reload, and macro safety", () => {
+  it("only fires musketSync and doubleMusketSync with ranged secondaries (Musket/Bow/Crossbow)", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const weapons = new WeaponTracker();
+    const hats = new HatArbiter({ state, protocol }, damage, weapons);
+    const finishers = new FinishersModule(
+      { state, protocol },
+      { actionLock, hats, weapons, isBullspamming: () => false },
+    );
+
+    settings.combat.musketSync = true;
+    settings.combat.doubleMusketSync = true;
+    state.itemBar.primary = 28; // Naginata
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 40, alive: true,
+    };
+
+    // Hammer (15), Shield (11), and Pearl (50) must NOT trigger musketSync or doubleMusketSync
+    for (const nonRanged of [15, 11, 50]) {
+      state.itemBar.secondary = nonRanged;
+      state.flags.shotSyncCooldown = false;
+      sent.length = 0;
+      expect(finishers.tick(buildCombatTick(state, settings, 1000))).toBe(false);
+      expect(sent.length).toBe(0);
+    }
+
+    // Bow (26) and Crossbow (27) are ranged secondaries and SHOULD fire
+    state.itemBar.secondary = 26;
+    state.flags.shotSyncCooldown = false;
+    expect(finishers.tick(buildCombatTick(state, settings, 1000))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 26)).toBe(true);
+  });
+
+  it("ignores local ATTACK_ANIMATION echoes right after place() so healing/placing does not lock out Musket", () => {
+    const { state, settings, protocol } = makeTestHarness();
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol, notify: () => {} });
+
+    settings.combat.musketSync = true;
+    settings.combat.doubleMusketSync = false;
+    state.itemBar.primary = 28;
+    state.itemBar.secondary = 4; // Musket
+    state.player.weapon = 4;
+    state.mainWeapon = ItemType.SECONDARY;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1400, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 40, alive: true,
+    };
+
+    // Place food -> protocol immediately restores weapon (4) -> server echoes ATTACK_ANIMATION for local player
+    protocol.place(ItemType.FOOD, 0);
+    state.player.weapon = 4;
+    protocol.handleIncomingRaw(new Uint8Array([ServerPacket.ATTACK_ANIMATION, state.player.id & 0xff, (state.player.id >> 8) & 0xff]));
+
+    // Musket must NOT be falsely locked out by the food place animation
+    combat.tick();
+    expect(state.flags.shotSyncCooldown).toBe(true);
+  });
+
+  it("respects manual hat lock and active Scuba/Immunity during finisher and placer Berserker swaps, and HatArbiter does not claim unequipped hats", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const weapons = new WeaponTracker();
+    const hats = new HatArbiter({ state, protocol }, damage, weapons);
+
+    // HatArbiter on cooldown must NOT mark activeAutoHatSource as "immunity" when it could not equip
+    settings.combat.autoImmunity = true;
+    state.player.hat = Hats.CRYSTAL;
+    state.player.lastHatEquipTime = performance.now(); // cooldown active
+    state.player.health = 50;
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 28, hat: Hats.BERSERKER, team: 0, health: 50, alive: true,
+    };
+    hats.evaluate(buildCombatTick(state, settings), false);
+    expect(hats.getActiveSource()).toBe("none");
+
+    // Manual hat lock must block FinishersModule & PlacerModule from ripping off hat for Berserker
+    state.player.lastHatEquipTime = -5000;
+    hats.notifyManualEquip(2000);
+    const finishers = new FinishersModule(
+      { state, protocol },
+      { actionLock, hats, weapons, isBullspamming: () => false },
+    );
+    settings.combat.naginataSync = true;
+    state.player.health = 80;
+    state.itemBar.primary = 28;
+    state.itemBar.secondary = 4;
+    state.mainWeapon = ItemType.SECONDARY;
+    sent.length = 0;
+    expect(finishers.tick(buildCombatTick(state, settings))).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.HAT && p[1] === Hats.BERSERKER)).toBe(false);
+    // Naginata Sync must also restore mainWeapon (secondary Musket = 4)
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 4)).toBe(true);
+  });
+
+  it("guards AutoReplacer on alive/trapped/actionLock/free-spot and preserves held LMB on stopBullspam()", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const placer = new PlacerModule(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => true, isBullspamming: () => false },
+    );
+
+    settings.combat.autoReplacer = true;
+    const enemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1150, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 17, hat: 0, team: 0, health: 100, alive: true,
+    };
+    const oldTrap = {
+      id: 550, sid: 7, type: RawEntityType.TRAP, x: 1085, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    };
+
+    // Suppressed when trapped
+    placer.onEntityDestroyed({ entity: oldTrap, x: 1085, y: 5000, prevNearestEnemy: enemy });
+    expect(sent.length).toBe(0);
+
+    // Suppressed when dead or action-locked or spot blocked
+    const placerFree = new PlacerModule(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => false, isBullspamming: () => false },
+    );
+    state.player.alive = false;
+    placerFree.onEntityDestroyed({ entity: oldTrap, x: 1085, y: 5000, prevNearestEnemy: enemy });
+    expect(sent.length).toBe(0);
+
+    state.player.alive = true;
+    // Spot blocked by another building right at (1085, 5000)
+    state.entities.set(551, {
+      id: 551, sid: 7, type: RawEntityType.SPIKE, x: 1085, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    placerFree.onEntityDestroyed({ entity: oldTrap, x: 1085, y: 5000, prevNearestEnemy: enemy });
+    expect(sent.length).toBe(0);
+    state.entities.delete(551);
+
+    // stopBullspam must NOT send STOP_ATTACK if LMB is still held, and SpikeInsta timeout must abort on death
+    actionLock.reset();
+    const macros = new MacroManager(
+      { state, getSettings: () => settings, protocol },
+      { actionLock, hats, isTrapped: () => false },
+    );
+    settings.combat.bullspam = true;
+    state.keysDown.lmb = true;
+    macros.startBullspam();
+    sent.length = 0;
+    macros.stopBullspam();
+    expect(sent.some((p) => p[0] === ClientPacket.STOP_ATTACK)).toBe(false);
+
+    // SpikeInsta timeout aborts if player dies before 55ms
+    macros.executeSpikeInsta();
+    sent.length = 0;
+    state.player.alive = false;
+    vi.advanceTimersByTime(100);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.SPIKE)).toBe(false);
+    vi.useRealTimers();
+  });
+});
+
+

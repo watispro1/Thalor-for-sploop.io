@@ -19,6 +19,6 @@ export { MacroManager } from "./macros.js";
 export { PassiveModule } from "./passive.js";
 export { PlacerModule } from "./placer.js";
 export { TrapEscapeModule } from "./trapEscape.js";
-export { getWeaponReloadMs, isHeavyWeapon, WEAPON_STATS, WeaponTracker } from "./weapons.js";
+export { getWeaponReloadMs, isHeavyWeapon, isRangedSecondary, WEAPON_STATS, WeaponTracker } from "./weapons.js";
 export type { WeaponSpec } from "./weapons.js";
 export type { CombatDeps, CombatTick, DestroyedEntityEvent, HatSource, NotifyFn } from "./types.js";

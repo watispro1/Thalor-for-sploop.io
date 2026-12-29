@@ -94,8 +94,11 @@ export class CombatEngine {
     opts.protocol.setAttackAnimationHandler((entityId) => {
       const now = performance.now();
       if (entityId === opts.state.player.id) {
+        if (now - opts.protocol.getLastPlaceAt() < 180) return;
+        const w = opts.state.player.weapon;
+        if (w < 0) return;
         const slot =
-          opts.state.player.weapon === opts.state.itemBar.secondary
+          opts.state.itemBar.secondary >= 0 && w === opts.state.itemBar.secondary
             ? ItemType.SECONDARY
             : ItemType.PRIMARY;
         this.weapons.recordLocalSwing(slot, now);

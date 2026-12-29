@@ -31,6 +31,11 @@ export function isHeavyWeapon(weaponId: number): boolean {
   return Boolean(WEAPON_STATS[weaponId]?.heavy);
 }
 
+/** True for ranged secondary weapons (Musket, Bow, Crossbow) that can fire at distance. */
+export function isRangedSecondary(weaponId: number): boolean {
+  return weaponId === 4 || weaponId === 26 || weaponId === 27;
+}
+
 /** Tracks local weapon swing cooldowns and recent enemy swing timestamps from ATTACK_ANIMATION. */
 export class WeaponTracker {
   private readonly lastLocalSwingBySlot = new Map<number, number>();

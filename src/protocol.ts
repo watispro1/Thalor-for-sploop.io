@@ -316,6 +316,7 @@ export class SploopProtocolAdapter {
   private readonly decoder = new TextDecoder();
   private readonly ownedHats = new Set<number>();
   private lastSentAngle = Number.NaN;
+  private lastPlaceAt = -Infinity;
   private multiboxHooks: MultiboxBroadcastHooks = {};
   private outgoingChatCommandHandler: ((text: string) => boolean) | null = null;
   private entityDestroyedHandler:
@@ -799,9 +800,14 @@ export class SploopProtocolAdapter {
     this.sendRawBytes([ClientPacket.ACCEPT_DECLINE, accept ? 1 : 0]);
   }
 
+  getLastPlaceAt(): number {
+    return this.lastPlaceAt;
+  }
+
   place(itemType: number, angleRad?: number): void {
     const settings = this.getSettings();
     let dir = typeof angleRad === "number" ? angleRad : this.state.mouse.angle;
+    this.lastPlaceAt = performance.now();
 
     if (
       typeof angleRad !== "number" &&
@@ -827,8 +833,14 @@ export class SploopProtocolAdapter {
       const jitter = (Math.random() - 0.5) * 0.06;
       const delay = Math.floor(30 + Math.random() * 40);
       setTimeout(() => {
+        if (!this.state.player.alive) return;
+        this.lastPlaceAt = performance.now();
         this.hit(dir + jitter);
         this.restoreWeapon(true);
+        if (Math.abs(dir + jitter - this.state.mouse.angle) > 0.001) {
+          this.sendAngle(this.state.mouse.angle);
+        }
+        this.resumeHeldAttack();
         recordClick();
       }, delay);
       return;

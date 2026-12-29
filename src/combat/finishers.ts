@@ -4,7 +4,7 @@ import { computeAimAngle } from "./aim.js";
 import type { ActionLock } from "./context.js";
 import type { HatArbiter } from "./hats.js";
 import type { CombatDeps, CombatTick } from "./types.js";
-import type { WeaponTracker } from "./weapons.js";
+import { isRangedSecondary, type WeaponTracker } from "./weapons.js";
 
 export interface FinishersServices {
   actionLock: ActionLock;
@@ -32,12 +32,18 @@ export class FinishersModule {
 
     const primaryReady = !weapons || weapons.isSlotReady(ItemType.PRIMARY, state.itemBar.primary, now);
     const secondaryReady = !weapons || weapons.isSlotReady(ItemType.SECONDARY, state.itemBar.secondary, now);
+    const hasRangedSec = hasSecondaryWeapon(state) && isRangedSecondary(state.itemBar.secondary);
+    const canBerserk =
+      protocol.hatReady() &&
+      !this.services.isBullspamming() &&
+      !this.services.hats.isProtected(now) &&
+      state.player.hat !== Hats.BERSERKER;
 
-    // Real melee insta combo: Primary + Berserker + Secondary (Musket) when both slots are ready in close range
+    // Real melee insta combo: Primary + Berserker + ranged Secondary (Musket/Bow/Crossbow) when both slots are ready
     if (
       settings.combat.musketSync &&
       settings.combat.doubleMusketSync &&
-      hasSecondaryWeapon(state) &&
+      hasRangedSec &&
       enemy &&
       hp >= 55 &&
       enemy.health <= 70 &&
@@ -48,7 +54,7 @@ export class FinishersModule {
     ) {
       state.flags.shotSyncCooldown = true;
       this.services.actionLock.lock(200);
-      if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
+      if (canBerserk) {
         protocol.equipHat(Hats.BERSERKER, true, false);
         this.services.hats.markTempSource("sync");
       }
@@ -79,12 +85,13 @@ export class FinishersModule {
       state.flags.hitSyncCooldown = true;
       this.services.actionLock.lock(180);
       protocol.selectSlot(ItemType.PRIMARY, true);
-      if (protocol.hatReady() && !this.services.isBullspamming() && state.player.hat !== Hats.BERSERKER) {
+      if (canBerserk) {
         protocol.equipHat(Hats.BERSERKER, true, false);
         this.services.hats.markTempSource("sync");
       }
       protocol.hit(nearAngle);
       weapons?.recordLocalSwing(ItemType.PRIMARY, now);
+      protocol.restoreWeapon(true);
       protocol.resumeHeldAttack();
       this.clearCooldown("hit", 750);
       return true;
@@ -92,7 +99,7 @@ export class FinishersModule {
 
     if (
       settings.combat.musketSync &&
-      hasSecondaryWeapon(state) &&
+      hasRangedSec &&
       enemy &&
       hp >= 55 &&
       enemy.health <= (settings.combat.doubleMusketSync ? 70 : 49) &&
