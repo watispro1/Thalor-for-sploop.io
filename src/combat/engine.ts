@@ -106,6 +106,7 @@ export class CombatEngine {
         this.weapons.recordEnemySwing(entityId, now);
       }
     });
+    opts.protocol.setManualHatHandler(() => this.hats.notifyManualEquip(1600));
   }
 
   notifyManualHatEquip(lockMs = 1600): void {

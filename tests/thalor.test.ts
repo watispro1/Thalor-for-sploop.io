@@ -1870,4 +1870,125 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     expect(mb.getLastBotNotice()).toContain("BotTwo");
     expect(mb.getLastBotNotice()).toContain("1006");
   });
+
+  it("clears ownedHats on DIED/SPAWN, respects autoBreakWeapon in restoreWeapon, guards selectSlot on failed send, and updates lastSentAngle + multiboxHooks", () => {
+    const api = createSploopAPI();
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const sent: Uint8Array[] = [];
+    let sendAllowed = true;
+    (api.socket as unknown as { isConnected: () => boolean; sendRaw: (b: Uint8Array) => boolean }).isConnected = () => true;
+    (api.socket as unknown as { isConnected: () => boolean; sendRaw: (b: Uint8Array) => boolean }).sendRaw = (b: Uint8Array) => {
+      if (!sendAllowed) return false;
+      sent.push(b);
+      return true;
+    };
+
+    const adapter = new SploopProtocolAdapter({
+      api,
+      state,
+      getSettings: () => settings,
+      notify: () => {},
+      onCombatTick: () => {},
+    });
+
+    // 1) Confirm hat ownership via MOVE_UPDATE, then DIED -> next equipHat must send 2 packets (buy+equip) again
+    state.player.id = 1;
+    state.player.sid = 7;
+    state.player.alive = true;
+    adapter.handleIncomingRaw(buildMoveUpdatePacket([
+      { type: RawEntityType.PLAYER, sid: 7, id: 1, x: 1000, y: 5000, hat: Hats.CRYSTAL },
+    ]));
+    adapter.handleIncomingRaw(new Uint8Array([ServerPacket.DIED]));
+    state.player.alive = true;
+    state.player.lastHatEquipTime = -5000;
+    sent.length = 0;
+    adapter.equipHat(Hats.CRYSTAL, true);
+    expect(sent.filter((p) => p[0] === ClientPacket.HAT && p[1] === Hats.CRYSTAL).length).toBe(2);
+
+    // 2) selectSlot must NOT mutate state.player.weapon when sendRawBytes returns false
+    state.itemBar.primary = 17;
+    state.itemBar.secondary = 15;
+    state.player.weapon = 17;
+    sendAllowed = false;
+    adapter.selectSlot(ItemType.SECONDARY, true);
+    expect(state.player.weapon).toBe(17);
+    sendAllowed = true;
+
+    // 3) restoreWeapon while breakingTrap must respect settings.combat.autoBreakWeapon = "primary"
+    sent.length = 0;
+    state.flags.breakingTrap = true;
+    settings.combat.autoBreakWeapon = "primary";
+    adapter.restoreWeapon(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 17)).toBe(true);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_BY_ID && p[1] === 15)).toBe(false);
+    state.flags.breakingTrap = false;
+
+    // 4) attack() updates lastSentAngle and Thalor methods forward to multiboxHooks
+    const mbEvents: string[] = [];
+    adapter.setMultiboxHooks({
+      onMove: (m) => mbEvents.push(`move:${m}`),
+      onAim: () => mbEvents.push("aim"),
+      onAttack: (_a, active) => mbEvents.push(`atk:${active}`),
+    });
+    adapter.attack(1.23);
+    expect(adapter.getLastSentAngle()).toBeCloseTo(1.23, 5);
+    adapter.stopAttack();
+    adapter.moveMask(5);
+    adapter.sendAngle(0.5);
+    expect(mbEvents).toEqual(["atk:true", "atk:false", "move:5", "aim"]);
+  });
+
+  it("stops Multibox slave idle moveMask(0) spam and ignores dead Master heartbeats", () => {
+    const api = createSploopAPI();
+    const state = createInitialState();
+    const settings = cloneSettings(DEFAULT_SETTINGS);
+    const sent: Uint8Array[] = [];
+    (api.socket as unknown as { isConnected: () => boolean; sendRaw: (b: Uint8Array) => boolean }).isConnected = () => true;
+    (api.socket as unknown as { isConnected: () => boolean; sendRaw: (b: Uint8Array) => boolean }).sendRaw = (b: Uint8Array) => {
+      sent.push(b);
+      return true;
+    };
+
+    const adapter = new SploopProtocolAdapter({
+      api,
+      state,
+      getSettings: () => settings,
+      notify: () => {},
+      onCombatTick: () => {},
+    });
+    const mb = new MultiboxManager({
+      state,
+      getSettings: () => settings,
+      protocol: adapter,
+      notify: () => {},
+    });
+
+    settings.multibox.enabled = true;
+    settings.multibox.role = "slave";
+    settings.multibox.followMaster = true;
+    settings.multibox.followDistance = 120;
+    state.player.alive = true;
+    state.player.x = 1000;
+    state.player.y = 5000;
+
+    // Dead master at (0, 0) must NOT make slave walk toward origin
+    mb.handleMessage({ type: "heartbeat", senderId: "m1", role: "master", x: 0, y: 0, alive: false, ts: Date.now() });
+    mb.tickSlaveFollow();
+    expect(sent.length).toBe(0);
+
+    // Alive master far away -> slave moves toward master
+    mb.handleMessage({ type: "heartbeat", senderId: "m1", role: "master", x: 1400, y: 5000, alive: true, ts: Date.now() });
+    mb.tickSlaveFollow();
+    expect(sent.some((p) => p[0] === ClientPacket.MOVE_ANGLE)).toBe(true);
+
+    // Master comes within followDistance -> sends moveMask(0) ONCE, then stays silent on subsequent idle ticks
+    sent.length = 0;
+    mb.handleMessage({ type: "heartbeat", senderId: "m1", role: "master", x: 1050, y: 5000, alive: true, ts: Date.now() });
+    mb.tickSlaveFollow();
+    mb.tickSlaveFollow();
+    mb.tickSlaveFollow();
+    expect(sent.filter((p) => p[0] === ClientPacket.MOVE && p[1] === 0).length).toBe(1);
+  });
 });
+

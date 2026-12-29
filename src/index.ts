@@ -1,5 +1,5 @@
 import { createSploopAPI, type SploopAPI } from "sploop.io-api";
-import { CombatEngine } from "./combat/index.js";
+import { CombatEngine, getBreakSlot } from "./combat/index.js";
 import { Hats, ItemType, STORAGE_NAMESPACE, THEMES, VERSION } from "./constants.js";
 import { MultiboxManager } from "./multibox.js";
 import { installSpinningSpikesHook, ThalorOverlay } from "./overlay.js";
@@ -241,7 +241,7 @@ function bootstrap(): void {
   api.commands.register({ name: "zoom", permission: "self", description: "Set/reset zoom", handler: ([a]) => runZoomCmd(a) });
   api.commands.register({ name: "debug", permission: "self", description: "Toggle debug overlays", handler: () => runDebugCmd() });
   api.commands.register({ name: "bug", permission: "self", description: "Open Bug Report tab", handler: () => runBugCmd() });
-  api.commands.register({ name: "profile", permission: "self", description: "Load a profile by name or number", handler: ([a]) => runProfileCmd(a) });
+  api.commands.register({ name: "profile", permission: "self", description: "Load a profile by name or number", handler: (args) => runProfileCmd(args.join(" ")) });
   api.commands.register({ name: "status", permission: "self", description: "Show status summary", handler: () => runStatusCmd() });
   api.commands.register({ name: "help", permission: "self", description: "List commands", handler: () => runHelpCmd() });
 
@@ -260,7 +260,7 @@ function bootstrap(): void {
     if (cmd === "zoom") { runZoomCmd(args[0]); return true; }
     if (cmd === "debug") { runDebugCmd(); return true; }
     if (cmd === "bug") { runBugCmd(); return true; }
-    if (cmd === "profile") { runProfileCmd(args[0]); return true; }
+    if (cmd === "profile") { runProfileCmd(args.join(" ")); return true; }
     if (cmd === "status") { runStatusCmd(); return true; }
     if (cmd === "help") { runHelpCmd(); return true; }
     return false;
@@ -333,8 +333,7 @@ function bootstrap(): void {
     if (code === kb.fastBreak && !state.flags.fastBreaking) {
       state.flags.fastBreaking = true;
       protocol.equipHat(Hats.DEMOLIST, true, false);
-      // Only switch to secondary if it's actually the Hammer (15); otherwise break with primary
-      const breakSlot = state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+      const breakSlot = getBreakSlot(state, settings);
       protocol.selectSlot(breakSlot, true);
       protocol.attack(state.mouse.angle);
       return true;

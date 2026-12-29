@@ -23,7 +23,7 @@ interface InternalHeadlessBot extends HeadlessBotInfo {
 }
 
 export type MultiboxMessage =
-  | { type: "heartbeat"; senderId: string; role: MultiboxRole; x: number; y: number; ts: number }
+  | { type: "heartbeat"; senderId: string; role: MultiboxRole; x: number; y: number; alive?: boolean; ts: number }
   | { type: "move"; senderId: string; mask: number }
   | { type: "aim"; senderId: string; angle: number }
   | { type: "attack"; senderId: string; angle: number; active: boolean }
@@ -37,6 +37,7 @@ export interface MultiboxPeer {
   role: MultiboxRole;
   x: number;
   y: number;
+  alive: boolean;
   lastSeen: number;
 }
 
@@ -82,6 +83,7 @@ export class MultiboxManager {
   private readonly getSettings: () => ThalorSettings;
   private readonly protocol: SploopProtocolAdapter;
   private readonly notify: (type: "info" | "warning" | "error", title: string, desc: string, ms?: number) => void;
+  private followingMoving = false;
 
   constructor(opts: {
     state: ThalorState;
@@ -123,6 +125,7 @@ export class MultiboxManager {
         role: this.getSettings().multibox.role,
         x: this.state.player.x,
         y: this.state.player.y,
+        alive: this.state.player.alive,
         ts: Date.now(),
       });
     }, 1000);
@@ -138,6 +141,7 @@ export class MultiboxManager {
       this.channel = null;
     }
     this.channelName = "";
+    this.followingMoving = false;
     this.peers.clear();
     this.despawnAllBots();
   }
@@ -474,15 +478,26 @@ export class MultiboxManager {
       }
     }
 
-    if (!mb.enabled || mb.role !== "slave" || !mb.followMaster || !this.state.player.alive) return;
+    if (!mb.enabled || mb.role !== "slave" || !mb.followMaster || !this.state.player.alive) {
+      this.followingMoving = false;
+      return;
+    }
     const master = this.getMasterPeer();
-    if (!master) return;
+    if (!master || !master.alive) {
+      if (this.followingMoving) {
+        this.followingMoving = false;
+        this.protocol.moveMask(0);
+      }
+      return;
+    }
     const dx = master.x - this.state.player.x;
     const dy = master.y - this.state.player.y;
     const dist = Math.hypot(dx, dy);
     if (dist > mb.followDistance) {
+      this.followingMoving = true;
       this.protocol.moveAngle(Math.atan2(dy, dx));
-    } else {
+    } else if (this.followingMoving) {
+      this.followingMoving = false;
       this.protocol.moveMask(0);
     }
   }
@@ -499,6 +514,7 @@ export class MultiboxManager {
         role: msg.role,
         x: msg.x,
         y: msg.y,
+        alive: msg.alive !== false,
         lastSeen: Date.now(),
       });
       return;

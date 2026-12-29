@@ -323,6 +323,7 @@ export class SploopProtocolAdapter {
     | ((ev: { entity: TrackedEntity; x: number; y: number; prevNearestEnemy: TrackedEntity | null }) => void)
     | null = null;
   private attackAnimationHandler: ((entityId: number) => void) | null = null;
+  private manualHatHandler: ((hatId: number) => void) | null = null;
   private gameWs: WebSocket | null = null;
   private nativeSend: ((data: string | ArrayBufferLike | Blob | ArrayBufferView) => void) | null = null;
   private readonly attachedSockets = new WeakSet<WebSocket>();
@@ -345,6 +346,10 @@ export class SploopProtocolAdapter {
 
   setMultiboxHooks(hooks: MultiboxBroadcastHooks): void {
     this.multiboxHooks = hooks;
+  }
+
+  setManualHatHandler(handler: ((hatId: number) => void) | null): void {
+    this.manualHatHandler = handler;
   }
 
   /**
@@ -438,6 +443,7 @@ export class SploopProtocolAdapter {
           this.addEventListener("close", () => {
             if (adapter.gameWs === this) {
               adapter.gameWs = null;
+              adapter.ownedHats.clear();
               adapter.state.entities.clear();
               adapter.state.nearestEnemy = null;
               adapter.state.enemiesList = [];
@@ -493,6 +499,17 @@ export class SploopProtocolAdapter {
         } else if (op === ClientPacket.MOVE) {
           this.multiboxHooks.onMove?.(val);
         } else if (op === ClientPacket.HAT) {
+          this.state.player.currentHat = val;
+          this.state.player.lastHatEquipTime = performance.now();
+          if (
+            val !== Hats.UNEQUIP &&
+            val !== Hats.DEMOLIST &&
+            val !== Hats.SCUBA &&
+            val !== Hats.JUNGLE
+          ) {
+            this.state.player.savedHat = val;
+          }
+          this.manualHatHandler?.(val);
           this.multiboxHooks.onHat?.(val);
         } else if (op === ClientPacket.CHAT && bytes.length >= 2) {
           const text = this.decoder.decode(bytes.subarray(1)).replace(/\0+$/g, "").trim();
@@ -624,7 +641,9 @@ export class SploopProtocolAdapter {
   }
 
   moveMask(mask: number): void {
-    this.sendRawBytes([ClientPacket.MOVE, mask & 0xff]);
+    if (this.sendRawBytes([ClientPacket.MOVE, mask & 0xff])) {
+      this.multiboxHooks.onMove?.(mask & 0xff);
+    }
   }
 
   moveAngle(rad: number): void {
@@ -636,6 +655,7 @@ export class SploopProtocolAdapter {
     const [lo, hi] = encodeAngle16(rad);
     if (this.sendRawBytes([ClientPacket.ANGLE, lo, hi])) {
       this.lastSentAngle = rad;
+      this.multiboxHooks.onAim?.(rad);
     }
   }
 
@@ -667,26 +687,41 @@ export class SploopProtocolAdapter {
       if (!force && this.state.player.weapon === this.state.itemBar.primary) return;
       // Match Dsync Client: send BOTH SELECT_BY_ID ([2, id]) AND SELECT_ITEM ([0, slot])
       // so the active hotbar slot never stays stuck on trap/spike/food after placing.
-      this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
-      this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
-      this.state.player.weapon = this.state.itemBar.primary;
+      const ok1 = this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.primary]);
+      const ok2 = this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.PRIMARY]);
+      if (ok1 || ok2) {
+        this.state.player.weapon = this.state.itemBar.primary;
+      }
       return;
     }
     if (slotType === ItemType.SECONDARY && this.state.itemBar.secondary >= 0) {
       if (!force && this.state.player.weapon === this.state.itemBar.secondary) return;
-      this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
-      this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.SECONDARY]);
-      this.state.player.weapon = this.state.itemBar.secondary;
+      const ok1 = this.sendRawBytes([ClientPacket.SELECT_BY_ID, this.state.itemBar.secondary]);
+      const ok2 = this.sendRawBytes([ClientPacket.SELECT_ITEM, ItemType.SECONDARY]);
+      if (ok1 || ok2) {
+        this.state.player.weapon = this.state.itemBar.secondary;
+      }
       return;
     }
-    this.state.player.weapon = -1;
-    this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType]);
+    if (this.sendRawBytes([ClientPacket.SELECT_ITEM, slotType])) {
+      this.state.player.weapon = -1;
+    }
   }
 
   restoreWeapon(force = true): void {
     // While breaking a trap, never restore back to Bow/Crossbow/Musket/Pearl — keep break weapon
     if (this.state.flags.breakingTrap) {
-      const breakSlot = this.state.itemBar.secondary === 15 ? ItemType.SECONDARY : ItemType.PRIMARY;
+      const pref = this.getSettings().combat.autoBreakWeapon || "auto";
+      const breakSlot =
+        pref === "primary"
+          ? ItemType.PRIMARY
+          : pref === "secondary"
+            ? hasSecondaryWeapon(this.state)
+              ? ItemType.SECONDARY
+              : ItemType.PRIMARY
+            : this.state.itemBar.secondary === 15
+              ? ItemType.SECONDARY
+              : ItemType.PRIMARY;
       this.selectSlot(breakSlot, force);
       return;
     }
@@ -699,11 +734,16 @@ export class SploopProtocolAdapter {
 
   attack(angleRad: number): void {
     const [lo, hi] = encodeAngle16(angleRad);
-    this.sendRawBytes([ClientPacket.ATTACK, lo, hi]);
+    if (this.sendRawBytes([ClientPacket.ATTACK, lo, hi])) {
+      this.lastSentAngle = angleRad;
+      this.multiboxHooks.onAttack?.(angleRad, true);
+    }
   }
 
   stopAttack(): void {
-    this.sendRawBytes([ClientPacket.STOP_ATTACK]);
+    if (this.sendRawBytes([ClientPacket.STOP_ATTACK])) {
+      this.multiboxHooks.onAttack?.(this.state.mouse.angle, false);
+    }
   }
 
   hit(angleRad: number): void {
@@ -899,6 +939,7 @@ export class SploopProtocolAdapter {
     switch (type) {
       case ServerPacket.SPAWN: {
         const data = isString ? jsonArr! : bytes!;
+        this.ownedHats.clear();
         this.state.player.alive = true;
         this.state.player.health = 100;
         this.state.player.hat = 0;
@@ -961,7 +1002,10 @@ export class SploopProtocolAdapter {
           }
           if (offered.length > 0) {
             const match = offered.find((id) => pathIds.includes(id)) ?? offered[0]!;
-            setTimeout(() => this.upgradeItem(match), 90);
+            const wasAlive = this.state.player.alive;
+            setTimeout(() => {
+              if (!wasAlive || this.state.player.alive) this.upgradeItem(match);
+            }, 90);
           }
         }
         break;
@@ -991,6 +1035,7 @@ export class SploopProtocolAdapter {
       }
 
       case ServerPacket.DIED: {
+        this.ownedHats.clear();
         this.state.player.alive = false;
         this.state.player.sid = 0;
         this.state.player.hat = 0;
