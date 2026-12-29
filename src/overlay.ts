@@ -10,54 +10,69 @@ const SPIKE_IMAGE_PATTERNS = ["hard_spike.png", "spike.png", "wood_spike.png"];
 export function installSpinningSpikesHook(getSettings: () => ThalorSettings): void {
   if (typeof CanvasRenderingContext2D === "undefined") return;
   const NativeDrawImage = CanvasRenderingContext2D.prototype.drawImage;
+  const nativeDraw = NativeDrawImage as (this: CanvasRenderingContext2D, ...args: unknown[]) => void;
 
   CanvasRenderingContext2D.prototype.drawImage = function (
     this: CanvasRenderingContext2D,
     img: CanvasImageSource,
-    ...args: number[]
   ): void {
     const settings = getSettings();
     if (
-      settings.visuals.spinningSpikes &&
-      this.canvas &&
-      this.canvas.id === "game-canvas" &&
-      img instanceof HTMLImageElement &&
-      img.src &&
-      SPIKE_IMAGE_PATTERNS.some((p) => img.src.includes(p))
+      !settings.visuals.spinningSpikes ||
+      !this.canvas ||
+      this.canvas.id !== "game-canvas" ||
+      !(img instanceof HTMLImageElement) ||
+      !img.src ||
+      !SPIKE_IMAGE_PATTERNS.some((p) => img.src.includes(p))
     ) {
-      let x = 0;
-      let y = 0;
-      let w = 0;
-      let h = 0;
-      if (args.length === 2) {
-        [x, y] = args as [number, number];
-        w = img.width;
-        h = img.height;
-      } else if (args.length === 4) {
-        [x, y, w, h] = args as [number, number, number, number];
-      } else if (args.length === 8) {
-        [, , , , x, y, w, h] = args as [number, number, number, number, number, number, number, number];
-      } else {
-        return (NativeDrawImage as (...a: unknown[]) => void).apply(this, [img, ...args]);
-      }
+      return nativeDraw.apply(this, arguments as unknown as unknown[]);
+    }
 
-      const speed = Number(settings.visuals.spikeSpinSpeed) || 2;
-      const rot = ((performance.now() / 1000) * speed) % (Math.PI * 2);
+    const argc = arguments.length;
+    const speed = Number(settings.visuals.spikeSpinSpeed) || 2;
+    const rot = ((performance.now() / 1000) * speed) % (Math.PI * 2);
+
+    if (argc === 3) {
+      const x = arguments[1] as number;
+      const y = arguments[2] as number;
+      const w = img.width;
+      const h = img.height;
       this.save();
       this.translate(x + w / 2, y + h / 2);
       this.rotate(rot);
-      (NativeDrawImage as (this: CanvasRenderingContext2D, img: CanvasImageSource, dx: number, dy: number, dw: number, dh: number) => void).call(
-        this,
-        img,
-        -w / 2,
-        -h / 2,
-        w,
-        h,
-      );
+      nativeDraw.call(this, img, -w / 2, -h / 2, w, h);
       this.restore();
       return;
     }
-    return (NativeDrawImage as (...a: unknown[]) => void).apply(this, [img, ...args]);
+    if (argc === 5) {
+      const x = arguments[1] as number;
+      const y = arguments[2] as number;
+      const w = arguments[3] as number;
+      const h = arguments[4] as number;
+      this.save();
+      this.translate(x + w / 2, y + h / 2);
+      this.rotate(rot);
+      nativeDraw.call(this, img, -w / 2, -h / 2, w, h);
+      this.restore();
+      return;
+    }
+    if (argc === 9) {
+      const sx = arguments[1] as number;
+      const sy = arguments[2] as number;
+      const sw = arguments[3] as number;
+      const sh = arguments[4] as number;
+      const dx = arguments[5] as number;
+      const dy = arguments[6] as number;
+      const dw = arguments[7] as number;
+      const dh = arguments[8] as number;
+      this.save();
+      this.translate(dx + dw / 2, dy + dh / 2);
+      this.rotate(rot);
+      nativeDraw.call(this, img, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh);
+      this.restore();
+      return;
+    }
+    return nativeDraw.apply(this, arguments as unknown as unknown[]);
   } as typeof CanvasRenderingContext2D.prototype.drawImage;
 }
 

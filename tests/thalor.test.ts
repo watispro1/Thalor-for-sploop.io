@@ -15,7 +15,7 @@ import {
   SploopProtocolAdapter,
 } from "../src/protocol.js";
 import { MultiboxManager } from "../src/multibox.js";
-import { ThalorOverlay } from "../src/overlay.js";
+import { installSpinningSpikesHook, ThalorOverlay } from "../src/overlay.js";
 import { checkForUpdates, compareSemver, parseUserscriptVersion } from "../src/updater.js";
 import { buildBugReportMarkdown, buildGitHubIssueUrl } from "../src/ui/index.js";
 import {
@@ -1990,5 +1990,69 @@ describe("Thalor v2.0.0 — sploop.io-api integration & protocol", () => {
     mb.tickSlaveFollow();
     expect(sent.filter((p) => p[0] === ClientPacket.MOVE && p[1] === 0).length).toBe(1);
   });
+
+  it("preserves 9-arg drawImage source crop in installSpinningSpikesHook and compares prerelease semver + times out update checks", async () => {
+    // 1) Semver prerelease comparison: release > prerelease
+    expect(compareSemver("3.1.0", "3.1.0-beta.1")).toBe(1);
+    expect(compareSemver("3.1.0-beta.1", "3.1.0")).toBe(-1);
+    expect(compareSemver("3.1.0-beta.2", "3.1.0-beta.1")).toBe(1);
+
+    // 2) checkForUpdates passes an AbortSignal and aborts hung fetches
+    let sawSignal = false;
+    const res = await checkForUpdates(
+      "3.1.0",
+      ((_url: string, init?: RequestInit) => {
+        sawSignal = Boolean(init?.signal);
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(new Error("Request timed out")));
+        });
+      }) as unknown as typeof fetch,
+      25,
+    );
+    expect(sawSignal).toBe(true);
+    expect(res.error).toBeTruthy();
+
+    // 3) 9-arg drawImage preserves sx, sy, sw, sh when spinningSpikes is enabled
+    const g = globalThis as unknown as { CanvasRenderingContext2D?: { prototype: { drawImage: (...a: unknown[]) => void } } };
+    const origCtor = g.CanvasRenderingContext2D;
+    const calls: unknown[][] = [];
+    const FakeCtx2D = function () {};
+    FakeCtx2D.prototype.drawImage = function (...a: unknown[]) {
+      calls.push(a);
+    };
+    g.CanvasRenderingContext2D = FakeCtx2D as unknown as typeof g.CanvasRenderingContext2D;
+    try {
+      const settings = cloneSettings(DEFAULT_SETTINGS);
+      settings.visuals.spinningSpikes = true;
+      installSpinningSpikesHook(() => settings);
+
+      const img = document.createElement("img");
+      img.src = "https://sploop.io/img/entity/hard_spike.png";
+      const fakeCanvas = document.createElement("canvas");
+      fakeCanvas.id = "game-canvas";
+      const fakeCtx = {
+        canvas: fakeCanvas,
+        save: () => {},
+        translate: () => {},
+        rotate: () => {},
+        restore: () => {},
+      } as unknown as CanvasRenderingContext2D;
+
+      g.CanvasRenderingContext2D!.prototype.drawImage.call(
+        fakeCtx,
+        img,
+        10, 20, 32, 32,
+        100, 200, 64, 64,
+      );
+      expect(calls.length).toBe(1);
+      expect(calls[0]!.length).toBe(9);
+      expect(calls[0]!.slice(1, 5)).toEqual([10, 20, 32, 32]);
+      expect(calls[0]!.slice(5)).toEqual([-32, -32, 64, 64]);
+    } finally {
+      if (origCtor === undefined) delete g.CanvasRenderingContext2D;
+      else g.CanvasRenderingContext2D = origCtor;
+    }
+  });
 });
+
 

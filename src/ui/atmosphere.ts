@@ -1,8 +1,21 @@
 import type { ThalorSettings } from "../settings/index.js";
 
+const CLUTTER_IDS = [
+  "da-left",
+  "da-right",
+  "lostworld-io_300x250_2",
+  "lostworld-io_970x250",
+  "game-bottom-content",
+  "alsoTryImg",
+  "cross-promo",
+  "google_play",
+  "policy",
+];
+
 /** Page-level cosmetics that live outside the shadow root: night tint + stars, clean UI, chat hiding. */
 export class Atmosphere {
   private overlay: HTMLDivElement | null = null;
+  private starTimer: ReturnType<typeof setInterval> | null = null;
   private stars = 0;
 
   constructor(private readonly getSettings: () => ThalorSettings) {}
@@ -21,36 +34,45 @@ export class Atmosphere {
     this.overlay.id = "thalor-night-overlay";
     document.body.appendChild(this.overlay);
 
-    setInterval(() => {
-      const v = this.getSettings().visuals;
-      if (!v.nightMode || v.performanceMode || document.hidden || this.stars >= 14) return;
-      this.stars++;
-      const star = document.createElement("div");
-      star.className = "thalor-star";
-      star.style.left = `${Math.random() * 100}vw`;
-      star.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
-      document.body.appendChild(star);
-      setTimeout(() => {
-        star.remove();
-        this.stars = Math.max(0, this.stars - 1);
-      }, 5100);
-    }, 360);
-
-    if (this.getSettings().visuals.cleanUi) setTimeout(() => this.hideClutter(), 600);
+    setTimeout(() => this.applyCleanUi(this.getSettings().visuals.cleanUi), 600);
   }
 
   sync(): void {
     const s = this.getSettings();
+    const wantStars = s.visuals.nightMode && !s.visuals.performanceMode;
     this.overlay?.classList.toggle("active", s.visuals.nightMode);
+    this.syncStarTimer(wantStars);
+    this.applyCleanUi(s.visuals.cleanUi);
     const chat = document.getElementById("chat-wrapper");
     if (chat) chat.style.visibility = s.misc.hideGameChat ? "hidden" : "";
   }
 
-  private hideClutter(): void {
-    const ids = ["da-left", "da-right", "lostworld-io_300x250_2", "lostworld-io_970x250", "game-bottom-content", "alsoTryImg", "cross-promo", "google_play", "policy"];
-    for (const id of ids) {
+  private syncStarTimer(active: boolean): void {
+    if (active && this.starTimer === null) {
+      this.starTimer = setInterval(() => {
+        const v = this.getSettings().visuals;
+        if (!v.nightMode || v.performanceMode || document.hidden || this.stars >= 14) return;
+        this.stars++;
+        const star = document.createElement("div");
+        star.className = "thalor-star";
+        star.style.left = `${Math.random() * 100}vw`;
+        star.style.animationDuration = `${2.5 + Math.random() * 2.5}s`;
+        document.body.appendChild(star);
+        setTimeout(() => {
+          star.remove();
+          this.stars = Math.max(0, this.stars - 1);
+        }, 5100);
+      }, 360);
+    } else if (!active && this.starTimer !== null) {
+      clearInterval(this.starTimer);
+      this.starTimer = null;
+    }
+  }
+
+  private applyCleanUi(hide: boolean): void {
+    for (const id of CLUTTER_IDS) {
       const el = document.getElementById(id);
-      if (el) el.style.display = "none";
+      if (el) el.style.display = hide ? "none" : "";
     }
   }
 }

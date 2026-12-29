@@ -64,10 +64,11 @@ export function compareSemver(a: string, b: string): number {
 export async function checkForUpdates(
   currentVersion: string,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs = 8000,
 ): Promise<UpdateCheckResult> {
   const checkedAt = Date.now();
   const controller = typeof AbortController === "undefined" ? null : new AbortController();
-  const timeout = controller ? setTimeout(() => controller.abort(), 8_000) : null;
+  const timeout = controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : null;
   try {
     const res = await fetchImpl(`${UPDATE_RAW_URL}?t=${checkedAt}`, { cache: "no-store", signal: controller?.signal });
     if (!res.ok) {

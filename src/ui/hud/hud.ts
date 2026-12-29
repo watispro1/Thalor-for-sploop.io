@@ -258,8 +258,10 @@ export class HudManager {
       r("fps").dataset.tone = fps >= 50 ? "good" : fps >= 30 ? "warn" : "bad";
       r("ping").textContent = `${ping}ms`;
       r("ping").dataset.tone = ping < 60 ? "good" : ping < 130 ? "warn" : "bad";
-      r("cps").textContent = String(pruneTimestamps(state.stats.cpsTimestamps));
-      r("pps").textContent = String(pruneTimestamps(state.stats.ppsTimestamps));
+      state.stats.cps = pruneTimestamps(state.stats.cpsTimestamps);
+      state.stats.pps = pruneTimestamps(state.stats.ppsTimestamps);
+      r("cps").textContent = String(state.stats.cps);
+      r("pps").textContent = String(state.stats.pps);
       r("kills").textContent = String(state.player.kills);
       r("hat").textContent = HAT_NAMES[state.player.currentHat] || "None";
 

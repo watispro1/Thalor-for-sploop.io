@@ -261,6 +261,7 @@ export class ThalorUI {
   }
 
   private tick(): void {
+    if (typeof document !== "undefined" && document.hidden) return;
     this.hud?.update();
     this.menu?.update();
   }
