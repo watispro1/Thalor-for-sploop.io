@@ -32,6 +32,7 @@ export class TrapEscapeModule {
     ringPlaced: number;
     lastRingAt: number;
   } | null = null;
+  private detectedTrapId: number | null = null;
   private spikeTargetId: number | null = null;
   private spikeTargetUntil = 0;
   private lastTrapSwingAt = 0;
@@ -43,7 +44,7 @@ export class TrapEscapeModule {
   }
 
   isTrapped(): boolean {
-    return this.trapSession !== null;
+    return this.trapSession !== null || this.detectedTrapId !== null;
   }
 
   hasLethalSpike(): boolean {
@@ -113,6 +114,7 @@ export class TrapEscapeModule {
     if (!this.trapSession) return;
     const { state, protocol, getSettings } = this.deps;
     this.trapSession = null;
+    this.detectedTrapId = null;
     this.spikeTargetId = null;
     state.flags.breakingTrap = false;
     state.flags.trapId = null;
@@ -149,6 +151,7 @@ export class TrapEscapeModule {
 
   updateDetection(tick: CombatTick): TrapDetection {
     const enemyTrap = this.detectTrap(tick.origin);
+    this.detectedTrapId = enemyTrap ? enemyTrap.id : null;
     const lethalSpike = enemyTrap ? this.detectLethalSpike(tick.origin, tick.now) : null;
     const canAutoBreak = !tick.isLegit && tick.settings.combat.autoBreakTrap;
     if (!enemyTrap && this.trapSession) {
@@ -279,6 +282,7 @@ export class TrapEscapeModule {
 
   reset(): void {
     this.trapSession = null;
+    this.detectedTrapId = null;
     this.spikeTargetId = null;
     this.holdingAttack = false;
     this.deps.state.flags.breakingTrap = false;

@@ -765,3 +765,145 @@ describe("weapon reload and enemy swing tracking", () => {
     expect(combat.isBullspamming()).toBe(false);
   });
 });
+
+describe("healing lifecycle, Anti-Sync timing, and first-tick trap detection", () => {
+  it("cancels pending heal timers on reset so death+respawn never spawns duplicate heal loops", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const healing = new HealingModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock, damage, hats, isTrapped: () => false, onHealPlaced: () => {} },
+    );
+
+    settings.combat.healMode = "lovey";
+    settings.combat.antiClownHeal = false;
+    state.player.health = 75; // lovey delay = 110ms, below bigHit (>=30) threshold
+    healing.tick(buildCombatTick(state, settings));
+
+    // Die after 50ms (before the first 110ms timer fires), reset, then respawn at 60ms
+    vi.advanceTimersByTime(50);
+    state.player.alive = false;
+    healing.reset();
+
+    vi.advanceTimersByTime(10);
+    state.player.alive = true;
+    state.player.health = 75;
+    healing.tick(buildCombatTick(state, settings));
+
+    // At t=115ms the stale first-life timer would have fired if not cancelled
+    vi.advanceTimersByTime(55);
+    const foodsBeforeSecondLife = sent.filter(
+      (p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD,
+    );
+    expect(foodsBeforeSecondLife.length).toBe(0);
+
+    // At t=175ms (115ms after respawn), only the single second-life heal fires
+    vi.advanceTimersByTime(60);
+    const foodsAfterSecondLife = sent.filter(
+      (p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD,
+    );
+    expect(foodsAfterSecondLife.length).toBe(1);
+    vi.useRealTimers();
+  });
+
+  it("delivers Anti-Sync heal after shame floor in Hybrid mode and tracks Lovey raw burst heals", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    let healCallbacks = 0;
+    const healing = new HealingModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock, damage, hats, isTrapped: () => false, onHealPlaced: () => { healCallbacks++; } },
+    );
+
+    // Hybrid + antiClownHeal ON, damage just happened (lastDamageAt = now), autoHeal OFF so only Anti-Sync can heal
+    settings.combat.autoHeal = false;
+    settings.combat.antiSync = true;
+    settings.combat.antiClownHeal = true;
+    settings.combat.healMode = "hybrid";
+    state.player.health = 55;
+    state.flags.lastDamageAt = performance.now();
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 28, hat: 0, team: 0, health: 100, alive: true,
+    };
+
+    expect(healing.tick(buildCombatTick(state, settings))).toBe(true);
+    // Must not silently drop at 20-40ms; must actually eat once the 115ms shame floor clears
+    vi.advanceTimersByTime(140);
+    const hybridFoods = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD);
+    expect(hybridFoods.length).toBe(1);
+    expect(healCallbacks).toBe(1);
+
+    // Lovey raw burst at hp <= 50 must still notify onHealPlaced and acquire ActionLock
+    sent.length = 0;
+    healCallbacks = 0;
+    actionLock.reset();
+    state.flags.antiSyncCooldown = false;
+    settings.combat.healMode = "lovey";
+    settings.combat.antiClownHeal = false;
+    state.player.health = 45;
+
+    expect(healing.tick(buildCombatTick(state, settings))).toBe(true);
+    const loveyFoods = sent.filter((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD);
+    expect(loveyFoods.length).toBe(2);
+    expect(healCallbacks).toBe(2);
+    expect(actionLock.isLocked(performance.now())).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("applies high_ping 195ms pacing on the very first heal when ping >= 80", () => {
+    vi.useFakeTimers();
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const actionLock = new ActionLock();
+    const damage = new DamageTracker(state);
+    const hats = new HatArbiter({ state, protocol }, damage);
+    const healing = new HealingModule(
+      { state, getSettings: () => settings, protocol, notify: () => {} },
+      { actionLock, damage, hats, isTrapped: () => false, onHealPlaced: () => {} },
+    );
+
+    settings.combat.healMode = "high_ping";
+    settings.combat.antiClownHeal = false;
+    state.stats.ping = 110;
+    state.player.health = 60;
+    healing.tick(buildCombatTick(state, settings));
+
+    // Should not fire at 120ms (old fallback was 70-95ms)
+    vi.advanceTimersByTime(120);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(false);
+    // Fires at 195ms
+    vi.advanceTimersByTime(80);
+    expect(sent.some((p) => p[0] === ClientPacket.SELECT_ITEM && p[1] === ItemType.FOOD)).toBe(true);
+    vi.useRealTimers();
+  });
+
+  it("reports isTrapped() true on tick 1 before healing runs so Anti-Sync does not equip Crystal while trapped", () => {
+    const { state, settings, protocol, sent } = makeTestHarness();
+    const combat = new CombatEngine({ state, getSettings: () => settings, protocol, notify: () => {} });
+
+    settings.combat.autoBreakTrap = false;
+    settings.combat.antiSync = true;
+    state.player.lastHatEquipTime = -5000;
+    state.player.health = 55;
+    state.entities.set(781, {
+      id: 781, sid: 99, type: RawEntityType.TRAP, x: 1015, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 0, hat: 0, team: 0, health: 100, alive: true,
+    });
+    state.nearestEnemy = {
+      id: 99, sid: 99, type: RawEntityType.PLAYER, x: 1120, y: 5000,
+      vx: 0, vy: 0, dir: 0, weapon: 28, hat: 0, team: 0, health: 100, alive: true,
+    };
+
+    combat.tick();
+    // Anti-Sync must see isTrapped() === true on tick 1 and NOT swap to Crystal
+    const hats = sent.filter((p) => p[0] === ClientPacket.HAT).map((p) => p[1]);
+    expect(hats).not.toContain(Hats.CRYSTAL);
+  });
+});
+

@@ -38,6 +38,9 @@ export class HealingModule {
   private readonly deps: CombatDeps;
   private readonly services: HealingServices;
   private healLoopActive = false;
+  private healLoopTimer: ReturnType<typeof setTimeout> | null = null;
+  private loopGeneration = 0;
+  private lifeGeneration = 0;
   private readonly recentHealTimes: number[] = [];
   private lastHealAt = -Infinity;
   private lastTickHp = 100;
@@ -96,6 +99,7 @@ export class HealingModule {
   private startHealLoop(): void {
     if (this.healLoopActive) return;
     this.healLoopActive = true;
+    const gen = ++this.loopGeneration;
 
     const settings0 = this.deps.getSettings();
     const hp0 = this.deps.state.player.health;
@@ -110,15 +114,22 @@ export class HealingModule {
       ? Math.floor(130 + Math.random() * 80)
       : mode0 === "lovey" && !settings0.combat.antiClownHeal
         ? getLoveyHealDelay(hp0)
-        : urgentHitSpam && !settings0.combat.antiClownHeal
-          ? Math.floor(25 + Math.random() * 25)
-          : mode0 === "hybrid"
-            ? Math.max(TICK_SHAME_MS, getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22))
-            : settings0.combat.antiClownHeal
-              ? Math.floor(
-                  (hp0 < 40 ? Math.max(TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28,
-                )
-              : Math.floor(70 + Math.random() * 25);
+        : mode0 === "high_ping"
+          ? ping0 >= 80
+            ? 195
+            : Math.max(
+                settings0.combat.antiClownHeal ? TICK_SHAME_MS : 65,
+                getLoveyHealDelay(hp0) + Math.floor(Math.random() * 20),
+              )
+          : urgentHitSpam && !settings0.combat.antiClownHeal
+            ? Math.floor(25 + Math.random() * 25)
+            : mode0 === "hybrid"
+              ? Math.max(TICK_SHAME_MS, getLoveyHealDelay(hp0) + Math.floor(Math.random() * 22))
+              : settings0.combat.antiClownHeal
+                ? Math.floor(
+                    (hp0 < 40 ? Math.max(TICK_SHAME_MS, baseDelay - 25) : baseDelay - 15) + Math.random() * 28,
+                  )
+                : Math.floor(70 + Math.random() * 25);
 
     const initialFloor = settings0.combat.antiClownHeal && mode0 !== "lovey" ? TICK_SHAME_MS : 20;
     const initialDelay =
@@ -127,6 +138,8 @@ export class HealingModule {
         : rawInitial;
 
     const step = () => {
+      this.healLoopTimer = null;
+      if (gen !== this.loopGeneration || !this.healLoopActive) return;
       try {
         const settings = this.deps.getSettings();
         const hp = this.deps.state.player.health;
@@ -143,7 +156,7 @@ export class HealingModule {
 
         if (!this.performSafeHeal()) {
           const wait = this.msUntilSafeEat(performance.now(), settings);
-          setTimeout(step, Math.max(15, wait + 4 + Math.floor(Math.random() * 12)));
+          this.healLoopTimer = setTimeout(step, Math.max(15, wait + 4 + Math.floor(Math.random() * 12)));
           return;
         }
 
@@ -185,13 +198,14 @@ export class HealingModule {
         } else {
           nextDelay = Math.max(155, cfgDelay + 25) + Math.floor(Math.random() * 35);
         }
-        setTimeout(step, Math.max(healMode === "lovey" ? 20 : 65, nextDelay));
+        this.healLoopTimer = setTimeout(step, Math.max(healMode === "lovey" ? 20 : 65, nextDelay));
       } catch {
         this.healLoopActive = false;
+        this.healLoopTimer = null;
       }
     };
 
-    setTimeout(step, initialDelay);
+    this.healLoopTimer = setTimeout(step, initialDelay);
   }
 
   /** Returns true when Anti-Sync fired on this tick. */
@@ -214,8 +228,9 @@ export class HealingModule {
     ) {
       antiSyncFired = true;
       state.flags.antiSyncCooldown = true;
+      const lifeGen = this.lifeGeneration;
 
-      // Equip Crystal Gear to cut incoming burst damage — never fight Naginata finisher, manual lock, Scuba, or Immunity
+      // Equip Crystal Gear to cut incoming burst damage; never fight Naginata finisher, manual lock, Scuba, or Immunity
       const finisherWindow = settings.combat.naginataSync && enemy.health <= 65 && hp >= 55;
       const hatSource = this.services.hats.getActiveSource();
       const hatBusy =
@@ -227,20 +242,34 @@ export class HealingModule {
 
       const isLoveyRaw = settings.combat.healMode === "lovey" || !settings.combat.antiClownHeal;
       if (isLoveyRaw && hp <= 50) {
-        protocol.place(ItemType.FOOD, state.mouse.angle);
-        protocol.place(ItemType.FOOD, state.mouse.angle);
+        this.performSafeHeal();
+        this.performSafeHeal();
       } else {
+        const safeWait = isLoveyRaw ? 0 : this.msUntilSafeEat(now, settings);
+        const firstDelay = isLoveyRaw
+          ? 0
+          : Math.max(safeWait > 0 ? safeWait + 4 : 0, Math.floor(20 + Math.random() * 20));
         setTimeout(() => {
-          if (!state.player.alive || state.player.health > 88) return;
-          this.performSafeHeal();
-          if (hp <= 50 && state.player.alive && state.player.health <= 75) {
+          if (lifeGen !== this.lifeGeneration || !state.player.alive || state.player.health > 88) return;
+          if (!this.performSafeHeal()) {
+            const retryWait = this.msUntilSafeEat(performance.now(), this.deps.getSettings());
             setTimeout(() => {
-              if (state.player.alive && state.player.health <= 80) {
+              if (lifeGen === this.lifeGeneration && state.player.alive && state.player.health <= 88) {
                 this.performSafeHeal();
               }
-            }, isLoveyRaw ? 25 : 95);
+            }, Math.max(10, retryWait + 4));
           }
-        }, isLoveyRaw ? 0 : Math.floor(20 + Math.random() * 20));
+          if (hp <= 50 && state.player.alive && state.player.health <= 75) {
+            const followDelay = isLoveyRaw
+              ? 25
+              : Math.max(95, this.msUntilSafeEat(performance.now(), this.deps.getSettings()) + 4);
+            setTimeout(() => {
+              if (lifeGen === this.lifeGeneration && state.player.alive && state.player.health <= 80) {
+                this.performSafeHeal();
+              }
+            }, followDelay);
+          }
+        }, firstDelay);
       }
       this.startHealLoop();
       notify("warning", "Anti-Sync", "Blocked insta-kill burst!", 1600);
@@ -250,19 +279,22 @@ export class HealingModule {
     }
 
     // Never eat on the same tick (0ms) that damage appeared — schedule after >1 server tick to avoid shame
+    const healMode = settings.combat.healMode || "hybrid";
     if (
       !antiSyncFired &&
       bigHit &&
       !isLegit &&
       settings.combat.autoHeal &&
-      (settings.combat.healMode || "hybrid") !== "safe"
+      healMode !== "safe" &&
+      !(healMode === "high_ping" && state.stats.ping >= 80)
     ) {
+      const lifeGen = this.lifeGeneration;
       const waitMs =
-        settings.combat.healMode === "lovey" && !settings.combat.antiClownHeal
+        healMode === "lovey" && !settings.combat.antiClownHeal
           ? getLoveyHealDelay(hp)
           : Math.max(TICK_SHAME_MS + 5, getLoveyHealDelay(hp));
       setTimeout(() => {
-        if (state.player.alive && state.player.health <= 95) {
+        if (lifeGen === this.lifeGeneration && state.player.alive && state.player.health <= 95) {
           this.performSafeHeal();
         }
       }, waitMs);
@@ -285,7 +317,15 @@ export class HealingModule {
   }
 
   reset(): void {
+    this.loopGeneration++;
+    this.lifeGeneration++;
     this.healLoopActive = false;
+    if (this.healLoopTimer !== null) {
+      clearTimeout(this.healLoopTimer);
+      this.healLoopTimer = null;
+    }
+    this.recentHealTimes.length = 0;
+    this.lastHealAt = -Infinity;
     this.lastTickHp = 100;
   }
 }
