@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.4.2 (2026-12-29)
+- Fixed Auto Heal leaking duplicate heal timers across death and respawn, and fixed High-Ping mode ignoring the 195ms pace on the first heal.
+- Fixed Anti-Sync dropping heals in Hybrid and Safe modes when Anti-Clown is on, and made Lovey raw burst heals update heal timing and action locks properly.
+- Fixed hat ownership getting stuck after dying or switching servers so hats buy and equip reliably on the next life.
+- Synced native hat-shop clicks with the hat cooldown and manual lock, and stopped auto-hat logic from thinking a cooldown-blocked hat is active.
+- Fixed Musket Sync and Double Musket Sync trying to fire with non-ranged secondaries like Hammer, Shield, or Pearl.
+- Fixed food and building placements triggering fake weapon reload lockouts on the next swing.
+- Stopped finisher and placer Berserker swaps from overriding manual hat locks, Scuba, or Immunity, and restored your weapon after Naginata Sync.
+- Guarded Auto Replacer, Spike Insta, Spike Circle, Legit Place Assist, and auto-upgrade timers against dying or getting trapped mid-action, and kept left-click held when Bullspam stops.
+- Fixed Fast Break and trap weapon restore ignoring your Auto Break Weapon setting.
+- Fixed Multibox slaves spamming idle stop packets and walking toward `(0, 0)` when the Master is dead, plus forwarded Thalor-sent combat packets to slaves.
+- Fixed multi-word profile names in `//profile`, live toggling of Clean UI, spinning spikes cropping sprite sheets, stale `//status` PPS/CPS, and background tab UI polling.
+
 ## 3.3.0 (2026-12-25)
 - Ignore dead, despawned, and malformed targets before aim, finishers, or placement automation can act on them.
 - Anti-Fireball now ignores projectiles travelling away from you, avoiding wasted platform placements.

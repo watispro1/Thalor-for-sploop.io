@@ -8,7 +8,7 @@ export {
   UPGRADE_PATHS,
 } from "sploop.io-api";
 
-export const VERSION = "3.4.1";
+export const VERSION = "3.4.2";
 export const STORAGE_NAMESPACE = "thalor_sploop_v2";
 
 export interface ChangelogEntry {
@@ -18,6 +18,20 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: "3.4.2",
+    date: "2026-12-29",
+    changes: [
+      "Fixed duplicate heal loops after dying/respawning and fixed High-Ping mode pacing on the first heal",
+      "Fixed Anti-Sync dropping heals in Hybrid/Safe modes when Anti-Clown is on",
+      "Cleared tracked hat ownership on death, spawn, and disconnect so hats buy and equip reliably on the next life",
+      "Synced manual hat-shop clicks with the cooldown and hat lock, and stopped finishers/placers from overriding Scuba, Immunity, or manual hats",
+      "Limited Musket Sync and Double Musket Sync to ranged secondaries (Musket, Bow, Crossbow) and stopped food/building placements from triggering fake reload lockouts",
+      "Fixed Fast Break and trap weapon restore to follow your Auto Break Weapon setting, and stopped Bullspam from cutting a held left click",
+      "Fixed Multibox slaves spamming stop packets when idle or chasing a dead Master, and fixed multi-word names in //profile",
+      "Fixed spinning spikes sprite cropping, live Clean UI toggling, hidden-tab UI polling, and stale PPS/CPS stats",
+    ],
+  },
   {
     version: "3.3.0",
     date: "2026-12-25",
